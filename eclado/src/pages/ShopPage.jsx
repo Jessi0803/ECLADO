@@ -262,7 +262,7 @@ export default function ShopPage({
             <div className="g4lg">
               {filtered.map(p => <ProductCard key={p.id} product={p} user={user} onAdd={() => addToCart(p)} onSelect={() => onSelectProduct(p)} promotions={promotions} />)}
             </div>
-            {filtered.length === 0 && <div style={{ textAlign:'center', padding:'80px 0', color:'var(--dark)', fontSize:14,lineHeight:1.8 }}>
+            {filtered.length === 0 && <div className="product-list-empty">
               <p>{searchTerms.length>0 ? '目前分類／系列找不到符合的商品，請調整搜尋或清除篩選條件。' : '此分類暫無商品，歡迎瀏覽其他分類。'}</p>
               {searchTerms.length>0&&<button type="button" onClick={clearAllFilters} style={{marginTop:20,padding:'12px 22px',border:'1px solid var(--black)',background:'var(--white)',color:'var(--black)',fontSize:12,letterSpacing:'.08em',cursor:'pointer'}}>清除所有條件</button>}
             </div>}

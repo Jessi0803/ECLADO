@@ -73,10 +73,11 @@ test('活動限定商品只出現在未列出的活動路徑並標示 noindex', 
 
   await page.goto('/events/limited');
   await expect(page.getByRole('heading', { name: '活動限定商品' })).toBeVisible();
-  await expect(page.getByText('活動限定潔顏品')).toBeVisible();
+  const eventProductLink = page.getByRole('link', { name: '查看活動限定潔顏品', exact: true });
+  await expect(eventProductLink).toBeVisible();
   await expect(page.locator('meta[name="robots"]')).toHaveAttribute('content', /noindex/);
 
-  await page.getByRole('link', { name: '查看活動限定潔顏品', exact: true }).click();
+  await eventProductLink.click();
   await expect(page).toHaveURL(/\/events\/limited\/private-event-cleanser$/);
   await expect(page.getByRole('heading', { name: '活動限定潔顏品' })).toBeVisible();
   await expect(page.getByText('E2E 測試活動')).toBeVisible();
@@ -107,7 +108,7 @@ test('師資活動商品會在登入後顯示，資格變更後移出購物車',
   });
 
   await page.goto('/events/limited');
-  await expect(page.getByRole('heading', { name: '目前沒有可查看的活動商品' })).toBeVisible();
+  await expect(page.getByRole('status').filter({ hasText: '目前沒有可查看的活動商品' })).toBeVisible();
   await expect(page.getByText('師資限定組')).toHaveCount(0);
   const eventPath = '/events/limited/instructor-event-set';
   await page.goto(eventPath);

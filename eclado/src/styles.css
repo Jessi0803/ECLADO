@@ -87,6 +87,14 @@
   /* ── Responsive grid classes ── */
   .g4   { display: grid; grid-template-columns: repeat(4,1fr); gap: 24px; }
   .g4lg { display: grid; grid-template-columns: repeat(4,1fr); gap: 32px; }
+  .product-list-empty {
+    padding: 80px 0;
+    color: var(--dark);
+    font-family: var(--font-body);
+    font-size: 14px;
+    line-height: 1.8;
+    text-align: center;
+  }
   .home-series-section { background:var(--off-white); padding:22px 0 96px; border-top:1px solid var(--light); border-bottom:1px solid var(--light); }
   .home-series-inner { max-width:1280px; margin:0 auto; padding:0 24px; }
   .home-series-block { padding:76px 0 62px; border-bottom:1px solid var(--light); }

@@ -83,9 +83,7 @@ export default function EventProductsPage({
           </div>
         )}
         {productsStatus === 'ready' && products.length === 0 && (
-          <div style={{ textAlign: 'center', padding: '80px 0' }}>
-            <h2 style={{ margin: '0 0 12px', fontFamily: 'var(--font-display)', fontWeight: 400, fontSize: 24 }}>目前沒有可查看的活動商品</h2>
-          </div>
+          <p className="product-list-empty" role="status">目前沒有可查看的活動商品</p>
         )}
       </section>
     </main>
