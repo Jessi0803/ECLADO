@@ -7,7 +7,7 @@ async function loadTemplate() {
   // Protected Preview cannot fetch its own homepage without browser SSO.
   // Bundle the matching build's shell; never substitute a production shell.
   if (process.env.VERCEL_ENV === 'preview') {
-    return fs.readFile(path.join(process.cwd(), 'dist', 'index.html'), 'utf8');
+    return fs.readFile(path.join(__dirname, '..', 'dist', 'index.html'), 'utf8');
   }
   const response = await fetch(`${siteOrigin()}/`, { redirect: 'error', signal: AbortSignal.timeout(5000) });
   if (!response.ok) throw new Error('Site template unavailable');
