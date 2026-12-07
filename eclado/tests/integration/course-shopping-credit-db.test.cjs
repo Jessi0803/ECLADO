@@ -17,6 +17,8 @@ test('ended courses grant each payer the saved fee once per active paid registra
   const deleted = randomUUID();
   const ended = randomUUID();
   const future = randomUUID();
+  const decCourse = '006110e8-f670-43fb-9886-b5b1410c00f4';
+  const install = file => db.exec(readFileSync(resolve(__dirname, '../..', file), 'utf8'));
   const rows = async (sql, args = []) => (await db.query(sql, args)).rows;
   const run = async () => (await rows('select public.grant_finished_course_shopping_credit() as result'))[0].result;
 
@@ -47,7 +49,7 @@ test('ended courses grant each payer the saved fee once per active paid registra
       create function auth.uid() returns uuid language sql stable as
         $$ select nullif(current_setting('test.member', true),'')::uuid $$;
       create function auth.jwt() returns jsonb language sql stable as $$ select '{}'::jsonb $$;
-      create function public.has_backoffice_permission(text) returns boolean language sql stable as $$ select false $$;
+      create function public.has_backoffice_permission(text) returns boolean language sql stable as $$ select current_setting('test.course_admin', true) = 'true' $$;
       create table public.backoffice_role_permissions (role text, permission text, primary key(role, permission));
       create table storage.buckets (id text primary key, name text, public boolean, file_size_limit int, allowed_mime_types text[]);
       create table storage.objects (bucket_id text, name text);
@@ -55,9 +57,11 @@ test('ended courses grant each payer the saved fee once per active paid registra
     `);
     for (const file of [
       'supabase-shopping-credit-foundation.sql', 'supabase-courses-foundation.sql',
-      'supabase-course-registration.sql', 'supabase-course-shopping-credit.sql',
+      'supabase-course-registration.sql', 'supabase-course-payments.sql', 'supabase-course-shopping-credit.sql',
+      'supabase-course-listing-details.sql', 'supabase-course-publication-schedule.sql',
+      'supabase-course-slugs.sql',
     ]) {
-      await db.exec(readFileSync(resolve(__dirname, '../..', file), 'utf8'));
+      await install(file);
     }
     await rows(`insert into public.profiles values
       ($1,'師資甲','pro'),($2,'綁定學生','pro'),($3,'美容師','pro'),($4,'師資乙','instructor')`,
@@ -82,7 +86,28 @@ test('ended courses grant each payer the saved fee once per active paid registra
 
     await rows(`insert into public.shopping_credit_accounts (user_id, available_balance, reserved_balance, status)
       values ($1, 200, 300, 'active'), ($2, 0, 0, 'deletion_pending')`, [teacher, locked]);
-    await db.exec('set role authenticated');
+    await rows(`insert into public.courses (id,name,description,image_path,published,starts_at,ends_at,price_twd)
+      values ($1,'12/16 20:00｜打造敏感肌的高光時刻','內容',$2,true,
+        '2026-12-16 20:00+08','2026-12-16 22:00+08',1000)`, [decCourse, randomUUID() + '.webp']);
+    await install('supabase-shopping-credit-expiration.sql');
+    await install('supabase-course-shopping-credit-expiration.sql');
+    await db.exec('set role anon');
+    const [publicCourse] = await rows('select shopping_credit_expires_on::text, price_twd from public.get_published_courses($1)', [decCourse]);
+    assert.equal(publicCourse.shopping_credit_expires_on, '2027-04-30');
+    assert.equal(publicCourse.price_twd, 1000);
+    await db.exec('reset role');
+    const [expiry] = await rows(`select ((now() at time zone 'Asia/Taipei')::date + 30)::text as date`);
+    const saveCourse = (id, version, date) => rows(`select public.save_course_with_slug(
+      $1,$2,name,description,image_path,starts_at,ends_at,price_twd,published,null,
+      instructor_name,overview,publish_at,registration_opens_at,slug,$3
+    ) as result from public.courses where id = $1`, [id, version, date]);
+    await db.exec(`set test.member = '${teacher}'`);
+    await assert.rejects(saveCourse(ended, 1, expiry.date), {code:'42501'});
+    await db.exec("set test.course_admin = 'true'");
+    await assert.rejects(saveCourse(ended, 1, '2000-01-01'), /須為課程結束當天或之後/);
+    const [saved] = await saveCourse(ended, 1, expiry.date);
+    assert.equal(saved.result.shopping_credit_expires_on, expiry.date);
+    await db.exec("reset test.course_admin; set role authenticated");
     await assert.rejects(run(), { code: '42501' });
     await db.exec('reset role; set role anon');
     await assert.rejects(run(), { code: '42501' });
@@ -91,6 +116,8 @@ test('ended courses grant each payer the saved fee once per active paid registra
     assert.deepEqual(await run(), { status: 'complete', granted: 0 });
 
     await db.exec('reset role');
+    await assert.rejects(rows('update public.courses set shopping_credit_expires_on = null where id = $1', [ended]),
+      /已發放購物金/);
     const entries = await rows(`select user_id, amount, reserved_delta, reserved_balance_after, reason_code,
       metadata from public.shopping_credit_ledger order by id`);
     assert.equal(entries.length, 3);
@@ -113,6 +140,9 @@ test('ended courses grant each payer the saved fee once per active paid registra
     const [wallet] = await rows('select public.get_my_shopping_credit() as data');
     assert.equal(wallet.data.available_balance, 2600);
     assert.equal(wallet.data.entries.length, 2);
+    assert.deepEqual(wallet.data.lots.map(lot => [lot.remaining, lot.expires_on]),
+      [[1200, expiry.date], [1200, expiry.date], [200, null]]);
+    assert.ok(wallet.data.entries.every(entry => entry.expires_on === expiry.date));
 
     await db.exec('reset role');
     await rows(`update public.courses set starts_at = now()-interval '2 hours', ends_at = now()-interval '1 hour'

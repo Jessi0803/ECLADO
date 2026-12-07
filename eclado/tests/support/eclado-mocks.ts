@@ -319,6 +319,7 @@ export async function mockEcladoApis(page: Page, options: MockEcladoApiOptions =
         available_balance: Number(value.available_balance || 0),
         reserved_balance: Number(value.reserved_balance || 0),
         entries: Array.isArray(value.entries) ? value.entries.map(entry => ({ ...entry })) : [],
+        lots: Array.isArray(value.lots) ? value.lots.map(lot => ({ ...lot })) : [],
       },
     ]),
   ) as Record<string, Record<string, unknown>>;
@@ -905,6 +906,12 @@ export async function mockEcladoApis(page: Page, options: MockEcladoApiOptions =
     };
     current.available_balance = nextAvailable;
     current.entries = [entry, ...((current.entries as Record<string, unknown>[]) || [])];
+    if (direction === 'grant') {
+      current.lots = [
+        ...((current.lots as Record<string, unknown>[]) || []),
+        { id: entry.id, remaining: amount, expires_on: request.p_expires_on || null },
+      ];
+    }
     shoppingCreditByMember[memberId] = current;
     return json(route, {
       ok: true,

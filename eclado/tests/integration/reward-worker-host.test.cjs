@@ -88,3 +88,18 @@ test('host: course payment reminders require independent opt-in and keep the sha
  assert.deepEqual(calls.sort(),['claim_course_payment_reminder','claim_reward_notifications']);
  assert.deepEqual(result.coursePaymentReminders,{checked:0,accepted:0});
 });
+
+test('host: expiration dispatch calls the bounded shopping credit RPC when enabled', async () => {
+ const sourceWithExpiry = {...source, SHOPPING_CREDIT_EXPIRATION_ENABLED:'true'};
+ const calls = [];
+ const result = await run({action:'dispatch', source:sourceWithExpiry, fetchImpl:async (url, options) => {
+  const rpc = new URL(url).pathname.split('/').pop();
+  calls.push(rpc);
+  if (rpc === 'claim_reward_notifications') return Response.json([]);
+  assert.equal(rpc, 'expire_shopping_credit');
+  assert.deepEqual(JSON.parse(options.body), {});
+  return Response.json({members:1, amount:300});
+ }});
+ assert.deepEqual(calls.sort(), ['claim_reward_notifications', 'expire_shopping_credit']);
+ assert.deepEqual(result.shoppingCreditExpiration, {members:1, amount:300});
+});

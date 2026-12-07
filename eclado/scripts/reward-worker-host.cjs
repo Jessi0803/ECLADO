@@ -1,7 +1,7 @@
 // Host adapter only: no HTTP listener, dotenv, bank secrets, or new financial logic.
 const crypto=require('node:crypto');
 const {dispatchRewards,dispatchCourseNotifications}=require('../api/reward-notification-worker')._private;
-const ALLOWED=['SUPABASE_URL','SUPABASE_SERVICE_ROLE_KEY','SUPABASE_SERVICE_KEY','LINE_CHANNEL_ACCESS_TOKEN','RESEND_API_KEY','ORDER_EMAIL_FROM','REWARD_NOTIFICATION_ADMIN_EMAILS','INSTRUCTOR_STUDENT_NOTIFICATIONS_ENABLED','COURSE_SHOPPING_CREDIT_ENABLED','COURSE_NOTIFICATIONS_ENABLED','COURSE_STOREFRONT_ORIGIN','COURSE_PAYMENT_REMINDERS_ENABLED'];
+const ALLOWED=['SUPABASE_URL','SUPABASE_SERVICE_ROLE_KEY','SUPABASE_SERVICE_KEY','LINE_CHANNEL_ACCESS_TOKEN','RESEND_API_KEY','ORDER_EMAIL_FROM','REWARD_NOTIFICATION_ADMIN_EMAILS','INSTRUCTOR_STUDENT_NOTIFICATIONS_ENABLED','COURSE_SHOPPING_CREDIT_ENABLED','SHOPPING_CREDIT_EXPIRATION_ENABLED','COURSE_NOTIFICATIONS_ENABLED','COURSE_STOREFRONT_ORIGIN','COURSE_PAYMENT_REMINDERS_ENABLED'];
 function configuration(source){
  if(source.REWARD_BANK_ENCRYPTION_KEYS||source.REWARD_BANK_ACTIVE_KEY_ID)throw Error('bank_keys_forbidden');
  const env=Object.fromEntries(ALLOWED.filter(k=>source[k]).map(k=>[k,source[k]]));
@@ -30,6 +30,8 @@ async function run({action,source=process.env,fetchImpl=fetch,at=new Date(),runK
  if(env.INSTRUCTOR_STUDENT_NOTIFICATIONS_ENABLED==='true')for(const name of ['claim_instructor_student_notifications','complete_instructor_student_notification'])rpcNames.add(name);
  const courseCreditEnabled = action === 'dispatch' && env.COURSE_SHOPPING_CREDIT_ENABLED === 'true';
  if (courseCreditEnabled) rpcNames.add('grant_finished_course_shopping_credit');
+ const creditExpirationEnabled = action === 'dispatch' && env.SHOPPING_CREDIT_EXPIRATION_ENABLED === 'true';
+ if (creditExpirationEnabled) rpcNames.add('expire_shopping_credit');
  const courseNotificationsEnabled = action === 'dispatch' && env.COURSE_NOTIFICATIONS_ENABLED === 'true';
  if (courseNotificationsEnabled) {
   rpcNames.add('claim_course_notification');
@@ -47,6 +49,9 @@ async function run({action,source=process.env,fetchImpl=fetch,at=new Date(),runK
  if (action === 'dispatch') {
   const tasks = [dispatchRewards({env, fetchImpl:restrictedFetch, limit:5})];
   if (courseCreditEnabled) tasks.push(grantCourseShoppingCredit(env, restrictedFetch, rpcRoot).then(courseCredit => ({courseCredit})));
+  if (creditExpirationEnabled) {
+   tasks.push(expireShoppingCredit(env, restrictedFetch, rpcRoot).then(shoppingCreditExpiration => ({shoppingCreditExpiration})));
+  }
   if (courseNotificationsEnabled) {
    tasks.push(dispatchCourseNotifications({env, fetchImpl:restrictedFetch}).then(courseNotifications => ({courseNotifications})));
   }
@@ -64,20 +69,34 @@ async function run({action,source=process.env,fetchImpl=fetch,at=new Date(),runK
  const report=await response.json();
  return {status:report.status||'unknown',action,runKey:key,checked:report.checked||0,findings:report.findings||0};
 }
-async function grantCourseShoppingCredit(env, fetchImpl, rpcRoot) {
+async function shoppingCreditRpc(env, fetchImpl, rpcRoot, name, errorCode) {
  const service = env.SUPABASE_SERVICE_ROLE_KEY || env.SUPABASE_SERVICE_KEY;
- const response = await fetchImpl(rpcRoot + 'grant_finished_course_shopping_credit', {
+ const response = await fetchImpl(rpcRoot + name, {
   method: 'POST',
   signal: AbortSignal.timeout(5000),
   headers: {apikey:service, Authorization:`Bearer ${service}`, 'Content-Type':'application/json'},
   body: '{}',
  });
- if (!response.ok) throw Error('course_credit_request_failed');
- const {status, granted} = await response.json();
+ if (!response.ok) throw Error(errorCode);
+ return response.json();
+}
+async function grantCourseShoppingCredit(env, fetchImpl, rpcRoot) {
+ const {status, granted} = await shoppingCreditRpc(
+  env, fetchImpl, rpcRoot, 'grant_finished_course_shopping_credit', 'course_credit_request_failed',
+ );
  if (!['complete', 'busy'].includes(status) || !Number.isInteger(granted) || granted < 0 || granted > 100) {
   throw Error('course_credit_response_invalid');
  }
  return {status, granted};
+}
+async function expireShoppingCredit(env, fetchImpl, rpcRoot) {
+ const {members, amount} = await shoppingCreditRpc(
+  env, fetchImpl, rpcRoot, 'expire_shopping_credit', 'shopping_credit_expiration_request_failed',
+ );
+ if (!Number.isInteger(members) || members < 0 || members > 100 || !Number.isSafeInteger(amount) || amount < 0) {
+  throw Error('shopping_credit_expiration_response_invalid');
+ }
+ return {members, amount};
 }
 if(require.main===module){
  const action=process.argv[2];

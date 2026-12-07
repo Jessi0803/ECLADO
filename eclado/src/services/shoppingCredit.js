@@ -19,6 +19,7 @@ export async function adjustMemberShoppingCredit({
   reasonCode,
   internalNote,
   requestId,
+  expiresOn,
 }) {
   const { data, error } = await supabase.rpc('adjust_member_shopping_credit', {
     p_user_id: memberId,
@@ -27,6 +28,7 @@ export async function adjustMemberShoppingCredit({
     p_reason_code: reasonCode,
     p_internal_note: internalNote || null,
     p_request_id: requestId,
+    p_expires_on: expiresOn || null,
   });
   return { data, error };
 }

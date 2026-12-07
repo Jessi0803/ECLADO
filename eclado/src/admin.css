@@ -1152,6 +1152,15 @@ input, select, textarea { font-family: var(--font); }
   cursor: pointer;
 }
 
+.member-credit-lots {
+  list-style: none;
+  margin: 12px 0 0;
+  padding: 0;
+  color: var(--mid);
+  font-size: 12px;
+  line-height: 1.7;
+}
+
 .member-credit-field {
   display: grid;
   gap: 7px;

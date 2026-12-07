@@ -5,7 +5,7 @@ const courseId = 'c0ea0000-0000-4000-8000-000000000001';
 const orderId = 'c0ea0000-0000-4000-8000-000000000002';
 const course = {
   id: courseId, name: '專業護膚課程', description: '護膚實作', price_twd: 1200,
-  starts_at: '2035-11-11T02:00:00Z', ends_at: '2035-11-11T04:00:00Z',
+  starts_at: '2035-11-11T02:00:00Z', ends_at: '2035-11-11T04:00:00Z', shopping_credit_expires_on: '2036-04-30',
 };
 
 async function mockMember(page: Page, role: string, fromCourse = false, viaDetail = false) {
@@ -39,6 +39,7 @@ test('訪客從立即報名直接登入，帳密登入後返回同一堂課程',
   await mockMember(page, 'pro', true, true);
   await expect(page).toHaveURL(`/courses/${courseId}/register`);
   await expect(page.getByText('美容師本人付費報名', { exact: true })).toBeVisible();
+  await expect(page.getByText(/課程購物金可用至 2036\/4\/30 當天/)).toBeVisible();
 });
 
 test('課程代稱網址、識別碼轉向與登入返回仍以正確識別碼報名', async ({ page }) => {

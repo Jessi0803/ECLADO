@@ -75,6 +75,7 @@ function CourseEditor({ course, onSaved, onClose }) {
     customInstructor: course?.instructor_name || '',
     start: toTaipeiInput(course?.starts_at), end: toTaipeiInput(course?.ends_at),
     publishAt: toTaipeiInput(course?.publish_at), registrationOpensAt: toTaipeiInput(course?.registration_opens_at),
+    creditExpiresOn: course?.shopping_credit_expires_on || '',
     price: course?.price_twd ?? '', zoom: course?.zoom_url || '', published: course?.published || false,
   }));
   const [imagePath, setImagePath] = useState(course?.image_path ?? null);
@@ -140,6 +141,10 @@ function CourseEditor({ course, onSaved, onClose }) {
       setError('結束時間必須晚於開始時間。');
       return;
     }
+    if (form.creditExpiresOn && form.creditExpiresOn < form.end.slice(0, 10)) {
+      setError('購物金使用期限須為課程結束當天或之後。');
+      return;
+    }
     if (form.published && ((!imagePath && !file) || !form.zoom.trim())) {
       setError('上架前請提供課程圖片與 Zoom 會議連結。');
       return;
@@ -158,6 +163,7 @@ function CourseEditor({ course, onSaved, onClose }) {
         p_name: form.name, p_description: form.description, p_image_path: path,
         p_overview: form.overview,
         p_slug: slug || null,
+        p_shopping_credit_expires_on: form.creditExpiresOn || null,
         p_instructor_name: form.instructorChoice === 'custom' ? form.customInstructor : form.instructorChoice,
         p_starts_at: new Date(`${form.start}+08:00`).toISOString(),
         p_ends_at: new Date(`${form.end}+08:00`).toISOString(),
@@ -203,6 +209,12 @@ function CourseEditor({ course, onSaved, onClose }) {
           <label>上課結束時間（台北時間）<input required type="datetime-local" min={form.start || form.publishAt || undefined} value={form.end} onChange={e => update('end', e.target.value)} /></label>
         </div>
         <label>課程費用（NT$）<input required type="number" min="0" max="9999999" step="1" value={form.price} onChange={e => update('price', e.target.value)} /></label>
+        <label>
+          購物金使用期限（選填）
+          <input type="date" min={form.end.slice(0, 10) || undefined} aria-describedby="course-credit-expiry-hint"
+            value={form.creditExpiresOn} onChange={e => update('creditExpiresOn', e.target.value)} />
+          <small id="course-credit-expiry-hint" className="admin-course-field-hint">依台灣時間，可用到所選日期當天結束。留空為無期限。</small>
+        </label>
         <label>Zoom 會議連結<input type="url" maxLength={2048} value={form.zoom} onChange={e => update('zoom', e.target.value)} /></label>
         <label>課程圖片<input type="file" accept="image/*" aria-describedby="course-cover-hint" onChange={e => { if (e.target.files[0]) setFile(e.target.files[0]); e.target.value = ''; }} /></label>
         <p id="course-cover-hint" className="admin-course-field-hint">封面建議尺寸 1080 × 1080 px（1:1 正方形）。其他比例也可上傳，前台會完整等比顯示，留白以米白底呈現。圖片限 20 MB 以下。</p>

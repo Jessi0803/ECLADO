@@ -160,7 +160,7 @@ async function runRewardCheckoutDatabaseScenario(extraChecks){return runStudentP
  const row=Array.isArray(verification)?verification.find(v=>v.rows?.[0]?.verification):verification;
  for(const [name,value]of Object.entries(row.rows[0].verification))assert.equal(value,true,name);
  console.log('PASS stage 4 reserve/consume/refund, late success exceptions, role downgrade, caps and bank amount contract');
- if(extraChecks)await extraChecks({db,read,fn,one,actor,student,teacher,admin,ordinaryQuote,ordinaryCreate,walletQuote,create,account,status,bank,consistent});
+ if(extraChecks)await extraChecks({db,read,fn,one,actor,student,teacher,admin,base,ordinaryQuote,ordinaryCreate,walletQuote,create,account,status,bank,consistent});
  });}
 
 module.exports = { runRewardCheckoutDatabaseScenario };

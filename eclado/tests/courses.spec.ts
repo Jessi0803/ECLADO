@@ -31,6 +31,7 @@ test(`管理員可以新增、編輯、上下架課程，公開頁面可直接�
     id: string; version: number; name: string; description: string; image_path: string;
     starts_at: string; ends_at: string; price_twd: number; published: boolean; zoom_url: string;
     instructor_name: string; overview: string; publish_at: string | null; registration_opens_at: string | null;
+    shopping_credit_expires_on: string | null;
   } | undefined;
   await page.route('**/storage/v1/object/course-images/*', route => {
     if (route.request().method() === 'GET') return route.fulfill({ body: image, contentType: 'image/png' });
@@ -47,7 +48,7 @@ test(`管理員可以新增、編輯、上下架課程，公開頁面可直接�
     expect(body).toMatchObject({
       p_id: saved?.id ?? null, p_version: saved?.version ?? null, p_image_path: uploadedPath,
       p_starts_at: '2030-11-11T02:00:00.000Z', p_ends_at: '2030-11-11T04:00:00.000Z',
-      p_price_twd: 1200, p_zoom_url: secret, p_publish_at: expectedSchedule.publishAt, p_registration_opens_at: expectedSchedule.opensAt, p_slug: null,
+      p_price_twd: 1200, p_zoom_url: secret, p_shopping_credit_expires_on:'2031-04-30', p_publish_at: expectedSchedule.publishAt, p_registration_opens_at: expectedSchedule.opensAt, p_slug: null,
     });
     saved = {
       id, version: (saved?.version ?? 0) + 1, name: body.p_name, description: body.p_description,
@@ -55,6 +56,7 @@ test(`管理員可以新增、編輯、上下架課程，公開頁面可直接�
       price_twd: body.p_price_twd, published: body.p_published, zoom_url: body.p_zoom_url,
       instructor_name: body.p_instructor_name, overview: body.p_overview,
       publish_at:body.p_publish_at, registration_opens_at:body.p_registration_opens_at,
+      shopping_credit_expires_on:body.p_shopping_credit_expires_on,
     };
     return route.fulfill({ json: saved });
   });
@@ -67,12 +69,12 @@ test(`管理員可以新增、編輯、上下架課程，公開頁面可直接�
   if ((page.viewportSize()?.width || 0) <= 900) await page.getByRole('button', { name: '開啟選單' }).click();
   await page.locator('.app-sidebar button:not(.sidebar-star)').filter({ hasText: /^課程管理$/ }).click();
   await page.getByRole('button', { name: '新增課程' }).click();
-  const hintStyles = await page.locator('#course-slug-hint, #course-publish-hint, #course-registration-open-hint, #course-cover-hint')
+  const hintStyles = await page.locator('#course-slug-hint, #course-publish-hint, #course-registration-open-hint, #course-cover-hint, #course-credit-expiry-hint')
     .evaluateAll(hints => hints.map(hint => {
       const style = getComputedStyle(hint);
       return [style.fontSize, style.lineHeight, style.letterSpacing, style.color];
     }));
-  expect(hintStyles).toEqual(Array(4).fill(hintStyles[0]));
+  expect(hintStyles).toEqual(Array(5).fill(hintStyles[0]));
   await expect(page.getByLabel('課程網址代稱（選填）')).toHaveValue('');
   await page.getByLabel('課程名稱').fill('專業護膚課程');
   if ((page.viewportSize()?.width || 0) <= 900) {
@@ -115,6 +117,7 @@ test(`管理員可以新增、編輯、上下架課程，公開頁面可直接�
   await page.getByLabel('上架時間（台北時間）').fill('');
   await page.getByLabel('開放報名時間（台北時間）').fill('');
   await page.getByLabel('課程費用（NT$）').fill('1200');
+  await page.getByLabel('購物金使用期限（選填）').fill('2031-04-30');
   await page.getByLabel('Zoom 會議連結').fill(secret);
   page.once('dialog', dialog => dialog.accept('課程介紹插圖'));
   await page.locator('.admin-course-rich input[type="file"]').setInputFiles({ name:'inline.png', mimeType:'image/png', buffer:image });
@@ -133,8 +136,8 @@ test(`管理員可以新增、編輯、上下架課程，公開頁面可直接�
   await storefront.route('https://**/*', route => route.abort());
   await storefront.route('**/rest/v1/rpc/get_published_courses', route => {
     if (!saved?.published || (saved.publish_at && Date.parse(saved.publish_at) > Date.now())) return route.fulfill({ json: [] });
-    const { id, name, description, image_path, starts_at, ends_at, price_twd, instructor_name, overview } = saved;
-    return route.fulfill({ json: [{ id, name, description, image_path, starts_at, ends_at, price_twd, instructor_name, overview }] });
+    const { id, name, description, image_path, starts_at, ends_at, price_twd, instructor_name, overview, shopping_credit_expires_on } = saved;
+    return route.fulfill({ json: [{ id, name, description, image_path, starts_at, ends_at, price_twd, instructor_name, overview, shopping_credit_expires_on }] });
   });
   await storefront.route('**/storage/v1/object/course-images/*', route => route.fulfill({ body: image, contentType: 'image/png' }));
   await storefront.goto('/');
@@ -150,6 +153,7 @@ test(`管理員可以新增、編輯、上下架課程，公開頁面可直接�
   await expect(page.getByLabel('Zoom 會議連結')).toHaveValue(secret);
   await expect(page.getByLabel('授課講師')).toHaveValue('April');
   await expect(page.getByLabel('課程概述')).toHaveValue('練習護膚手技');
+  await expect(page.getByLabel('購物金使用期限（選填）')).toHaveValue('2031-04-30');
   await expect(page.getByRole('textbox', { name:'課程介紹', exact:true }).locator('img')).toHaveAttribute('data-course-image', uploadedPaths[0]);
   await page.getByLabel('授課講師').selectOption('custom');
   await page.getByLabel('講師姓名').fill('客座講師');
@@ -178,6 +182,7 @@ test(`管理員可以新增、編輯、上下架課程，公開頁面可直接�
   await expect(cover).toBeVisible();
   await expect.poll(() => cover.evaluate((img: HTMLImageElement) => img.naturalWidth)).toBe(32);
   expect(await storefront.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(storefront.viewportSize()!.width);
+  await expect(storefront.getByText(/可用至 2031\/4\/30 當天/)).toBeVisible();
   await expect(storefront.getByText('NT$ 1,200', { exact: true })).toBeVisible();
   await expect(storefront.locator('a[href*="zoom.us"]')).toHaveCount(0);
   await expect(storefront.getByText(secret)).toHaveCount(0);

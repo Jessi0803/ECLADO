@@ -191,7 +191,7 @@ export default function AssistedOrderDialog({members=[],products=[],initialMembe
               setForm(current=>({...current,shopping_credit_amount:value!==''&&Number(value)<0?0:value}));
             }} style={style}/></label>
           </>}
-          <p style={{fontSize:11,color:'var(--mid)',lineHeight:1.7}}>購物金不可支付運費，銀行付款至少 NT$1。成立時立即保留，取消或到期會自動退回；訪客不可使用。</p>
+          <p style={{fontSize:11,color:'var(--mid)',lineHeight:1.7}}>購物金不可支付運費，銀行付款至少 NT$1。成立時優先保留最早到期的購物金。訂單取消或付款逾期時，僅退回仍在原效期內的金額。訪客不可使用。</p>
           <h3 style={{margin:'20px 0 12px'}}>收件與發票資訊</h3>
           {field('member','收件姓名','text',true)}{field('phone','收件手機','tel',true)}{field('email','收件 Email','email',true)}
           <label>取貨方式<select aria-label="取貨方式" value={form.fulfillment_method} onChange={event=>setForm({...form,fulfillment_method:event.target.value})} style={style}><option value="delivery">宅配到府</option><option value="onsite_pickup" disabled={!areAllCustomOrderItems(chosen)}>現場自取（限客訂商品）</option></select></label>

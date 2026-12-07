@@ -149,7 +149,7 @@ function ReturnConfirmation({ order, trigger, onCancel, onConfirm }) {
           <p>訂單 {order.id}</p>
           <ul>
             <li>系統會回補此訂單已扣除的庫存。</li>
-            <li>如有使用購物金，已使用的金額會退回會員帳戶。</li>
+            <li>如有使用購物金，仍在原效期內的金額會退回會員帳戶。</li>
             {order.orderSource === 'admin_assisted' && <li>代客單標記退貨後，無法直接改回已出貨。</li>}
           </ul>
         </div>

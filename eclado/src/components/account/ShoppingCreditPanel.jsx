@@ -1,3 +1,4 @@
+import { formatShoppingCreditDate } from '../../domain/shoppingCredit.js';
 import React, { useEffect, useState } from 'react';
 import { getMyShoppingCredit } from '../../services/shoppingCredit.js';
 
@@ -26,6 +27,7 @@ const REASON_LABELS = Object.freeze({
   payment_failed: '付款失敗',
   paid_order_cancelled: '已付款訂單取消',
   shipping_refund: '合併出貨免運退回',
+  credit_expired: '購物金到期',
 });
 
 function money(value) {
@@ -35,6 +37,9 @@ function money(value) {
 function entryAmount(entry) {
   const amount = money(entry.amount);
   if (entry.event_type === 'consume') return `使用 ${amount}`;
+  if (entry.event_type === 'refund' || entry.event_type === 'release') {
+    return `+${money(entry.available_delta)}`;
+  }
   if (Number(entry.available_delta) > 0) return `+${amount}`;
   if (Number(entry.available_delta) < 0) return `-${amount}`;
   return amount;
@@ -64,6 +69,7 @@ export default function ShoppingCreditPanel({ userId, isMobile }) {
     let alive = true;
     setLoading(true);
     setError('');
+    setCredit(null);
     setExpanded(false);
     setVisibleCount(10);
     getMyShoppingCredit().then(({ data, error: loadError }) => {
@@ -75,6 +81,7 @@ export default function ShoppingCreditPanel({ userId, isMobile }) {
         setCredit({
           availableBalance: Number(data?.available_balance || 0),
           entries: Array.isArray(data?.entries) ? data.entries : [],
+          lots: Array.isArray(data?.lots) ? data.lots : [],
         });
       }
       setLoading(false);
@@ -109,15 +116,27 @@ export default function ShoppingCreditPanel({ userId, isMobile }) {
 
       {error && <p role="alert" style={{ marginTop:16, fontSize:12, color:'#991b1b' }}>{error}</p>}
 
+      {credit?.lots.length > 0 && (
+        <ul role="list" aria-label="可用購物金效期" style={{ listStyle:'none', margin:'14px 0 0', padding:0, fontSize:12, lineHeight:1.7, color:'var(--dark)' }}>
+          {credit.lots.map(lot => (
+            <li key={lot.id}>
+              {money(lot.remaining)} · {lot.expires_on ? `${formatShoppingCreditDate(lot.expires_on)} 到期` : '無期限'}
+            </li>
+          ))}
+        </ul>
+      )}
+
       {expanded && (
         <div style={{ marginTop:20, borderTop:'1px solid var(--light)' }}>
           {visibleEntries.map(entry => (
             <div key={entry.id} style={{ display:'grid', gridTemplateColumns:isMobile ? '1fr' : '1fr auto', gap:8, padding:'14px 0', borderBottom:'1px solid var(--light)' }}>
               <div>
-                <div style={{ fontSize:13, color:'var(--black)', fontWeight:500 }}>{entry.reason_code === 'shipping_refund' ? '運費退回購物金' : (EVENT_LABELS[entry.event_type] || '購物金異動')}</div>
+                <div style={{ fontSize:13, color:'var(--black)', fontWeight:500 }}>{entry.reason_code === 'shipping_refund' ? '運費退回購物金' : entry.reason_code === 'credit_expired' ? '購物金到期' : (EVENT_LABELS[entry.event_type] || '購物金異動')}</div>
                 <div style={{ fontSize:11, color:'var(--dark)', marginTop:4 }}>
                   原因：{REASON_LABELS[entry.reason_code] || entry.reason_code || '—'}
                   {entry.order_id ? ` · 訂單 ${entry.order_id}` : ''}
+                  {entry.expires_on ? ` · ${formatShoppingCreditDate(entry.expires_on)} 到期` : ''}
+                  {Number(entry.expired_on_return) > 0 ? ` · 已到期未退回 ${money(entry.expired_on_return)}` : ''}
                 </div>
               </div>
               <div style={{ textAlign:isMobile ? 'left' : 'right' }}>

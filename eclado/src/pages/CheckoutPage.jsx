@@ -35,6 +35,7 @@ import { getCheckoutRequest, prepareCheckoutRequest, clearCheckoutRequest, isDef
 import '../components/account/InstructorRewards.css';
 import {getMyRewardCredit} from '../services/instructorRewards.js';
 import { PAYMENT_ENABLED } from '../config/runtime.js';
+import { formatShoppingCreditDate } from '../domain/shoppingCredit.js';
 import { getMyShoppingCredit } from '../services/shoppingCredit.js';
 import { getMyAppendableShippingGroup } from '../services/shippingGroups.js';
 import {
@@ -164,6 +165,7 @@ export default function CheckoutPage({ cart, cartReady = true, onCartPurchased, 
       Math.floor(Number(baseCheckoutSummary.total || 0) - 1),
     ))
     : 0;
+  const shoppingCreditSwitchDisabled = shoppingCredit.loading || (!useShoppingCredit && maximumShoppingCredit <= 0);
   const appliedShoppingCredit = useShoppingCredit
     ? Math.min(Math.max(0, Math.floor(Number(shoppingCreditAmount) || 0)), maximumShoppingCredit)
     : 0;
@@ -337,6 +339,7 @@ export default function CheckoutPage({ cart, cartReady = true, onCartPurchased, 
       }
       setShoppingCredit({
         available: Math.max(0, Number(data?.available_balance || 0)),
+        nextExpiry: Array.isArray(data?.lots) ? data.lots.find(lot => lot.expires_on)?.expires_on : null,
         loading: false,
         error: '',
       });
@@ -357,11 +360,6 @@ export default function CheckoutPage({ cart, cartReady = true, onCartPurchased, 
       });
     return () => { active = false; };
   }, [user?.uid, user?.role]);
-
-  useEffect(() => {
-    if (!useShoppingCredit) return;
-    setShoppingCreditAmount(amount => Math.min(Math.max(0, Number(amount) || 0), maximumShoppingCredit));
-  }, [maximumShoppingCredit, useShoppingCredit]);
 
   useEffect(() => {
     if (!canPickup && fulfillmentMethod !== FULFILLMENT_DELIVERY) {
@@ -653,9 +651,15 @@ export default function CheckoutPage({ cart, cartReady = true, onCartPurchased, 
         latestQuote.items.map(line => [line.product_id || line.id, line.variant_id,
           line.qty, line.unit_price, line.line_type, line.line_total])]);
       const reviewed = priceReview?.key === reviewKey && priceReview.context === submitContext;
+      const shoppingCreditChanged = useShoppingCredit && Number(shoppingCreditAmount) !== appliedShoppingCredit;
       setCouponQuote(latestSummary);
       if (!reviewed && (amountChanged || allocationChanged || itemChanged || walletChanged
+        || shoppingCreditChanged
         || (useRewardCredit && Number(rewardCreditAmount) !== appliedRewardCredit))) {
+        if (shoppingCreditChanged) {
+          setShoppingCreditAmount(appliedShoppingCredit);
+          setUseShoppingCredit(appliedShoppingCredit > 0);
+        }
         setPriceReview({ key: reviewKey, context: submitContext, previous: checkoutSummary, updated: reviewSummary });
         return;
       }
@@ -695,7 +699,9 @@ export default function CheckoutPage({ cart, cartReady = true, onCartPurchased, 
       console.error(err);
       const message = err?.name === 'AbortError'
         ? '付款服務連線逾時，請稍後再試或聯繫客服。'
-        : /^(?:ATM 轉帳單筆上限|[\u3400-\u9fff])/.test(err?.message || '') ? err.message : '目前無法繼續付款，請稍後再試，或聯繫客服協助。';
+        : err?.message === 'Insufficient available shopping credit'
+          ? '可用購物金已變動，請重新確認折抵金額。'
+          : /^(?:ATM 轉帳單筆上限|[\u3400-\u9fff])/.test(err?.message || '') ? err.message : '目前無法繼續付款，請稍後再試，或聯繫客服協助。';
       setWalletRevision(r=>r+1);
       errorAttemptRef.current = { attempt: checkoutAttempt, details: checkoutErrorDetails(err) };
       setPaymentError(message);
@@ -1074,13 +1080,13 @@ export default function CheckoutPage({ cart, cartReady = true, onCartPurchased, 
                           role="switch"
                           aria-checked={useShoppingCredit}
                           aria-label="使用購物金"
-                          disabled={shoppingCredit.loading || maximumShoppingCredit <= 0}
+                          disabled={shoppingCreditSwitchDisabled}
                           onClick={() => {
                             const next = !useShoppingCredit;
                             setUseShoppingCredit(next);
                             setShoppingCreditAmount(next ? maximumShoppingCredit : 0);
                           }}
-                          style={{ flexShrink:0, border:useShoppingCredit ? '1px solid var(--black)' : '1px solid var(--light)', background:useShoppingCredit ? 'var(--black)' : 'var(--white)', color:useShoppingCredit ? 'var(--white)' : 'var(--dark)', padding:'8px 12px', cursor:shoppingCredit.loading || maximumShoppingCredit <= 0 ? 'not-allowed' : 'pointer', opacity:shoppingCredit.loading || maximumShoppingCredit <= 0 ? 0.45 : 1, fontFamily:'var(--font-body)', fontSize:11 }}
+                          style={{ flexShrink:0, border:useShoppingCredit ? '1px solid var(--black)' : '1px solid var(--light)', background:useShoppingCredit ? 'var(--black)' : 'var(--white)', color:useShoppingCredit ? 'var(--white)' : 'var(--dark)', padding:'8px 12px', cursor:shoppingCreditSwitchDisabled ? 'not-allowed' : 'pointer', opacity:shoppingCreditSwitchDisabled ? 0.45 : 1, fontFamily:'var(--font-body)', fontSize:11 }}
                         >
                           {useShoppingCredit ? '已使用' : '使用'}
                         </button>
@@ -1092,7 +1098,6 @@ export default function CheckoutPage({ cart, cartReady = true, onCartPurchased, 
                             type="number"
                             inputMode="numeric"
                             min="1"
-                            max={maximumShoppingCredit}
                             step="1"
                             aria-label="購物金使用金額"
                             value={shoppingCreditAmount}
@@ -1108,6 +1113,11 @@ export default function CheckoutPage({ cart, cartReady = true, onCartPurchased, 
                         </label>
                       )}
                       {shoppingCredit.error && <p role="alert" style={{ marginTop:9, fontSize:12, color:'#c0392b', lineHeight:1.6 }}>{shoppingCredit.error}</p>}
+                      {!shoppingCredit.loading && shoppingCredit.nextExpiry && (
+                        <p style={{ marginTop:10, fontSize:10, color:'var(--dark)', lineHeight:1.6 }}>
+                          優先折抵最早到期的購物金。目前最早到期日為 {formatShoppingCreditDate(shoppingCredit.nextExpiry)}。
+                        </p>
+                      )}
                       <p style={{ marginTop:10, fontSize:10, color:'var(--dark)', lineHeight:1.6 }}>購物金僅可折抵商品金額，不影響已取得的免運資格。</p>
                     </div>
                   )}

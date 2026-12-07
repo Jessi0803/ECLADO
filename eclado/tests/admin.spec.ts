@@ -3278,6 +3278,7 @@ test('購物金管理顯示餘額與不可刪除明細，人工發放需原因�
       'user-consumer-1': {
         available_balance: 1000,
         reserved_balance: 200,
+        lots: [{ id: 1, remaining: 1000, expires_on: '2027-04-30' }],
         entries: [
           {
             id: 'credit-existing-1',
@@ -3316,6 +3317,7 @@ test('購物金管理顯示餘額與不可刪除明細，人工發放需原因�
   const section = details.getByRole('region', { name: '購物金管理' });
   await expect(section).toContainText('NT$ 1,000');
   await expect(section).toContainText('NT$ 200');
+  await expect(section.getByRole('list', { name: '可用購物金效期' })).toContainText('2027/4/30 到期');
   await expect(section.locator('.member-credit-entry')).toHaveCount(0);
   await section.getByRole('button', { name: /異動明細/ }).click();
   await expect(section.locator('.member-credit-entry')).toHaveCount(10);
@@ -3327,6 +3329,7 @@ test('購物金管理顯示餘額與不可刪除明細，人工發放需原因�
   await section.getByRole('button', { name: '發放', exact: true }).click();
   const dialog = page.getByRole('dialog', { name: '發放購物金' });
   await dialog.getByLabel('金額').fill('500');
+  await dialog.getByLabel('使用期限（選填）').fill('2031-04-30');
   await dialog.getByLabel('原因').selectOption('other');
   await dialog.getByRole('button', { name: '下一步確認' }).click();
   await expect(dialog.getByRole('alert')).toContainText('必須填寫內部說明');
@@ -3334,6 +3337,7 @@ test('購物金管理顯示餘額與不可刪除明細，人工發放需原因�
   await dialog.getByRole('button', { name: '下一步確認' }).click();
   await expect(dialog).toContainText('調整後餘額');
   await expect(dialog).toContainText('NT$ 1,500');
+  await expect(dialog).toContainText('2031/4/30 當天');
   await dialog.getByRole('button', { name: '確認發放' }).click();
 
   await expect(dialog).toHaveCount(0);
@@ -3346,6 +3350,7 @@ test('購物金管理顯示餘額與不可刪除明細，人工發放需原因�
     p_amount: 500,
     p_reason_code: 'other',
     p_internal_note: '開幕活動補發',
+    p_expires_on: '2031-04-30',
   });
   expect(String(adjustments[0].p_request_id)).toMatch(/^[0-9a-f-]{20,}$/i);
 

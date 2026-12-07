@@ -1732,7 +1732,10 @@ test('登入會員可選擇購物金支付商品金額並保留至少一元外�
     authUser: authUser('credit-checkout@example.com'),
     profiles: [profile('consumer', 'credit-checkout@example.com')],
     shoppingCreditByMember: {
-      [TEST_USER_ID]: { available_balance: 1000, reserved_balance: 0, entries: [] },
+      [TEST_USER_ID]: {
+        available_balance: 1000, reserved_balance: 0, entries: [],
+        lots: [{ id: 1, remaining: 550, expires_on: '2027-04-30' }, { id: 2, remaining: 450, expires_on: null }],
+      },
     },
     onOrderPricingRequest: request => { pricingRequest = request; },
     onOrderInsert: order => { capturedOrder = order; },
@@ -1764,16 +1767,26 @@ test('登入會員可選擇購物金支付商品金額並保留至少一元外�
   await expect(page.getByText('尚需付款', { exact: true })).toBeVisible();
   await expect(page.getByText('NT$ 3,202', { exact: true })).toBeVisible();
 
+  await expect(page.getByText(/優先折抵最早到期的購物金.*2027\/4\/30/)).toBeVisible();
+  await page.route('**/rest/v1/rpc/get_my_shopping_credit', route => route.fulfill({ json: {
+    available_balance: 450, reserved_balance: 0, entries: [], lots: [{ id: 2, remaining: 450, expires_on: null }],
+  } }));
+  await page.evaluate(() => window.dispatchEvent(new Event('focus')));
+  await expect(page.getByText('本次最多可使用 NT$ 450')).toBeVisible();
+  await expect(page.getByLabel('購物金使用金額')).toHaveValue('500');
   await page.getByRole('button', { name: /^確認訂單$/ }).click();
+  await expect(page.getByRole('alert').filter({ hasText: '使用購物金 NT$ 450' })).toBeVisible();
+  expect(paymentRequests).toHaveLength(0);
+  await page.getByRole('button', { name: '確認更新金額並付款' }).click();
   await expect(page.getByRole('heading', { name: '請完成付款' })).toBeVisible();
-  expect(pricingRequest).toMatchObject({ p_shopping_credit_amount: 500 });
+  expect(pricingRequest).toMatchObject({ p_shopping_credit_amount: 450 });
   expect(capturedOrder).toMatchObject({
     total: 3702,
-    shopping_credit_amount: 500,
-    payment_amount: 3202,
+    shopping_credit_amount: 450,
+    payment_amount: 3252,
   });
   expect(paymentRequests).toHaveLength(1);
-  expect(paymentRequests[0].amount).toBe(3202);
+  expect(paymentRequests[0].amount).toBe(3252);
 });
 
 test('全部為客訂規格時可選現場自取且後端訂單運費為零', async ({ page }) => {
@@ -2447,6 +2460,7 @@ test('會員專區顯示可用購物金並以收合明細呈現公開異動原�
       [TEST_USER_ID]: {
         available_balance: 390,
         reserved_balance: 110,
+        lots: [{ id: 1, remaining: 300, expires_on: '2027-04-30' }, { id: 2, remaining: 90, expires_on: null }],
         entries,
       },
     },
@@ -2455,6 +2469,8 @@ test('會員專區顯示可用購物金並以收合明細呈現公開異動原�
   await page.goto('/account');
   const panel = page.getByRole('region', { name: '購物金' });
   await expect(panel.getByText('NT$ 390')).toBeVisible();
+  const lots = panel.getByRole('list', { name: '可用購物金效期' }).getByRole('listitem');
+  await expect(lots).toHaveText(['NT$ 300 · 2027/4/30 到期', 'NT$ 90 · 無期限']);
   await expect(panel.getByText('訂單保留')).toHaveCount(0);
   await expect(panel.getByText(/訂單保留餘額/)).toHaveCount(0);
 

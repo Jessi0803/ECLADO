@@ -2,6 +2,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import { getPublishedCourses, getMyCourseOrders, createCourseRegistration, getMyCourseStudents } from '../services/courses.js';
 import { coursePayment } from '../services/coursePaymentApi.js';
 import { isCourseRegistrationOpen, courseRegistrationNotice, formatCoursePrice, getCoursePaymentDeadline, COURSE_PAYMENT_LABELS, COURSE_REGISTRATION_LABELS } from '../domain/courses.js';
+import { formatShoppingCreditDate } from '../domain/shoppingCredit.js';
 import { PAYMENT_METHODS } from '../domain/payments.js';
 import useCourseClock from '../hooks/useCourseClock.js';
 import useDocumentMeta from '../hooks/useDocumentMeta.js';
@@ -322,6 +323,9 @@ function MemberRegistration({ courseId, role, userId }) {
             <p className="course-registration-total">應付金額 <strong>{formatCoursePrice(total)}</strong></p>
             {instructor && (
               <p className="course-credit-note">預計回饋 {formatCoursePrice(total)} 購物金。課程結束後，依已付款且報名有效的付費代報名額發給付款會員；師資本人與使用師資權益的免費名額不計入。</p>
+            )}
+            {total > 0 && course.shopping_credit_expires_on && (
+              <p className="course-credit-note">課程購物金可用至 {formatShoppingCreditDate(course.shopping_credit_expires_on)} 當天（台灣時間）。</p>
             )}
             {total > 0 && <p className="course-credit-note">付款截止：{new Date(getCoursePaymentDeadline(course)).toLocaleString('zh-TW', { timeZone: 'Asia/Taipei', hour12: false })}（開課前 30 分鐘）。</p>}
             {total > 0 && !paymentCutoffPassed && (

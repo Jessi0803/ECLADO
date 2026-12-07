@@ -3,6 +3,7 @@ import React, { useEffect, useState } from 'react';
 import CourseDescription from '../components/courses/CourseDescription.jsx';
 import CourseImage from '../components/courses/CourseImage.jsx';
 import { formatCourseDuration, formatCoursePrice, formatCourseTime, isCourseRegistrationOpen, courseRegistrationNotice } from '../domain/courses.js';
+import { formatShoppingCreditDate } from '../domain/shoppingCredit.js';
 import { faculty } from '../domain/courseFaculty.js';
 import useCourseClock from '../hooks/useCourseClock.js';
 import useCourseHistory from '../hooks/useCourseHistory.js';
@@ -149,8 +150,12 @@ export default function CoursesPage({ courseId = null, canRegister, memberId, on
               <CourseInstructor name={course.instructor_name} />
               <CourseSchedule course={course} />
               <p className="course-store-price">{formatCoursePrice(course.price_twd)}</p>
-              {registrationOpen && course.price_twd > 0 && (
-                <><p className="course-credit-note">付費報名請於開課前 30 分鐘完成付款。</p><p className="course-credit-note">課程結束後將發放購物金</p></>
+              {course.price_twd > 0 && (registrationOpen || course.shopping_credit_expires_on) && (
+                <p className="course-credit-note">
+                  {ended ? '課程購物金' : '課程結束後將發放購物金'}
+                  {course.shopping_credit_expires_on
+                    && `，可用至 ${formatShoppingCreditDate(course.shopping_credit_expires_on)} 當天（台灣時間）。`}
+                </p>
               )}
               <div className="course-detail-description"><h2>課程介紹</h2><CourseDescription value={course.description} /></div>
               {ended && <div className="course-ended-status">課程已結束</div>}

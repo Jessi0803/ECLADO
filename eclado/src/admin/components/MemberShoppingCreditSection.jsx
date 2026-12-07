@@ -1,3 +1,4 @@
+import { formatShoppingCreditDate } from '../../domain/shoppingCredit.js';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   adjustMemberShoppingCredit,
@@ -45,6 +46,7 @@ const REASON_LABELS = Object.freeze({
   payment_failed: '付款失敗',
   paid_order_cancelled: '已付款訂單取消',
   shipping_refund: '合併出貨免運退回',
+  credit_expired: '購物金到期',
 });
 
 function formatMoney(value) {
@@ -54,6 +56,9 @@ function formatMoney(value) {
 function describeEntryAmount(entry) {
   const amount = formatMoney(entry.amount);
   if (entry.event_type === 'consume') return `轉為使用 ${amount}`;
+  if (entry.event_type === 'refund' || entry.event_type === 'release') {
+    return `+${formatMoney(entry.available_delta)}`;
+  }
   if (Number(entry.available_delta) > 0) return `+${amount}`;
   if (Number(entry.available_delta) < 0) return `-${amount}`;
   return amount;
@@ -98,6 +103,7 @@ export default function MemberShoppingCreditSection({ memberId, canManage }) {
       available_balance: Number(data?.available_balance || 0),
       reserved_balance: Number(data?.reserved_balance || 0),
       entries: Array.isArray(data?.entries) ? data.entries : [],
+      lots: Array.isArray(data?.lots) ? data.lots : [],
     });
   }
 
@@ -114,6 +120,7 @@ export default function MemberShoppingCreditSection({ memberId, canManage }) {
     setDialog({
       direction,
       amount: '',
+      expiresOn: '',
       reasonCode: REASONS[direction][0][0],
       note: '',
       step: 'form',
@@ -167,6 +174,7 @@ export default function MemberShoppingCreditSection({ memberId, canManage }) {
       amount: parsedAmount,
       reasonCode: dialog.reasonCode,
       internalNote: dialog.note.trim(),
+      expiresOn: dialog.expiresOn,
       requestId: dialog.requestId,
     });
     if (error) {
@@ -203,6 +211,15 @@ export default function MemberShoppingCreditSection({ memberId, canManage }) {
       </div>
 
       {loadError && <p className="member-credit-notice" role="status">{loadError}</p>}
+      {credit?.lots.length > 0 && (
+        <ul role="list" className="member-credit-lots" aria-label="可用購物金效期">
+          {credit.lots.map(lot => (
+            <li key={lot.id}>
+              {formatMoney(lot.remaining)} · {lot.expires_on ? `${formatShoppingCreditDate(lot.expires_on)} 到期` : '無期限'}
+            </li>
+          ))}
+        </ul>
+      )}
       {!loading && credit && (
         <div className="member-credit-history">
           <button
@@ -221,9 +238,11 @@ export default function MemberShoppingCreditSection({ memberId, canManage }) {
               ) : credit.entries.slice(0, visibleEntryCount).map(entry => (
                 <div className="member-credit-entry" key={entry.id || entry.request_id}>
                   <div>
-                    <strong>{entry.reason_code === 'shipping_refund' ? '運費退回購物金' : (EVENT_LABELS[entry.event_type] || entry.event_type)}</strong>
+                    <strong>{entry.reason_code === 'shipping_refund' ? '運費退回購物金' : entry.reason_code === 'credit_expired' ? '購物金到期' : (EVENT_LABELS[entry.event_type] || entry.event_type)}</strong>
                     <span>{REASON_LABELS[entry.reason_code] || entry.reason_code || '—'}</span>
                     {entry.order_id && <span>訂單 {entry.order_id}</span>}
+                    {entry.expires_on && <span>{formatShoppingCreditDate(entry.expires_on)} 到期</span>}
+                    {Number(entry.expired_on_return) > 0 && <span>已到期未退回 {formatMoney(entry.expired_on_return)}</span>}
                     {entry.internal_note && <span>內部說明：{entry.internal_note}</span>}
                     {entry.actor_email && <span>操作人：{entry.actor_email}</span>}
                   </div>
@@ -275,6 +294,14 @@ export default function MemberShoppingCreditSection({ memberId, canManage }) {
                     {REASONS[dialog.direction].map(([value, label]) => <option value={value} key={value}>{label}</option>)}
                   </select>
                 </label>
+                {dialog.direction === 'grant' && (
+                  <label className="member-credit-field">
+                    <span>使用期限（選填）</span>
+                    <input type="date" value={dialog.expiresOn} aria-describedby="member-credit-expiry-hint"
+                      onChange={event => updateDialog({ expiresOn: event.target.value })} />
+                    <span id="member-credit-expiry-hint">依台灣時間，可用到所選日期當天結束。留空為無期限。</span>
+                  </label>
+                )}
                 <label className="member-credit-field">
                   <span>內部說明{dialog.reasonCode === 'other' ? '（必填）' : '（選填）'}</span>
                   <textarea maxLength="500" rows="3" value={dialog.note} onChange={event => updateDialog({ note: event.target.value })} placeholder="僅供後台稽核，不會顯示給會員" />
@@ -297,6 +324,9 @@ export default function MemberShoppingCreditSection({ memberId, canManage }) {
                     <div><dt>操作</dt><dd>{dialog.direction === 'grant' ? '發放' : '扣除'}</dd></div>
                     <div><dt>金額</dt><dd>{formatMoney(parsedAmount)}</dd></div>
                     <div><dt>原因</dt><dd>{selectedReasonLabel}</dd></div>
+                    {dialog.direction === 'grant' && (
+                      <div><dt>使用期限</dt><dd>{dialog.expiresOn ? `${formatShoppingCreditDate(dialog.expiresOn)} 當天` : '無期限'}</dd></div>
+                    )}
                     {dialog.note.trim() && <div><dt>內部說明</dt><dd>{dialog.note.trim()}</dd></div>}
                     <div><dt>調整後餘額</dt><dd>{formatMoney(projectedBalance)}</dd></div>
                   </dl>
