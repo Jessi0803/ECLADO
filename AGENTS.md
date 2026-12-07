@@ -2,6 +2,14 @@
 
 These instructions apply to the entire repository. Preserve existing product, security, payment, inventory, promotion, and deployment rules unless the user explicitly changes their requirements.
 
+## UI Typography and Style Consistency
+
+When adding or changing visible content or UI components, including copy added as part of a feature, first compare elements of the same hierarchy and purpose on the same page. If the page has no suitable reference, use an equivalent pattern elsewhere in the storefront or admin interface, following the conventions of the interface being changed.
+
+Reuse existing components, style classes, and design tokens where they fit. Match font family, size, weight, line height, color, and spacing to the relevant pattern for headings, body text, labels, helper text, status messages, and buttons. If a new style is needed, derive it from the existing design conventions.
+
+Before handing off a UI change, verify the result in the rendered page alongside comparable existing elements. Check desktop and mobile layouts when the affected page supports both, including how the new text wraps and how it reads in context. If a rendered check is unavailable, state what could not be verified.
+
 ## Regression Checks for Shared State
 
 Before changing authentication, member roles, or other app-wide state, trace which pages and workflows consume that state. Check what happens during initial load, background refresh (including focus and visibility changes), sign-out, and account switches where relevant. Keep in-progress interactions mounted during a background refresh for the same signed-in member. Initial load and identity changes must still wait for the required identity and role checks.
