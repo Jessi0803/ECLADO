@@ -1,0 +1,21 @@
+import {test,expect} from '@playwright/test';
+import {mockEcladoApis} from './support/eclado-mocks';
+test.skip(process.env.ECLADO_TEST_LINE_LOGIN!=='1','Uses a local server with LINE login explicitly enabled and mocked OAuth.');
+const code='b'.repeat(32),cid='10000000-0000-4000-8000-000000000011';
+for(const existing of [false,true])test(`LINE 邀請返回、${existing?'既有會員沿用帳號':'新會員確認姓名'}及付款`,async({page})=>{
+ const user={id:'10000000-0000-4000-8000-000000000012',email:'line-test@example.test',user_metadata:{name:'LINE 學生'},app_metadata:{provider:'email'},aud:'authenticated',role:'authenticated',created_at:'2026-01-01T00:00:00Z'};
+ await mockEcladoApis(page,{signInUser:user,profiles:[{id:user.id,name:existing?'原會員姓名':'LINE 學生',role:existing?'pro':'consumer'}]});
+ await page.addInitScript(id=>localStorage.setItem('eclado_pro_banner_'+id,'1'),user.id);
+ await page.route('**/rest/v1/rpc/get_course_invitation',r=>r.fulfill({json:{code,course_id:cid,name:'LINE 邀請課程',inviter_name:'April',starts_at:'2035-12-10T12:00:00Z',payment_due_at:'2035-12-10T11:30:00Z',price_twd:1200}}));
+ let registered=false;
+ await page.route('**/rest/v1/rpc/get_my_course_orders',r=>r.fulfill({json:{orders:registered?[{id:'10000000-0000-4000-8000-000000000013',registrations:[{kind:'invited_self',status:'pending'}]}]:[]}}));
+ await page.route('**/api/line-login',r=>r.fulfill({status:302,headers:{location:'/line-callback#access_token=mock-access-token&refresh_token=mock-refresh-token&expires_in=3600&token_type=bearer&type=magiclink'}}));
+ await page.route('**/api/courses/invitations/register',r=>{expect(r.request().headers().authorization).toMatch(/^Bearer /);expect(r.request().postDataJSON().email).toBeUndefined();registered=true;return r.fulfill({json:{guest:false,order:{id:'10000000-0000-4000-8000-000000000013',status:'pending',payment_due_at:'2035-12-10T11:30:00Z',total_twd:1200}}});});
+ await page.route('**/api/courses/payment/start',r=>r.fulfill({json:{paymentLink:'https://sandbox-bank.example.test/pay'}}));await page.route('https://sandbox-bank.example.test/pay',r=>r.fulfill({body:'Sandbox payment'}));
+ const path='/course-invitation?invite='+code;await page.goto(path);
+ await page.getByRole('button',{name:'使用 LINE 報名，課後領購物金',exact:true}).click();
+ await expect(page).toHaveURL(path);await expect(page.getByLabel('上課姓名',{exact:true})).toHaveValue(existing?'原會員姓名':'LINE 學生');
+ await expect(page.getByLabel('Email',{exact:true})).toHaveCount(0);
+ await page.getByRole('button',{name:'報名並前往付款',exact:true}).click();await expect(page).toHaveURL('https://sandbox-bank.example.test/pay');
+ await page.goto(path);await expect(page.getByText('您已報名此課程',{exact:true})).toBeVisible();
+});

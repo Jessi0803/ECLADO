@@ -128,3 +128,13 @@ test('代稱選填：有代稱時識別碼回傳暫時轉向，新網址具正�
     assert.equal(cover.code,200);
   },[{...course,slug}]);
 });
+
+test('protected Preview uses bundled TEST shell without fetching its protected homepage', async () => {
+  const keys=['VERCEL_ENV','SUPABASE_URL','SUPABASE_ANON_KEY','PUBLIC_SITE_URL'];
+  const previous=Object.fromEntries(keys.map(k=>[k,process.env[k]]));
+  const filesystem=require('node:fs/promises'),read=filesystem.readFile;
+  Object.assign(process.env,{VERCEL_ENV:'preview',SUPABASE_URL:'https://test.supabase.co',SUPABASE_ANON_KEY:'test-anon',PUBLIC_SITE_URL:'https://preview.example.test'});
+  filesystem.readFile=async(filename,encoding)=>{assert.equal(filename,require('node:path').join(__dirname,'../../api/../dist/index.html'));assert.equal(encoding,'utf8');return template;};
+  try {await mocked(async calls=>{const res=response();await page({method:'GET',query:{id}},res);assert.equal(res.code,200);assert.match(res.body,/assets\/main.js/);assert.match(res.body,/https:\/\/preview.example.test\/courses\//);assert.equal(calls.length,1);assert.match(calls[0].url,/test.supabase.co\/rest\/v1\/rpc\/get_published_courses/);});}
+  finally{filesystem.readFile=read;for(const k of keys){if(previous[k]===undefined)delete process.env[k];else process.env[k]=previous[k];}}
+});

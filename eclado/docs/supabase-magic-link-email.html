@@ -1,0 +1,129 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>ECLADO 會員啟用與安全登入</title>
+</head>
+
+<body style="margin:0;padding:0;background:#f5f4f1;color:#282725;font-family:'Open Sans',Arial,'Noto Sans TC',sans-serif;">
+  <table
+    role="presentation"
+    width="100%"
+    cellspacing="0"
+    cellpadding="0"
+    border="0"
+    style="width:100%;background:#f5f4f1;"
+  >
+    <tr>
+      <td align="center" style="padding:32px 16px;">
+        <table
+          role="presentation"
+          width="100%"
+          cellspacing="0"
+          cellpadding="0"
+          border="0"
+          style="width:100%;max-width:600px;background:#ffffff;border-collapse:collapse;"
+        >
+          <!-- Logo -->
+          <tr>
+            <td align="center" style="background:#181817;padding:30px 24px;">
+              <img
+                src="https://ecladotaiwan.com/assets/images/ECLADO%20LOGO%20with%20CI_WHITE.png"
+                width="168"
+                alt="ECLADO Laboratory"
+                style="display:block;width:168px;max-width:100%;height:auto;border:0;margin:0 auto;"
+              >
+            </td>
+          </tr>
+
+          <!-- Content -->
+          <tr>
+            <td style="padding:42px 36px 36px;">
+              <h1
+                style="margin:0 0 22px;font-family:'Open Sans',Arial,'Noto Sans TC',sans-serif;font-size:24px;font-weight:400;line-height:1.45;color:#282725;text-align:center;"
+              >
+                完成會員設定・安全登入
+              </h1>
+
+              <p
+                style="margin:0 0 16px;font-size:14px;font-weight:300;line-height:1.9;color:#4b4945;"
+              >
+                您好，請點擊下方按鈕，驗證您的信箱並安全登入 ECLADO。
+              </p>
+
+              <p
+                style="margin:0 0 28px;font-size:14px;font-weight:300;line-height:1.9;color:#4b4945;"
+              >
+                首次透過課程邀請建立帳號的學員，請先設定會員密碼，完成後將自動登入並返回原課程，查看您的報名紀錄。課後購物金將依有效的已付款報名回饋至您本人的會員帳戶。
+              </p>
+
+              <p style="margin:0 0 28px;font-size:14px;font-weight:300;line-height:1.9;color:#4b4945;">
+                <strong style="font-weight:600;">已有會員帳號？</strong><br>
+                既有會員點擊連結後可直接登入並返回課程，不需重新設定密碼。日後可使用原本的 Email 與密碼登入；透過 LINE 報名的會員，請繼續使用 LINE 登入。
+              </p>
+
+              <!-- CTA button -->
+              <table
+                role="presentation"
+                cellspacing="0"
+                cellpadding="0"
+                border="0"
+                align="center"
+                style="margin:0 auto 28px;"
+              >
+                <tr>
+                  <td align="center" bgcolor="#181817">
+                    <a
+                      href="{{ .ConfirmationURL }}"
+                      style="display:inline-block;padding:15px 34px;font-family:'Open Sans',Arial,'Noto Sans TC',sans-serif;font-size:13px;font-weight:500;line-height:1;color:#ffffff;text-decoration:none;letter-spacing:1.5px;"
+                    >
+                      完成設定／安全登入
+                    </a>
+                  </td>
+                </tr>
+              </table>
+
+              <p
+                style="margin:0 0 8px;font-size:12px;font-weight:300;line-height:1.8;color:#8a867f;"
+              >
+                如果按鈕無法開啟，請複製以下網址並貼到瀏覽器：
+              </p>
+
+              <p
+                style="margin:0;font-size:11px;line-height:1.7;color:#9a968e;word-break:break-all;"
+              >
+                {{ .ConfirmationURL }}
+              </p>
+
+              <div
+                style="height:1px;background:#ece9e3;margin:32px 0 24px;"
+              ></div>
+
+              <p
+                style="margin:0;font-size:12px;font-weight:300;line-height:1.8;color:#8a867f;"
+              >
+                此連結僅供本人使用，請勿轉傳；如已使用或失效，請回到網站登入頁處理。若您未提出報名或登入要求，請忽略此信。
+              </p>
+            </td>
+          </tr>
+
+          <!-- Footer -->
+          <tr>
+            <td
+              align="center"
+              style="border-top:1px solid #ece9e3;padding:24px;font-size:11px;font-weight:300;line-height:1.9;color:#99958d;"
+            >
+              昭澄國際貿易有限公司<br>
+              Zhao Cheng International Trading Co., Ltd.<br>
+              <span style="color:#b0aca5;">
+                Copyright © 2026 ECLADO. All rights reserved.
+              </span>
+            </td>
+          </tr>
+        </table>
+      </td>
+    </tr>
+  </table>
+</body>
+</html>

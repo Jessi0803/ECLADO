@@ -3,6 +3,7 @@ import {
   LINE_LOGIN_PENDING_KEY,
   COURSE_LINE_RETURN_KEY,
   courseRegistrationReturnPath,
+  courseActivationReturnPath,
   consumeCheckoutLoginRedirectPage,
 } from '../app/authSession.js';
 import { PAGE_PATHS } from '../app/routes.js';
@@ -10,6 +11,7 @@ import {
   cleanAuthCallbackFromUrl,
   getAuthCallbackErrorMessage,
   getSession,
+  getCoursePasswordSetupRequired,
   hasAuthCallbackInUrl,
   isEmailVerificationCallback,
   isPasswordRecoveryUrl,
@@ -96,8 +98,26 @@ export default function useAuth(setPageState) {
       if (session?.user) await loadUser(session.user);
       sessionStorage.removeItem(LINE_LOGIN_PENDING_KEY);
       const nextPage = getLineLoginNextPage();
-      const courseReturn = courseRegistrationReturnPath(sessionStorage.getItem(COURSE_LINE_RETURN_KEY));
+      const courseReturn = courseActivationReturnPath(window.location.search) || courseRegistrationReturnPath(sessionStorage.getItem(COURSE_LINE_RETURN_KEY));
       sessionStorage.removeItem(COURSE_LINE_RETURN_KEY);
+      // Older activation emails can still target /login. Trust server-owned account state,
+      // rather than the email's route, before allowing a new guest past password setup.
+      if (courseReturn && session?.user?.app_metadata?.course_invitation_signup === true
+          && courseActivationReturnPath(window.location.search)) {
+        const {data: needsPassword, error} = await getCoursePasswordSetupRequired();
+        if (error) {
+          sessionStorage.setItem('eclado_auth_notice', 'error:暫時無法確認會員設定，請稍後重新開啟啟用信。');
+          cleanAuthCallbackFromUrl('/login');
+          setPageState('login');
+          return;
+        }
+        if (needsPassword) {
+          const id = new URLSearchParams(window.location.search).get('course_activation');
+          cleanAuthCallbackFromUrl('/reset-password?course_activation=' + id);
+          setPageState('reset-password');
+          return;
+        }
+      }
       if (courseReturn && session?.user) {
         window.location.replace(courseReturn);
         return;
@@ -128,7 +148,8 @@ export default function useAuth(setPageState) {
           return;
         }
         if (isPasswordRecoveryUrl()) {
-          cleanAuthCallbackFromUrl('/reset-password');
+          cleanAuthCallbackFromUrl('/reset-password' + (courseActivationReturnPath(window.location.search)
+            ? '?course_activation=' + new URLSearchParams(window.location.search).get('course_activation') : ''));
           setPageState('reset-password');
           return;
         }
@@ -138,6 +159,8 @@ export default function useAuth(setPageState) {
           || startedAsLineLoginCallback;
 
         if (session?.user) {
+          const activation = courseActivationReturnPath(window.location.search);
+          if (activation) { await finishLineLoginRedirect(session); return; }
           if (isLineLoginCallback) {
             await finishLineLoginRedirect(session);
             return;
@@ -172,8 +195,11 @@ export default function useAuth(setPageState) {
 
     const { data: { subscription } } = onAuthStateChange(async (event, session) => {
       if (event === 'PASSWORD_RECOVERY' || isPasswordRecoveryUrl()) {
-        cleanAuthCallbackFromUrl('/reset-password');
+        cleanAuthCallbackFromUrl('/reset-password' + (courseActivationReturnPath(window.location.search)
+            ? '?course_activation=' + new URLSearchParams(window.location.search).get('course_activation') : ''));
         setPageState('reset-password');
+      } else if (event === 'SIGNED_IN' && courseActivationReturnPath(window.location.search)) {
+        await finishLineLoginRedirect(session);
       } else if (
         event === 'SIGNED_IN'
         && (

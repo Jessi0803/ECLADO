@@ -1,7 +1,7 @@
 const crypto = require('crypto');
 const { resolveSiteUrl } = require('./_supabase-env.js');
 
-const LINE_CHANNEL_ID = '2010106039';
+const { resolveLineChannelId } = require('./_line-env.js');
 const LINE_STATE_COOKIE = 'eclado_line_oauth_state';
 const LINE_STATE_MAX_AGE_SECONDS = 10 * 60;
 
@@ -13,6 +13,8 @@ module.exports = function handler(req, res) {
   if (String(process.env.LINE_LOGIN_ENABLED || 'true').toLowerCase() !== 'true') {
     return res.status(404).send('Not Found');
   }
+  let channelId;
+  try { channelId = resolveLineChannelId(); } catch { return res.status(503).send('LINE 測試登入尚未設定完成'); }
   const siteUrl = resolveSiteUrl(req);
   const lineRedirectUri = `${siteUrl}/api/line-callback`;
 
@@ -25,7 +27,7 @@ module.exports = function handler(req, res) {
 
   const params = new URLSearchParams({
     response_type: 'code',
-    client_id: LINE_CHANNEL_ID,
+    client_id: channelId,
     redirect_uri: lineRedirectUri,
     state,
     scope: 'profile openid email',

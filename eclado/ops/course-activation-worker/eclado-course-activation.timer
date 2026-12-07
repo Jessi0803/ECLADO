@@ -1,0 +1,10 @@
+# Prepared only. Do not install/enable without release approval.
+[Unit]
+Description=ECLADO course activation catch-up every minute
+[Timer]
+OnBootSec=2min
+OnUnitInactiveSec=60s
+AccuracySec=5s
+Unit=eclado-course-activation.service
+[Install]
+WantedBy=timers.target

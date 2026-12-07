@@ -35,6 +35,9 @@ function mountCoursePaymentRoutes(app, deps) {
       p_amount_cents: Number(payment.raw.orderQuery.OrderList[0].Amount),
       p_transaction_no: payment.tsNo,
     });
+    if (summary?.status === 'paid' && deps.onCoursePaid) {
+      try { await deps.onCoursePaid(); } catch { /* Payment confirmation must survive mail failures. */ }
+    }
     return { target, summary };
   }
 
@@ -48,13 +51,14 @@ function mountCoursePaymentRoutes(app, deps) {
       }
       try {
         if (!await rateLimit(req, res, `course-payment:${action}`, action === 'start' ? 20 : 45)) return;
-        const user = await authenticate(req).catch(() => null);
+        const user = await authenticate(req).catch(() => null) || (deps.authenticateGuest ? await deps.authenticateGuest(req, req.body.orderId) : null);
         if (!user) return res.status(401).json({ error: '請先登入會員' });
         let claim = await rpc('claim_course_payment', {
           p_order_id: req.body.orderId, p_payer_id: user.id, p_create: action === 'start', p_method: action === 'start' ? requested : 'card',
         });
         if (!claim) return res.status(404).json({ error: '找不到此課程訂單' });
 
+        if (claim.summary?.status === 'paid' && deps.onCoursePaid) { try { await deps.onCoursePaid(); } catch { /* Durable pending mail can retry on the next verified status check. */ } }
         if (claim.method_unavailable) {
           return res.status(409).json({ error: '虛擬帳號匯款單筆上限為 NT$ 30,000，請選擇其他付款方式。' });
         }
@@ -141,6 +145,7 @@ function mountCoursePaymentRoutes(app, deps) {
       requirePaymentOrderHints([req.query, req.body], payment.orderNo, payment.orderNo);
       const result = await reconcile(payment);
       targetUrl.pathname = `/courses/${result.target.course_id}/register`;
+      if (result.target.invitation_code) { targetUrl.pathname='/course-invitation'; targetUrl.searchParams.set('invite',result.target.invitation_code); }
     } catch {
       // With no verified order mapping, return to the course list.
     }

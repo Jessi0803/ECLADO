@@ -172,7 +172,7 @@ function MemberRegistration({ courseId, role, userId }) {
       p_self: !instructor || (self && !hasSelf),
       p_participants: rows.map(row => row.mode === 'binding'
         ? { binding_id: row.binding, ...(row.benefitFree ? { benefit_free: true } : {}) }
-        : { family_name: row.family.trim(), given_name: row.given.trim() }),
+        : { full_name: row.name.trim() }),
       p_expected_price: course.price_twd,
     };
     const fingerprint = JSON.stringify(payload);
@@ -274,12 +274,19 @@ function MemberRegistration({ courseId, role, userId }) {
                 {rows.map((row, index) => (
                   <fieldset className="course-participant" key={row.id}>
                     <legend>參加者 {index + 1}</legend>
-                    <label>如何填寫姓名？
-                      <select value={row.mode} onChange={e => updateRow(row.id, { mode: e.target.value, benefitFree: false })}>
-                        <option value="manual">自行填寫姓名</option>
-                        <option value="binding" disabled={studentError || !students.length}>從我的學生名單選擇</option>
-                      </select>
-                    </label>
+                    <div className="course-name-mode" role="group" aria-labelledby={`course-name-mode-${row.id}`}>
+                      <p id={`course-name-mode-${row.id}`} className="course-name-mode-title">如何填寫姓名？</p>
+                      <div className="course-name-mode-options">
+                        <label className="course-name-mode-option">
+                          <input type="radio" name={`course-name-mode-${row.id}`} value="manual" checked={row.mode === 'manual'} onChange={() => updateRow(row.id, { mode: 'manual', benefitFree: false })} />
+                          <span>自行填寫姓名</span>
+                        </label>
+                        <label className="course-name-mode-option">
+                          <input type="radio" name={`course-name-mode-${row.id}`} value="binding" checked={row.mode === 'binding'} disabled={studentError || !students.length} onChange={() => updateRow(row.id, { mode: 'binding', benefitFree: false })} />
+                          <span>從我的學生名單選擇</span>
+                        </label>
+                      </div>
+                    </div>
                     {row.mode === 'binding' ? (
                       <>
                         <label>學生姓名
@@ -304,10 +311,7 @@ function MemberRegistration({ courseId, role, userId }) {
                     ) : (
                       <>
                         <p id={`course-name-hint-${row.id}`}>請填寫參加者的真實姓名。</p>
-                        <div className="course-name-fields">
-                          <label>姓<input aria-describedby={`course-name-hint-${row.id}`} value={row.family} required maxLength={60} onChange={e => updateRow(row.id, { family: e.target.value })} /></label>
-                          <label>名<input aria-describedby={`course-name-hint-${row.id}`} value={row.given} required maxLength={60} onChange={e => updateRow(row.id, { given: e.target.value })} /></label>
-                        </div>
+                        <label>上課姓名<input aria-describedby={`course-name-hint-${row.id}`} value={row.name} required maxLength={121} autoComplete="name" onChange={e => updateRow(row.id, { name: e.target.value })} /></label>
                       </>
                     )}
                     {row.mode === 'binding' && (studentError || students.some(student => student.binding_id === row.binding && student.registration_status)) && <p role="status">此學生已報名，或暫時無法確認報名狀態。請移除此名額或重新選擇學生。</p>}
@@ -315,7 +319,7 @@ function MemberRegistration({ courseId, role, userId }) {
                   </fieldset>
                 ))}
                 <button type="button" disabled={rows.length >= 30} onClick={() => setRows(previous => [
-                  ...previous, { id: crypto.randomUUID(), mode: 'manual', family: '', given: '', binding: '', benefitFree: false },
+                  ...previous, { id: crypto.randomUUID(), mode: 'manual', name: '', binding: '', benefitFree: false },
                 ])}>新增參加者</button>
               </>
             ) : <p>美容師本人付費報名</p>}

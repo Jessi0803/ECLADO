@@ -3,7 +3,10 @@
   "outputDirectory": "dist",
   "cleanUrls": true,
   "trailingSlash": false,
-  "functions": { "api/remind-abandoned-carts.js": { "maxDuration": 120 } },
+  "functions": {
+    "api/remind-abandoned-carts.js": { "maxDuration": 120 },
+    "api/course-page.js": { "includeFiles": "dist/index.html" }
+  },
   "crons": [
     { "path": "/api/remind-abandoned-carts", "schedule": "*/10 * * * *" },
     {
@@ -18,7 +21,7 @@
   "headers": [
     { "source": "/courses/:id/register", "headers": [{ "key": "X-Robots-Tag", "value": "noindex, nofollow, noarchive" }] },
     {
-      "source": "/(cart|checkout|login|pro-login|reset-password|professional-apply|account|line-callback|payment-result|order-lookup|order-payment)",
+      "source": "/(course-invitation|cart|checkout|login|pro-login|reset-password|professional-apply|account|line-callback|payment-result|order-lookup|order-payment)",
       "headers": [{ "key": "X-Robots-Tag", "value": "noindex, nofollow, noarchive" }]
     },
     {

@@ -244,7 +244,7 @@ test('LINE callback - LINE email 與既有會員相同時會綁定同一個帳�
       const body = new URLSearchParams(options.body);
       assert.equal(body.get('id_token'), 'line-id-token');
       assert.equal(body.get('client_id'), '2010106039');
-      return jsonResponse(200, { email: 'SameUser@Example.com' });
+      return jsonResponse(200, { email: 'SameUser@Example.com', sub: 'U-email-match' });
     }
 
     if (url === 'https://api.line.me/v2/profile') {

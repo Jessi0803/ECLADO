@@ -1,0 +1,22 @@
+[Unit]
+Description=ECLADO course activation email dispatch
+Wants=network-online.target
+After=network-online.target
+[Service]
+Type=oneshot
+User=eclado-course-activation
+Group=eclado-course-activation
+# Standalone runtime contains only the activation worker and invitation module.
+WorkingDirectory=/opt/eclado-course-activation/runtime
+EnvironmentFile=/etc/eclado-course-activation/worker.env
+ExecStart=/usr/bin/node /opt/eclado-course-activation/runtime/course-activation-worker.cjs dispatch
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+RestrictSUIDSGID=true
+CapabilityBoundingSet=
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+UMask=0077
+MemoryMax=192M
+TimeoutStartSec=110s

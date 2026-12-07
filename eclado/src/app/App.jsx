@@ -27,6 +27,7 @@ import AboutPage from '../pages/AboutPage.jsx';
 import AccountPage from '../pages/AccountPage.jsx';
 import CartPage from '../pages/CartPage.jsx';
 import CheckoutPage from '../pages/CheckoutPage.jsx';
+import CourseInvitationPage from '../pages/CourseInvitationPage.jsx';
 import CourseRegistrationPage from '../pages/CourseRegistrationPage.jsx';
 import CoursesPage from '../pages/CoursesPage.jsx';
 import ContactPage from '../pages/ContactPage.jsx';
@@ -43,6 +44,7 @@ import PrivacyPage from '../pages/PrivacyPage.jsx';
 import PaymentResultPage from '../pages/PaymentResultPage.jsx';
 import ProductPage from '../pages/ProductPage.jsx';
 import ProfessionalApplicationPage from '../pages/ProfessionalApplicationPage.jsx';
+import { courseActivationReturnPath } from './authSession.js';
 import ResetPasswordPage from '../pages/ResetPasswordPage.jsx';
 import ShopPage from '../pages/ShopPage.jsx';
 import {
@@ -219,9 +221,10 @@ function StorefrontApp() {
     }
     switch (page) {
       case 'home':     return <HomePage announcementVisible={isAnnouncementVisible(announcement)} setPage={setPage} onSelectProduct={product => openProduct(product, 'home')} onOpenArticle={article => openJournalArticle(article, 'home')} user={user} cart={cart} setCart={setCart} promotions={promotions} products={products} salesStats={salesStats} />;
+      case 'course-invitation': return <CourseInvitationPage user={user} authReady={authReady} />;
       case 'course-register': return <CourseRegistrationPage courseId={courseId} user={user} authReady={authReady} />;
       case 'courses': return <CoursesPage onOpenCourse={openCourse} memberId={user?.uid} />;
-      case 'course-detail': return <CoursesPage courseId={courseId} memberId={authReady ? user?.uid : null} canRegister={['pro', 'instructor'].includes(user?.role)} />;
+      case 'course-detail': return <CoursesPage courseId={courseId} user={authReady ? user : null} memberId={authReady ? user?.uid : null} canRegister={['pro', 'instructor'].includes(user?.role)} />;
       case 'shop':     return <ShopPage onSelectProduct={product => openProduct(product, 'shop')} user={user} cart={cart} setCart={setCart} promotions={promotions} products={products} productsStatus={productsStatus} productsError={productsError} salesStats={salesStats} />;
       case 'product':  return <ProductPage onSelectProduct={openProduct} cart={cart} productSlug={productSlugFromPath(productPath)} products={products} productsStatus={productsStatus} productsError={productsError} user={user} setCart={setCart} promotions={promotions} onBack={closeProduct} onShop={() => setPage('shop')} />;
       case 'event-products': return <EventProductsPage user={user} setCart={setCart} onSelectProduct={openEventProduct} products={eventProducts} productsStatus={eventStatus} productsError={eventErrorText} promotions={promotions} />;
@@ -230,7 +233,7 @@ function StorefrontApp() {
       case 'checkout': return <CheckoutPage key={user?.uid || 'guest'} cart={cart} cartReady={cartCatalogReady && cart.every(item => item.nameZh && Number.isFinite(Number(item.price)))} onCartPurchased={consumeCart} setCart={setCart} setPage={setPage} user={user} promotions={promotions} products={products} />;
       case 'login':    return <LoginPage setPage={setPage} />;
       case 'pro-login': return <LoginPage setPage={setPage} />;
-      case 'reset-password': return <ResetPasswordPage setPage={setPage} />;
+      case 'reset-password': return <ResetPasswordPage key={courseActivationReturnPath(window.location.search) ? user?.uid || 'guest' : 'reset-password'} setPage={setPage} user={user} authReady={authReady} />;
       case 'professional-apply': return <ProfessionalApplicationPage setPage={setPage} user={user} authReady={authReady} onUserUpdated={refreshUser} />;
       case 'account':  return <AccountPage user={user} setPage={setPage} onSignOut={handleSignOut} onUserUpdated={refreshUser} />;
       case 'about':    return <AboutPage />;

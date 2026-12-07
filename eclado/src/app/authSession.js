@@ -3,6 +3,7 @@ import { courseIdFromPath } from './routes.js';
 export const COURSE_LINE_RETURN_KEY = 'eclado_course_line_return';
 
 export function courseRegistrationReturnPath(path) {
+  if (typeof path === 'string' && /^\/course-invitation\?invite=[a-f0-9]{32}$/.test(path)) return path;
   const courseId = courseIdFromPath(path);
   return courseId && path.endsWith('/register') ? `/courses/${courseId}/register` : null;
 }
@@ -18,4 +19,9 @@ export function consumeCheckoutLoginRedirectPage() {
   const nextPage = ['checkout', 'cart'].includes(requested) ? requested : 'home';
   sessionStorage.removeItem(CHECKOUT_LOGIN_REDIRECT_KEY);
   return nextPage;
+}
+
+export function courseActivationReturnPath(search) {
+  const id=new URLSearchParams(search).get('course_activation');
+  return /^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/i.test(id||'') ? `/courses/${id}/register` : null;
 }

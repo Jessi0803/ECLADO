@@ -38,3 +38,5 @@ export function assertPaymentEnabled() {
     throw new Error('測試環境尚未啟用隔離付款服務，不會建立付款單或連線正式金流。');
   }
 }
+
+export const LINE_LOGIN_URL = String(import.meta.env.VITE_LINE_LOGIN_URL || '/api/line-login').trim();
