@@ -22,6 +22,10 @@ export function requestPasswordReset(email, redirectTo) {
   });
 }
 
+export function getCoursePasswordSetupRequired() {
+  return supabase.rpc('get_my_course_password_setup');
+}
+
 export function updatePassword(password) {
   return supabase.auth.updateUser({ password });
 }

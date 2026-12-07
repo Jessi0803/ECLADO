@@ -32,7 +32,7 @@ async function verify(archive) {
       cwd: directory,
       env: {
         PATH: process.env.PATH, PORT: String(port), NODE_ENV: 'test',
-        ORDER_CLEANUP_KEY: 'package-smoke-test-only',
+        ORDER_CLEANUP_KEY: 'package-smoke-test-only', COURSE_INVITATIONS_ENABLED:'true',
         PAYMENT_NOTIFY_SECRET: 'package-smoke-test-only',
         GUEST_LOOKUP_SECRET: 'package-smoke-test-only',
         SUPABASE_URL: 'http://127.0.0.1:1',
@@ -68,6 +68,13 @@ async function verify(archive) {
       assert.equal(response.status, 400, `Course payment ${action} route missing`);
       assert.equal((await response.json()).error, '課程訂單編號有誤');
     }
+    const invitation=await fetch(`${origin}/api/courses/invitations/register`,{method:'POST',headers:{'Content-Type':'application/json'},body:'{}'});
+    assert.equal(invitation.status,503,'Invitation route must fail closed without database credentials');
+    assert.equal((await invitation.json()).error,'安全檢查暫時無法使用，請稍後再試。');
+    const activation=await fetch(`${origin}/api/courses/invitations/activation/run`,{method:'POST'});
+    assert.equal(activation.status,401,'Activation endpoint must require server authorization');
+    const worker=spawnSync(process.execPath,['course-activation-worker.cjs'],{cwd:directory,encoding:'utf8',env:{PATH:process.env.PATH}});
+    assert.equal(worker.status,0,worker.stderr);assert.match(worker.stdout,/disabled/);
     console.log('Packaged runtime passed: server startup, /health, course payment start/status routes.');
   } finally {
     if (child && child.exitCode === null && child.pid) {

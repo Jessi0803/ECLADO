@@ -28,7 +28,7 @@ test.describe('忘記密碼', () => {
   });
 
   test('送出後顯示「密碼重設信已發送」成功訊息', async ({ page }) => {
-    await page.route('**/auth/v1/recover', async route => {
+    await page.route('**/auth/v1/recover**', async route => {
       await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({}) });
     });
 

@@ -24,7 +24,7 @@ import {
   signInWithPassword,
   signUp,
 } from '../services/auth.js';
-import { LINE_LOGIN_ENABLED } from '../config/runtime.js';
+import { LINE_LOGIN_ENABLED, LINE_LOGIN_URL } from '../config/runtime.js';
 
 export default function LoginPage({ setPage }) {
   const courseReturn = courseRegistrationReturnPath(new URLSearchParams(window.location.search).get('next'));
@@ -129,7 +129,7 @@ export default function LoginPage({ setPage }) {
     if (courseReturn) sessionStorage.setItem(COURSE_LINE_RETURN_KEY, courseReturn);
     else sessionStorage.removeItem(COURSE_LINE_RETURN_KEY);
     sessionStorage.setItem(LINE_LOGIN_PENDING_KEY, '1');
-    window.location.href = '/api/line-login';
+    window.location.href = LINE_LOGIN_URL;
   }
 
   return (

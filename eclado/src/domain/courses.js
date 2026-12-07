@@ -28,7 +28,7 @@ export function formatCoursePrice(value) {
 }
 
 export const COURSE_PARTICIPANT_LABELS = {
-  pro_self: '美容師本人', instructor_self: '師資本人', delegated: '師資代報',
+  pro_self: '美容師本人', instructor_self: '師資本人', delegated: '師資代報', invited_self: '邀請報名',
 };
 
 export const COURSE_REGISTRATION_LABELS = {

@@ -1,4 +1,5 @@
 import FacultySection from '../components/courses/FacultySection.jsx';
+import CourseInvitationLink from '../components/courses/CourseInvitationLink.jsx';
 import React, { useEffect, useState } from 'react';
 import CourseDescription from '../components/courses/CourseDescription.jsx';
 import CourseImage from '../components/courses/CourseImage.jsx';
@@ -48,7 +49,7 @@ function follow(event, callback) {
   callback();
 }
 
-export default function CoursesPage({ courseId = null, canRegister, memberId, onOpenCourse }) {
+export default function CoursesPage({ courseId = null, canRegister, memberId, onOpenCourse, user }) {
   const [request, setRequest] = useState(0);
   const [result, setResult] = useState(null);
   const current = result?.id === courseId ? result : null;
@@ -158,6 +159,7 @@ export default function CoursesPage({ courseId = null, canRegister, memberId, on
                 </p>
               )}
               <div className="course-detail-description"><h2>課程介紹</h2><CourseDescription value={course.description} /></div>
+              <CourseInvitationLink key={`${user?.uid}:${course.id}`} courseId={course.id} user={user} canInvite={Date.parse(course.starts_at) > now} />
               {ended && <div className="course-ended-status">課程已結束</div>}
               {registrationNotice && <div className="course-registration-notice"><div className="course-ended-status">尚未開放報名</div><p>{registrationNotice}</p></div>}
               {showRegistrationLink && (
