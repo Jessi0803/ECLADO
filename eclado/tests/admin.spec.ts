@@ -869,6 +869,51 @@ test('訂單管理可查看明細並更新狀態', async ({ page }) => {
   await expect(page.getByText('已付款').first()).toBeVisible();
 });
 
+test('代客訂單退貨須在頁面內確認，取消維持原狀態', async ({ page }) => {
+  const order = { ...adminOrderRows[0], order_source: 'admin_assisted', status: 'shipped' };
+  const updates: Record<string, unknown>[] = [];
+  const nativeDialogs: string[] = [];
+  page.on('dialog', async dialog => {
+    nativeDialogs.push(dialog.type());
+    await dialog.dismiss();
+  });
+  await mockAdminApis(page, { orders: [order], onOrderUpdate: patch => updates.push(patch) });
+  await page.goto('/admin');
+  await openAdminSection(page, /訂單管理/);
+
+  const row = page.getByRole('row').filter({ hasText: order.id });
+  const listStatus = row.getByRole('combobox');
+  const confirmation = page.getByRole('dialog', { name: '確認將訂單標記為退貨？' });
+  await listStatus.selectOption('returned');
+  await expect(confirmation).toBeVisible();
+  await expect(confirmation.getByText(order.id, { exact: false })).toBeVisible();
+  await expect(confirmation.getByText(/回補此訂單已扣除的庫存/)).toBeVisible();
+  await expect(confirmation.getByText(/已使用的金額會退回會員帳戶/)).toBeVisible();
+  await expect(confirmation.getByText(/代客單標記退貨後，無法直接改回已出貨/)).toBeVisible();
+  await expect(listStatus).toHaveValue('shipped');
+  expect(updates).toEqual([]);
+
+  const cancel = confirmation.getByRole('button', { name: '取消', exact: true });
+  await expect(cancel).toBeFocused();
+  await cancel.click();
+  await expect(confirmation).toBeHidden();
+  await expect(listStatus).toHaveValue('shipped');
+  await expect(listStatus).toBeFocused();
+  expect(updates).toEqual([]);
+
+  await row.getByText(order.id, { exact: true }).click();
+  const detailStatus = page.getByRole('dialog', { name: '訂單詳情' }).getByRole('combobox').first();
+  await detailStatus.selectOption('returned');
+  await expect(confirmation).toBeVisible();
+  await expect(detailStatus).toHaveValue('shipped');
+  expect(updates).toEqual([]);
+  await confirmation.getByRole('button', { name: '確認退貨' }).click();
+  await expect.poll(() => updates).toEqual([{ status: 'returned' }]);
+  await expect(confirmation).toBeHidden();
+  await expect(detailStatus).toHaveValue('returned');
+  expect(nativeDialogs).toEqual([]);
+});
+
 test('訂單付款區分 API 成功與信用卡內層 3D 失敗，顯示銀行碼與查核建議', async ({ page }) => {
   await mockAdminApis(page);
   await page.route('**/rest/v1/rpc/get_admin_order_payment_diagnostics', route => route.fulfill({ json: [

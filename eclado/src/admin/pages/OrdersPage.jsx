@@ -1,4 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import OrderPriceAdjustments from '../../components/OrderPriceAdjustments.jsx';
 import { getPaymentStateLabel, PAYMENT_METHODS } from '../../domain/payments.js';
 import { SF_EXPRESS_TRACKING_URL } from '../../domain/shipping.js';
@@ -119,6 +120,49 @@ function NoteBox({ kind, text }) {
   );
 }
 
+function ReturnConfirmation({ order, trigger, onCancel, onConfirm }) {
+  const cancelButton = useRef(null);
+  const confirmButton = useRef(null);
+
+  useEffect(() => {
+    cancelButton.current?.focus();
+    return () => trigger.focus({ preventScroll: true });
+  }, [trigger]);
+
+  function handleKeyDown(event) {
+    if (event.key === 'Escape') {
+      event.preventDefault();
+      onCancel();
+    } else if (event.key === 'Tab') {
+      event.preventDefault();
+      const next = event.target === cancelButton.current ? confirmButton : cancelButton;
+      next.current?.focus();
+    }
+  }
+
+  return createPortal(
+    <div className="order-return-overlay">
+      <section className="order-return-dialog" role="dialog" aria-modal="true"
+        aria-labelledby="order-return-title" aria-describedby="order-return-description" onKeyDown={handleKeyDown}>
+        <h2 id="order-return-title">確認將訂單標記為退貨？</h2>
+        <div id="order-return-description">
+          <p>訂單 {order.id}</p>
+          <ul>
+            <li>系統會回補此訂單已扣除的庫存。</li>
+            <li>如有使用購物金，已使用的金額會退回會員帳戶。</li>
+            {order.orderSource === 'admin_assisted' && <li>代客單標記退貨後，無法直接改回已出貨。</li>}
+          </ul>
+        </div>
+        <div className="order-return-actions">
+          <button ref={cancelButton} type="button" className="admin-secondary-btn" onClick={onCancel}>取消</button>
+          <button ref={confirmButton} type="button" className="admin-primary-btn" onClick={onConfirm}>確認退貨</button>
+        </div>
+      </section>
+    </div>,
+    document.body,
+  );
+}
+
 export default function Orders({ refreshVersion = 0, persistOrderPatch: persistOrderPatchRemote, onSaveInvoiceNumber, onDeleteCancelledOrder, onCancelHistoricalOrder, onAssignGuestOrder, defaultFilter = 'all', focusOrderId = '', backToMember = null, onOpenMember, onClearCrossLink, onCreateAssistedOrder, canConfirmPayments = false }) {
   const [assistedUrl,setAssistedUrl] = useState('');
   const [assistedRecord,setAssistedRecord] = useState(null);
@@ -136,6 +180,7 @@ export default function Orders({ refreshVersion = 0, persistOrderPatch: persistO
   const [members, setMembers] = useState([]);
   const [loadingMembers, setLoadingMembers] = useState(false);
   const [actionOrderId, setActionOrderId] = useState('');
+  const [pendingReturn, setPendingReturn] = useState(null);
   const detailRequest = useRef(0);
   const actionLock = useRef(false);
   const invalidateOrders = () => setRevision(value => value + 1);
@@ -167,6 +212,7 @@ export default function Orders({ refreshVersion = 0, persistOrderPatch: persistO
   const [printOrder, setPrintOrder] = useState(null);
   const focusedOrderRef = useRef('');
   const closeDetails = usePanelHistory(!!selectedId, () => {
+    setPendingReturn(null);
     detailRequest.current += 1; setSelected(null); setSelectedId(''); setDetailError(''); onClearCrossLink?.();
   });
 
@@ -415,6 +461,14 @@ export default function Orders({ refreshVersion = 0, persistOrderPatch: persistO
     } finally {
       setPushing(false);
     }
+  }
+
+  function requestStatusChange(order, status, trigger) {
+    if (status === 'returned') {
+      setPendingReturn({ order, trigger });
+      return;
+    }
+    updateStatus(order.id, status);
   }
 
   async function updateStatus(id, status) {
@@ -710,7 +764,7 @@ export default function Orders({ refreshVersion = 0, persistOrderPatch: persistO
                   <td data-label="訂單狀態" style={{ padding: '13px 14px' }}>
                     {o.orderSource === 'historical_manual'
                       ? <span style={{ fontSize:11, color:o.status === 'cancelled' ? 'var(--mid)' : 'var(--green)', fontWeight:500 }}>{o.status === 'cancelled' ? '已取消' : '已完成'}</span>
-                      : <StatusSelect disabled={!!actionOrderId || listLoading} status={o.status} paymentMethod={o.paymentMethod} fulfillmentMethod={o.fulfillmentMethod} onChange={ns => updateStatus(o.id, ns)} />}
+                      : <StatusSelect disabled={!!actionOrderId || listLoading} status={o.status} paymentMethod={o.paymentMethod} fulfillmentMethod={o.fulfillmentMethod} onChange={(status, trigger) => requestStatusChange(o, status, trigger)} />}
                   </td>
                   <td data-label="日期" style={{ padding: '13px 14px', fontSize: 12, color: 'var(--mid)', whiteSpace: 'nowrap' }}>{o.date}</td>
                 </tr>
@@ -794,7 +848,7 @@ export default function Orders({ refreshVersion = 0, persistOrderPatch: persistO
             <div style={{ fontSize: 11, color: 'var(--mid)', marginBottom: 6 }}>訂單狀態</div>
             {selected.orderSource === 'historical_manual'
               ? <span style={{ display:'inline-block', padding:'7px 12px', color:selected.status === 'cancelled' ? 'var(--mid)' : 'var(--green)', border:'1px solid var(--border)', fontSize:12 }}>{selected.status === 'cancelled' ? '已取消' : '已完成'}</span>
-              : <StatusSelect status={selected.status} paymentMethod={selected.paymentMethod} fulfillmentMethod={selected.fulfillmentMethod} onChange={ns => updateStatus(selected.id, ns)} size="lg" />}
+              : <StatusSelect status={selected.status} paymentMethod={selected.paymentMethod} fulfillmentMethod={selected.fulfillmentMethod} onChange={(status, trigger) => requestStatusChange(selected, status, trigger)} size="lg" />}
           </div>
 
           {selected.orderSource !== 'historical_manual' && <div style={{ border:'1px solid var(--border)', background:'var(--off)', padding:'14px', marginBottom:20 }}>
@@ -1128,6 +1182,13 @@ export default function Orders({ refreshVersion = 0, persistOrderPatch: persistO
         </>
       )}
       {printOrder && <OrderPrintPreview order={printOrder} onClose={() => setPrintOrder(null)} />}
+      {pendingReturn && <ReturnConfirmation {...pendingReturn}
+        onCancel={() => setPendingReturn(null)}
+        onConfirm={() => {
+          setPendingReturn(null);
+          updateStatus(pendingReturn.order.id, 'returned');
+        }}
+      />}
     </div>
   );
 }

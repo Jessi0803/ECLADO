@@ -567,6 +567,38 @@ input, select, textarea { font-family: var(--font); }
   .detail-panel, .detail-panel-backdrop { animation: none; }
 }
 
+.order-return-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 1200;
+  display: grid;
+  place-items: center;
+  padding: 16px;
+  background: rgba(0, 0, 0, 0.42);
+}
+
+.order-return-dialog {
+  width: 100%;
+  max-width: 460px;
+  max-height: 100%;
+  overflow: auto;
+  overscroll-behavior: contain;
+  overflow-wrap: anywhere;
+  padding: 24px;
+  border: 1px solid var(--border);
+  background: var(--white);
+  box-shadow: 0 18px 50px rgba(0, 0, 0, 0.18);
+  color: var(--dark);
+  font-size: 14px;
+  line-height: 1.65;
+}
+
+.order-return-dialog h2 { margin-bottom: 8px; font-size: 18px; }
+.order-return-dialog ul { margin: 12px 0 0; padding-inline-start: 1.3em; }
+.order-return-dialog li + li { margin-top: 6px; }
+.order-return-actions { display: flex; justify-content: flex-end; flex-wrap: wrap; gap: 8px; margin-top: 20px; }
+.order-return-actions button { min-height: 44px; }
+
 /* 訂單隨貨明細：以獨立 portal 預覽，列印時完全隔離後台介面。 */
 .order-print-overlay {
   position: fixed; inset: 0; z-index: 1000; overflow: auto;
