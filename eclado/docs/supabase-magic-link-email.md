@@ -11,7 +11,7 @@ TEST 的 Magic Link 與 Confirm sign up 都使用此中文品牌內容（尚未�
 
 目前 Email 邀請報名建立無密碼帳號；付款後，新會員點擊一次性登入信前往設定密碼頁，成功後保留驗證後的登入工作階段並返回原課程，不再登出。僅新建立的邀請帳號由伺服器寫入 app_metadata.course_invitation_signup；只有這類帳號且尚無密碼／LINE 綁定才進入設定頁，包含已點過啟用信但中途離開的情況。既有會員及 LINE 帳號維持直接返回課程，不強迫重設密碼。需搭配 supabase-course-activation-password.sql。
 
-正式環境尚未套用；正式發布時需另行更新 Supabase 郵件模板，單純推送程式不會更新託管模板。
+2026-12-07 已在正式 Supabase 套用五份邀請報名 SQL，並更新 Confirm sign up 與 Magic Link 的中文主旨及品牌內容；重新載入後已核對保存結果。單純推送程式不會更新託管模板。
 
 TEST 已新增允許返回 `http://localhost:3000/reset-password**`，保留原本 LINE 及課程登入回跳設定。正式發布時僅允許正式站相同的密碼設定路徑，需另外核對。
 
@@ -19,7 +19,14 @@ TEST 已新增允許返回 `http://localhost:3000/reset-password**`，保留原�
 
 補強：舊啟用信若仍回到 /login?course_activation，前台透過 get_my_course_password_setup 查詢本人伺服器狀態；新邀請帳號尚無密碼時先進入設定頁，已設定或 LINE 帳號直接回課程。無法查詢時保留錯誤提示，不直接略過。
 
-## 補送與發布準備（本機／TEST，未部署）
+## 正式發布配置
+
+- 沿用既有付款主機更新方式，不啟用歷史提案的 GitHub `payment-production` 部署流程。付款 API 仍位於 `/opt/eclado-payment-api`，保留原銀行與 Supabase 金鑰。
+- 補送排程使用獨立的 `/opt/eclado-course-activation/runtime`，只安裝 `course-activation-worker.cjs` 與 `course-invitations.cjs`。服務帳號為 `eclado-course-activation`，獨立設定檔為 `/etc/eclado-course-activation/worker.env`（root 與服務群組可讀，0640），不含銀行金鑰。
+- SQL 順序為 `supabase-course-participant-full-name.sql`、`supabase-course-invitations.sql`、`supabase-course-invitation-records.sql`、`supabase-course-activation-password.sql`、`supabase-course-activation-retries.sql`。正式套用時以單一交易執行，並確認 RLS 開啟、客戶端無資料表及伺服器建單函式的直接權限。
+- 安裝後先以服務身分執行 `check`（不連線），網站版本就緒後才啟用 timer。既有 reward dispatch／reconcile 排程維持原設定。
+
+## 補送與發布準備（本機／TEST 開發時點紀錄）
 
 - 原四份 SQL 之後再套用 `supabase-course-activation-retries.sql`。新版服務依賴 `complete_course_activation_attempt`，需先套 SQL，再更新付款服務，不能只推前台。
 - 發布包與白名單已加入 `course-invitations.cjs`、`course-activation-worker.cjs`。驗證包含缺檔攔截、健康檢查失敗回復及真正解壓後啟動；未上傳遠端。

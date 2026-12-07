@@ -6,9 +6,10 @@ After=network-online.target
 Type=oneshot
 User=eclado-course-activation
 Group=eclado-course-activation
-WorkingDirectory=/opt/eclado-payment-releases/current
+# Standalone runtime contains only the activation worker and invitation module.
+WorkingDirectory=/opt/eclado-course-activation/runtime
 EnvironmentFile=/etc/eclado-course-activation/worker.env
-ExecStart=/usr/bin/node /opt/eclado-payment-releases/current/course-activation-worker.cjs dispatch
+ExecStart=/usr/bin/node /opt/eclado-course-activation/runtime/course-activation-worker.cjs dispatch
 NoNewPrivileges=true
 ProtectSystem=strict
 ProtectHome=true
