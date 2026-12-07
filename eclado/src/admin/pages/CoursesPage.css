@@ -20,7 +20,8 @@
 .admin-course-time { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; margin-top: 20px; }
 .admin-course-editor .admin-course-publish { flex-direction: row; align-items: center; margin-top: 14px; }
 .admin-course-image { display: block; width: min(100%, 280px); max-height: 210px; object-fit: contain; margin-bottom: 10px; background: var(--off); }
-.admin-course-image-hint { margin: -4px 0 14px; color: var(--mid); font-size: 11px; line-height: 1.8; }
+.admin-course-field-hint { color: var(--mid); font-size: 11px; line-height: 1.8; letter-spacing: normal; }
+.admin-course-editor p.admin-course-field-hint { margin: -4px 0 14px; }
 .admin-course-actions, .admin-course-row-actions { display: flex; flex-wrap: wrap; gap: 8px; }
 .admin-course-actions { margin-bottom: 14px; }
 .admin-course-editor .admin-course-actions { margin-bottom: 0; }
@@ -29,8 +30,10 @@
 .admin-course-table .procurement-items-table { min-width: 650px; }
 .admin-course-table strong { font-weight: 600; overflow-wrap: anywhere; }
 .admin-course-feedback { margin: 0 0 16px; padding: 10px 14px; border: 1px solid var(--border); background: var(--off); color: var(--green); font-size: 12px; }
-.admin-course-cases { list-style: none; padding: 0; margin: 0; }
+.admin-course-cases { list-style: none; padding: 0; margin: 0; color: var(--dark); font-size: 12px; line-height: 1.6; }
 .admin-course-cases li { padding: 12px 0; border-top: 1px solid var(--border); overflow-wrap: anywhere; }
+.admin-course-cases strong { font-weight: 600; }
+.admin-course-case-order { color: var(--mid); }
 .admin-course-cases p { margin: 6px 0; }
 .admin-course-income { grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); }
 .admin-course-income dt { color: var(--mid); font-size: 10px; letter-spacing: .08em; }
@@ -46,17 +49,21 @@
   gap: 8px 12px;
   margin-inline-start: auto;
 }
-.admin-course-history-controls label {
+.admin-course-history-controls label,
+.admin-course-editor .admin-course-notice-selection label {
   display: inline-flex;
   align-items: center;
   gap: 6px;
   margin: 0;
   font-size: 12px;
   color: var(--dark);
+  line-height: 1.6;
+  letter-spacing: normal;
 }
 .admin-course-history-controls input { accent-color: var(--dark); }
 .admin-course-notice-selection { max-height: 240px; overflow: auto; margin: 12px 0; border: 1px solid var(--border); background: var(--off); }
-.admin-course-notice-selection label { flex-direction: row; align-items: center; gap: 8px; margin: 0; padding: 10px 12px; color: var(--dark); }
+.admin-course-editor .admin-course-notice-selection label { display: flex; flex-direction: row; gap: 8px; padding: 10px 12px; overflow-wrap: anywhere; }
+.admin-course-notice-selection input { flex: none; }
 .admin-course-notice-selection label + label { border-top: 1px solid var(--border); }
 @media (max-width: 550px) {
   .admin-course-time { grid-template-columns: 1fr; gap: 0; }
@@ -85,6 +92,8 @@ dialog.course-cancel-dialog {
   border: 1px solid var(--border);
 }
 @media (max-width: 900px) {
+  .admin-course-table-actions { grid-column: 1 / -1; }
+  .admin-course-table-actions .admin-secondary-btn { max-width: 100%; white-space: normal; }
   .detail-panel.detail-panel-wide.admin-course-editor-panel {
     top: max(56px, var(--course-viewport-top, 0px));
     height: calc(var(--course-viewport-bottom, 100dvh) - max(56px, var(--course-viewport-top, 0px))) !important;

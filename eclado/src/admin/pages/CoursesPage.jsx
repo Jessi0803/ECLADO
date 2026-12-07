@@ -180,7 +180,7 @@ function CourseEditor({ course, onSaved, onClose }) {
       <fieldset disabled={busy}>
         <label>課程名稱<input required maxLength={120} value={form.name} onChange={e => update('name', e.target.value)} /></label>
         <label>課程網址代稱（選填）<input maxLength={100} autoCapitalize="none" autoCorrect="off" spellCheck={false} placeholder="例如：2026-12-16-gold-care" aria-describedby="course-slug-hint" value={form.slug} onChange={e => update('slug', e.target.value)} /></label>
-        <p id="course-slug-hint" className="admin-course-image-hint">使用小寫英文字母、數字與連字號，長度 3～100 字。留白使用原識別碼網址；填寫後原識別碼連結會轉向新網址。</p>
+        <p id="course-slug-hint" className="admin-course-field-hint">使用小寫英文字母、數字與連字號，長度 3～100 字。留白使用原識別碼網址；填寫後原識別碼連結會轉向新網址。</p>
         <label>授課講師
           <select value={form.instructorChoice} onChange={e => update('instructorChoice', e.target.value)}>
             <option value="">請選擇講師</option>
@@ -195,8 +195,8 @@ function CourseEditor({ course, onSaved, onClose }) {
         <CourseDescriptionEditor value={form.description} onChange={value => update('description', value)}
           onUploading={setUploadingDescriptionImage} disabled={busy} />
         <div className="admin-course-time">
-          <label>上架時間（台北時間）<input aria-label="上架時間（台北時間）" type="datetime-local" max={form.start || undefined} value={form.publishAt} onChange={e => update('publishAt', e.target.value)} /><small>留空為立即上架。需勾選下方「上架課程」。</small></label>
-          <label>開放報名時間（台北時間）<input aria-label="開放報名時間（台北時間）" type="datetime-local" min={form.publishAt || undefined} max={form.start || undefined} value={form.registrationOpensAt} onChange={e => update('registrationOpensAt', e.target.value)} /><small>預設與上架時間相同，可延後開放報名。留空則於上架時開放。</small></label>
+          <label>上架時間（台北時間）<input aria-label="上架時間（台北時間）" aria-describedby="course-publish-hint" type="datetime-local" max={form.start || undefined} value={form.publishAt} onChange={e => update('publishAt', e.target.value)} /><small id="course-publish-hint" className="admin-course-field-hint">留空為立即上架。需勾選下方「上架課程」。</small></label>
+          <label>開放報名時間（台北時間）<input aria-label="開放報名時間（台北時間）" aria-describedby="course-registration-open-hint" type="datetime-local" min={form.publishAt || undefined} max={form.start || undefined} value={form.registrationOpensAt} onChange={e => update('registrationOpensAt', e.target.value)} /><small id="course-registration-open-hint" className="admin-course-field-hint">預設與上架時間相同，可延後開放報名。留空則於上架時開放。</small></label>
         </div>
         <div className="admin-course-time">
           <label>上課開始時間（台北時間）<input required type="datetime-local" min={form.registrationOpensAt || form.publishAt || undefined} value={form.start} onChange={e => update('start', e.target.value)} /></label>
@@ -205,7 +205,7 @@ function CourseEditor({ course, onSaved, onClose }) {
         <label>課程費用（NT$）<input required type="number" min="0" max="9999999" step="1" value={form.price} onChange={e => update('price', e.target.value)} /></label>
         <label>Zoom 會議連結<input type="url" maxLength={2048} value={form.zoom} onChange={e => update('zoom', e.target.value)} /></label>
         <label>課程圖片<input type="file" accept="image/*" aria-describedby="course-cover-hint" onChange={e => { if (e.target.files[0]) setFile(e.target.files[0]); e.target.value = ''; }} /></label>
-        <p id="course-cover-hint" className="admin-course-image-hint">封面建議尺寸 1080 × 1080 px（1:1 正方形）。其他比例也可上傳，前台會完整等比顯示，留白以米白底呈現。圖片限 20 MB 以下。</p>
+        <p id="course-cover-hint" className="admin-course-field-hint">封面建議尺寸 1080 × 1080 px（1:1 正方形）。其他比例也可上傳，前台會完整等比顯示，留白以米白底呈現。圖片限 20 MB 以下。</p>
         {preview ? <img className="admin-course-image" src={preview} alt="課程圖片預覽" />
           : imagePath && <CourseImage path={imagePath} alt="課程圖片預覽" className="admin-course-image" />}
         {(file || imagePath) && <div><button className="admin-secondary-btn" type="button" onClick={() => { setFile(null); setImagePath(null); }}>移除圖片</button></div>}
@@ -299,7 +299,7 @@ export default function AdminCoursesPage({ canNotify }) {
           <>
             {notice && <p className="admin-course-feedback" role="status">{notice}</p>}
             {error && <p className="procurement-error" role="alert">{error}</p>}
-            {!courses && !error && <p className="procurement-loading" role="status">載入課程中…</p>}
+            {!courses && !error && <p className="procurement-loading admin-message" role="status">載入課程中…</p>}
             {courses?.length === 0 && <p className="procurement-empty procurement-list-wrap admin-list-empty-message">目前沒有課程。</p>}
             {courses?.length > 0 && (
               <div className="table-scroll procurement-list-wrap admin-course-table">
@@ -329,7 +329,7 @@ export default function AdminCoursesPage({ canNotify }) {
                             </button>
                           ) : <span className="admin-course-count-empty">{course.notification_exception_count == null ? '—' : '0 筆'}</span>}
                         </td>
-                        <td data-label="操作">
+                        <td className="admin-course-table-actions" data-label="操作">
                           <div className="admin-course-row-actions"><button className="admin-secondary-btn" type="button" aria-label={`編輯 ${course.name}`} onClick={event => openEditor(event, course)}>編輯</button>{' '}
                           <button className="admin-secondary-btn" type="button" aria-label={`查看 ${course.name} 報名名單`} onClick={() => setRoster({ course })}>報名名單</button>
                           {course.published && (!course.publish_at || Date.parse(course.publish_at) <= now) && (

@@ -310,7 +310,9 @@ test('課程後台可選取有效報名發送通知、查看結果及收入摘�
   await page.getByRole('tab', { name: '通知與發送紀錄' }).click();
   await expect(page.getByRole('tabpanel', { name: '報名摘要' })).not.toBeVisible();
   await expect(page.getByRole('checkbox', { name: /取消的人/ })).toHaveCount(0);
-  await expect(page.getByRole('checkbox', { name: /王小美.*寄給 師資甲/ })).toBeVisible();
+  const recipient = page.getByRole('checkbox', { name: /王小美.*寄給 師資甲/ });
+  await expect(recipient).toBeVisible();
+  await expect(recipient.locator('..')).toHaveCSS('font-size', await exceptionFilter.locator('..').evaluate(label => getComputedStyle(label).fontSize));
   await page.getByRole('button', { name: '全選有效報名' }).click();
   await page.getByLabel('補充說明（選填）').fill('請提早登入');
   await page.getByRole('tab', { name: '通知與發送紀錄' }).press('ArrowLeft');

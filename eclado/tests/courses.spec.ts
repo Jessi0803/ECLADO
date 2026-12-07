@@ -67,6 +67,12 @@ test(`管理員可以新增、編輯、上下架課程，公開頁面可直接�
   if ((page.viewportSize()?.width || 0) <= 900) await page.getByRole('button', { name: '開啟選單' }).click();
   await page.locator('.app-sidebar button:not(.sidebar-star)').filter({ hasText: /^課程管理$/ }).click();
   await page.getByRole('button', { name: '新增課程' }).click();
+  const hintStyles = await page.locator('#course-slug-hint, #course-publish-hint, #course-registration-open-hint, #course-cover-hint')
+    .evaluateAll(hints => hints.map(hint => {
+      const style = getComputedStyle(hint);
+      return [style.fontSize, style.lineHeight, style.letterSpacing, style.color];
+    }));
+  expect(hintStyles).toEqual(Array(4).fill(hintStyles[0]));
   await expect(page.getByLabel('課程網址代稱（選填）')).toHaveValue('');
   await page.getByLabel('課程名稱').fill('專業護膚課程');
   if ((page.viewportSize()?.width || 0) <= 900) {

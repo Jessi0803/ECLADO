@@ -220,7 +220,7 @@ export default function RichTextEditor({ label, value, onChange, onUploading, di
           </div>
         ))}
         <input ref={imageInput} hidden type="file" accept="image/*" onChange={addImage} />
-        {uploading && <span role="status">圖片上傳中…</span>}
+        {uploading && <span className="admin-message" role="status">圖片上傳中…</span>}
       </div>
       {link !== null && (
         <div className="admin-course-rich-link" data-editing={Boolean(linkTarget.current)}>
@@ -244,7 +244,7 @@ export default function RichTextEditor({ label, value, onChange, onUploading, di
           {linkTarget.current && (
             <button type="button" className="admin-secondary-btn" onClick={removeLink}>取消連結</button>
           )}
-          {linkError && <p id={linkErrorId} role="alert">{linkError}</p>}
+          {linkError && <p id={linkErrorId} className="procurement-error" role="alert">{linkError}</p>}
         </div>
       )}
       <div ref={editor} className="course-description-content admin-course-rich-input"
@@ -257,7 +257,7 @@ export default function RichTextEditor({ label, value, onChange, onUploading, di
           document.execCommand('insertText', false, event.clipboardData.getData('text/plain'));
           update();
         }} />
-      {error && <p role="alert">{error}</p>}
+      {error && <p className="procurement-error" role="alert">{error}</p>}
     </div>
   );
 }

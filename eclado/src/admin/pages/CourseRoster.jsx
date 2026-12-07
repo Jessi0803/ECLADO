@@ -200,7 +200,7 @@ export default function CourseRoster({ course, destination, canNotify, onClose }
                     <td data-label="訂單"><span title={item.order_id}>{item.order_id.slice(0, 8)}</span><br />{formatCoursePrice(item.order_total_twd)}</td>
                     <td data-label="付款狀態"><span className={`procurement-status${item.payment_status === 'paid' ? ' status-received' : ''}`}>{COURSE_PAYMENT_LABELS[item.payment_status]}</span></td>
                     <td data-label="報名狀態"><span className={`procurement-status ${item.status === 'active' ? 'status-received' : item.status === 'cancelled' ? 'status-cancelled' : 'status-pending'}`}>{COURSE_REGISTRATION_LABELS[item.status]}</span>{item.cancel_reason && <small>{item.cancel_reason}</small>}</td>
-                    <td data-label="操作">
+                    <td className="admin-course-table-actions" data-label="操作">
                       {(item.status === 'pending' || (!ended && item.status === 'active')) && (
                         <button className="admin-secondary-btn" type="button" disabled={busy}
                           onClick={() => openAction('cancel', item)}>取消報名</button>
@@ -240,18 +240,18 @@ export default function CourseRoster({ course, destination, canNotify, onClose }
           )}
 
           <section className="procurement-section-card admin-course-case-panel">
-          <h3 ref={caseHeading} tabIndex={-1}>人工處理案件</h3>
-          {!data.cases.length ? <p className="admin-message">目前沒有案件。</p> : <ul className="admin-course-cases">
-            {[...data.cases].sort((a, b) => Number(Boolean(a.resolved_at)) - Number(Boolean(b.resolved_at))).map(item => (
-              <li key={item.id}>
-                <strong>{caseLabels[item.kind]}</strong> · 訂單 {item.order_id}
-                {item.registration_id && <p>參加者 {data.registrations.find(reg => reg.id === item.registration_id)?.name}</p>}
-                <p>{item.reason}</p>
-                {item.resolved_at ? <p>已結案 · {item.resolution}{item.refund_twd > 0 && ` · 已退款 ${formatCoursePrice(item.refund_twd)}`}</p> :
-                  <button className="admin-secondary-btn" type="button" disabled={busy} onClick={() => openAction('resolve', item)}>記錄處理結果</button>}
-              </li>
-            ))}
-          </ul>}
+            <h3 ref={caseHeading} tabIndex={-1}>人工處理案件</h3>
+            {!data.cases.length ? <p className="admin-message">目前沒有案件。</p> : <ul className="admin-course-cases">
+              {[...data.cases].sort((a, b) => Number(Boolean(a.resolved_at)) - Number(Boolean(b.resolved_at))).map(item => (
+                <li key={item.id}>
+                  <strong>{caseLabels[item.kind]}</strong> <span className="admin-course-case-order">· 訂單 {item.order_id}</span>
+                  {item.registration_id && <p>參加者 {data.registrations.find(reg => reg.id === item.registration_id)?.name}</p>}
+                  <p>{item.reason}</p>
+                  {item.resolved_at ? <p>已結案 · {item.resolution}{item.refund_twd > 0 && ` · 已退款 ${formatCoursePrice(item.refund_twd)}`}</p> :
+                    <button className="admin-secondary-btn" type="button" disabled={busy} onClick={() => openAction('resolve', item)}>記錄處理結果</button>}
+                </li>
+              ))}
+            </ul>}
           </section>
         </div>
       </>}
