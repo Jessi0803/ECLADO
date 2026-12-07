@@ -275,6 +275,7 @@ export function normalizeProduct(row, variantRows = null, imageRows = []) {
     img: row.image_url || '',
     imageUrls: Array.isArray(row.image_urls) ? row.image_urls : [],
     desc: row.description || '',
+    descriptionImage: row.descriptionImage || null,
     skinType: row.skin_type || '',
     ingredients: row.ingredients || '',
     features: Array.isArray(row.features) ? row.features : [],

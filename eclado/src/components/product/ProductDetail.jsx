@@ -1,10 +1,11 @@
 import { useFulfillmentDisplay } from '../../hooks/useStorefrontDisplay.jsx';
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { seriesDisplayName } from '../../app/navigation.js';
 import useIsMobile from '../../hooks/useIsMobile.js';
 import PromotionLabel from './PromotionLabel.jsx';
 import ProductImage from './ProductImage.jsx';
 import ProductRecommendations from './ProductRecommendations.jsx';
+import './ProductDetail.css';
 import {
   applyVariantToProduct,
   getCartKey,
@@ -28,6 +29,9 @@ export default function ProductDetail({ product, user, onAdd, onBack, promotions
   const [added, setAdded] = useState(false);
   const [activeImage, setActiveImage] = useState(0);
   const [activeVariant, setActiveVariant] = useState(0);
+  const [showBackToTop, setShowBackToTop] = useState(false);
+  const firstBreadcrumb = useRef(null);
+  const hasDescriptionImage = Boolean(product.descriptionImage?.url);
   const isMobile = useIsMobile();
   const images = getProductImages(product);
   const variants = getProductVariants(product);
@@ -57,6 +61,22 @@ export default function ProductDetail({ product, user, onAdd, onBack, promotions
     setQty(1);
   }, [product.id]);
 
+  useEffect(() => {
+    if (!hasDescriptionImage) return undefined;
+    const syncBackToTop = () => setShowBackToTop(window.scrollY > 600);
+    syncBackToTop();
+    window.addEventListener('scroll', syncBackToTop, { passive: true });
+    return () => window.removeEventListener('scroll', syncBackToTop);
+  }, [hasDescriptionImage, product.id]);
+
+  function backToTop() {
+    firstBreadcrumb.current?.focus({ preventScroll: true });
+    window.scrollTo({
+      top: 0,
+      behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'instant' : 'smooth',
+    });
+  }
+
   // 通知 Nav 切換到深色模式（避免 navbar 在商品詳情頁還顯示透明白字）
   useEffect(() => {
     window.__productDetailOpen = true;
@@ -72,7 +92,7 @@ export default function ProductDetail({ product, user, onAdd, onBack, promotions
       {/* 返回列 */}
       <div style={{ borderBottom:'1px solid var(--light)', padding: isMobile ? '14px 20px' : '14px 32px' }}>
         <nav aria-label="麵包屑" style={{ maxWidth:1200, margin:'0 auto', display:'flex', alignItems:'center', gap:8, fontSize:12, color:'var(--dark)' }}>
-          <a href="/" style={{ color:'inherit', textDecoration:'none' }}>首頁</a>
+          <a ref={firstBreadcrumb} href="/" style={{ color:'inherit', textDecoration:'none' }}>首頁</a>
           <span aria-hidden="true">›</span>
           <a href="/shop" onClick={event => { event.preventDefault(); onBack(); }} style={{ color:'inherit', textDecoration:'none' }}>全部商品</a>
           <span aria-hidden="true">›</span>
@@ -231,8 +251,19 @@ export default function ProductDetail({ product, user, onAdd, onBack, promotions
             </div>
           ))}
         </div>
+        {hasDescriptionImage && (
+          <section aria-label="商品介紹" style={{ marginTop: isMobile ? 48 : 72 }}>
+            <img src={product.descriptionImage.url} alt={`${product.nameZh} 商品介紹長圖`}
+              width={product.descriptionImage.width} height={product.descriptionImage.height}
+              loading="lazy" decoding="async"
+              style={{ display:'block', maxWidth:'100%', height:'auto', margin:'0 auto' }} />
+          </section>
+        )}
         <ProductRecommendations key={product.id} sources={[product]} products={products} cart={cart} user={user} promotions={promotions} onAdd={onAddRecommendation} onSelect={onSelectRecommendation} />
       </div>
+      {hasDescriptionImage && showBackToTop && (
+        <button type="button" className="product-back-to-top" aria-label="回到頂端" onClick={backToTop} />
+      )}
     </div>
   );
 }

@@ -14,6 +14,19 @@ export function withProductImagePublicUrl(row) {
   return { ...row, url: getProductImagePublicUrl(row.storage_path) };
 }
 
+export function withProductDescriptionImage(row) {
+  const image = row.description_image;
+  return {
+    ...row,
+    descriptionImage: image?.storage_path ? {
+      url: getProductImagePublicUrl(image.storage_path),
+      originalName: image.original_name || '',
+      width: image.width,
+      height: image.height,
+    } : null,
+  };
+}
+
 export async function fetchProductRows({ includeEventCatalog = false } = {}) {
   const [result, eventResult] = await Promise.all([
     supabase.rpc('get_storefront_catalog'),
@@ -25,7 +38,7 @@ export async function fetchProductRows({ includeEventCatalog = false } = {}) {
   const eventPayload = eventResult.data || {};
 
   return {
-    data: payload.products || [],
+    data: (payload.products || []).map(withProductDescriptionImage),
     error: result.error,
     variantRows: payload.variants || [],
     variantError: result.error,
@@ -33,7 +46,7 @@ export async function fetchProductRows({ includeEventCatalog = false } = {}) {
       ? []
       : (payload.images || []).map(withProductImagePublicUrl),
     imageError: result.error,
-    eventData: eventPayload.products || [],
+    eventData: (eventPayload.products || []).map(withProductDescriptionImage),
     eventError: eventResult.error,
     eventVariantRows: eventPayload.variants || [],
     eventImageRows: eventResult.error

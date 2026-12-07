@@ -34,6 +34,15 @@ function canvasToImage(canvas, type, quality) {
   });
 }
 
+export async function readImageDimensions(file) {
+  const { image, url } = await loadImage(file);
+  try {
+    return { width: image.naturalWidth, height: image.naturalHeight };
+  } finally {
+    URL.revokeObjectURL(url);
+  }
+}
+
 async function optimizeImageFile(file, { maxDimension, targetBytes, qualities, jpegFallback = false }) {
   const { image, url } = await loadImage(file);
   try {

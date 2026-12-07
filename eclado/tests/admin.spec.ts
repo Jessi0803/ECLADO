@@ -1,4 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
+import { readFile } from 'node:fs/promises';
 import {
   activePromotion,
   adminApplicationRows,
@@ -2020,6 +2021,118 @@ test('商品管理可從本機上傳圖片並以規格 RPC 建立草稿', async 
   expect(savedImagesRequest?.p_images?.[0]).toMatchObject({
     original_name: 'e2e-product.png', mime_type: 'image/webp', is_primary: true,
   });
+});
+
+test('商品介紹長圖原檔上傳、等比捲動，移除後前台不顯示', async ({ page }) => {
+  const assetKey = 'aabbccdd-1234-4567-8901-123456789abc';
+  const product: Record<string, unknown> = {
+    ...adminProductRows[1], slug: 'peptide-long-image-test', asset_key: assetKey,
+  };
+  const dimensions = { width: 900, height: 17758 };
+  const gallerySaves: unknown[] = [];
+  await mockAdminApis(page, {
+    products: [product],
+    productVariants: adminProductVariants.filter(variant => variant.product_id === product.id),
+    onProductWithVariantsSave: ({ p_product }) => {
+      if ('description_image' in p_product) product.description_image = p_product.description_image;
+    },
+    onProductImagesSave: ({ p_images }) => gallerySaves.push(p_images),
+  });
+  await page.goto('/admin');
+  const path = process.env.ECLADO_TEST_LONG_IMAGE;
+  const image = path ? await readFile(path) : Buffer.from(await page.evaluate(({ width, height }) => {
+    const canvas = document.createElement('canvas');
+    canvas.width = width;
+    canvas.height = height;
+    const context = canvas.getContext('2d')!;
+    context.fillStyle = '#d1e5ef';
+    context.fillRect(0, 0, width, height);
+    return canvas.toDataURL('image/jpeg').split(',')[1];
+  }, dimensions), 'base64');
+
+  let uploadBody: Buffer | null = null;
+  await page.route('**/storage/v1/object/product-images/products/**', async route => {
+    uploadBody = route.request().postDataBuffer();
+    await route.fulfill({ json: { Key: new URL(route.request().url()).pathname } });
+  });
+  await page.route('**/storage/v1/object/public/product-images/products/**', async route => {
+    await route.fulfill({ contentType: 'image/jpeg', body: image });
+  });
+
+  async function editProduct() {
+    await openAdminSection(page, /商品 & 庫存/);
+    await page.getByRole('row').filter({ hasText: '胜肽修護精華液' }).getByRole('button', { name: '編輯' }).click();
+    return page.getByRole('dialog', { name: '編輯商品' });
+  }
+
+  const panel = await editProduct();
+  const input = panel.getByLabel('商品介紹長圖（選填）');
+  await input.setInputFiles({ name: 'long-description.jpg', mimeType: 'image/jpeg', buffer: image });
+  const preview = panel.getByRole('img', { name: '商品介紹長圖預覽' });
+  await expect(preview).toHaveJSProperty('naturalHeight', dimensions.height);
+  if (path) {
+    await preview.scrollIntoViewIfNeeded();
+    await page.screenshot({ path: `/tmp/eclado-long-image-admin-${test.info().project.name}.png` });
+  }
+  await panel.getByRole('button', { name: '儲存', exact: true }).click();
+  await expect(panel).toBeHidden();
+  expect(uploadBody?.includes(image)).toBe(true);
+  expect(product.description_image).toMatchObject({
+    ...dimensions, original_name: 'long-description.jpg',
+    storage_path: expect.stringMatching(new RegExp(`^products/${assetKey}/.*\\.jpg$`)),
+  });
+  expect(gallerySaves).toEqual([[]]);
+
+  const productUrl = '/products/peptide-long-image-test';
+  await page.goto(productUrl);
+  const section = page.getByRole('region', { name: '商品介紹' });
+  const longImage = section.getByRole('img');
+  const backToTop = page.getByRole('button', { name: '回到頂端' });
+  await expect(section).toBeAttached();
+  await expect(section.getByRole('heading')).toHaveCount(0);
+  await expect(backToTop).toBeHidden();
+  await section.evaluate(element => element.scrollIntoView({ block: 'start', behavior: 'instant' }));
+  await expect(longImage).toHaveJSProperty('naturalHeight', dimensions.height);
+  await longImage.evaluate((element: HTMLImageElement) => element.decode());
+  const layout = await longImage.evaluate(element => {
+    const { width, height } = element.getBoundingClientRect();
+    const { scrollWidth, clientWidth } = document.documentElement;
+    return { width, height, scrollWidth, clientWidth, viewportHeight: window.innerHeight };
+  });
+  expect(layout.width).toBeGreaterThan(250);
+  expect(layout.height).toBeCloseTo(layout.width * dimensions.height / dimensions.width, 0);
+  expect(layout.scrollWidth).toBeLessThanOrEqual(layout.clientWidth + 1);
+  if (path) {
+    await page.screenshot({ path: `/tmp/eclado-long-image-start-${test.info().project.name}.png` });
+  }
+  const imageEnd = await longImage.evaluate(element => {
+    window.scrollBy({
+      top: element.getBoundingClientRect().bottom - window.innerHeight + 100,
+      behavior: 'instant',
+    });
+    return element.getBoundingClientRect().bottom;
+  });
+  expect(imageEnd).toBeGreaterThan(0);
+  expect(imageEnd).toBeLessThan(layout.viewportHeight);
+  await expect(backToTop).toBeVisible();
+  if (path) await page.screenshot({ path: `/tmp/eclado-long-image-end-${test.info().project.name}.png` });
+  if ((page.viewportSize()?.width || 0) <= 600) await page.emulateMedia({ reducedMotion: 'reduce' });
+  await backToTop.click();
+  await expect.poll(() => page.evaluate(() => window.scrollY)).toBe(0);
+  await expect(backToTop).toBeHidden();
+  await expect(page.getByRole('navigation', { name: '麵包屑' }).getByRole('link', { name: '首頁' })).toBeFocused();
+
+  await page.goto('/admin');
+  const savedPanel = await editProduct();
+  await expect(savedPanel.getByRole('img', { name: '商品介紹長圖預覽' })).toHaveJSProperty('naturalHeight', dimensions.height);
+  await savedPanel.getByRole('button', { name: '移除長圖' }).click();
+  await savedPanel.getByRole('button', { name: '儲存', exact: true }).click();
+  await expect(savedPanel).toBeHidden();
+  expect(product.description_image).toBeNull();
+  await page.goto(productUrl);
+  await expect(page.getByRole('heading', { name: '胜肽修護精華液' })).toBeVisible();
+  await expect(section).toHaveCount(0);
+  await expect(backToTop).toBeHidden();
 });
 
 test('新增商品缺少必填欄位時在編輯面板內顯示警示', async ({ page }) => {

@@ -1,9 +1,9 @@
 import React, { lazy, Suspense, useEffect, useRef, useState } from 'react';
 import { supabase } from '../services/supabase.js';
-import { withProductImagePublicUrl } from '../services/catalogData.js';
+import { PRODUCT_IMAGE_BUCKET, withProductDescriptionImage, withProductImagePublicUrl } from '../services/catalogData.js';
 import { normalizeMember, normalizeOrder, normalizeProduct } from './domain/mappers.js';
 import { normalizeProfessionalSales } from '../domain/professionalSales.js';
-import { optimizeProductImageFile } from '../utils/imageOptimization.js';
+import { optimizeProductImageFile, readImageDimensions } from '../utils/imageOptimization.js';
 import { createHistoricalOrder } from '../services/historicalOrders.js';
 import { fetchSidebarFavorites, saveSidebarFavorites } from '../services/adminPreferences.js';
 import { fetchAdminDashboard } from '../services/adminDashboard.js';
@@ -309,7 +309,7 @@ export default function AdminApp({ adminEmail, adminUserId, backofficeAccess, on
         }, new Map());
         setProducts((productsRes.data || []).map(row => (
           normalizeProduct(
-            row,
+            withProductDescriptionImage(row),
             variantsByProduct.get(Number(row.id)) || [],
             imagesByProduct.get(Number(row.id)) || [],
           )
@@ -517,6 +517,21 @@ export default function AdminApp({ adminEmail, adminUserId, backofficeAccess, on
 
     const uploadedPaths = [];
     const preparedImages = [];
+    const descriptionFile = product.descriptionImage?.pendingFile;
+    let descriptionImage = null;
+    if (descriptionFile) {
+      try {
+        const dimensions = await readImageDimensions(descriptionFile);
+        const extension = { 'image/jpeg': 'jpg', 'image/png': 'png', 'image/webp': 'webp' }[descriptionFile.type];
+        descriptionImage = {
+          storage_path: `products/${product.assetKey}/${crypto.randomUUID()}.${extension}`,
+          original_name: descriptionFile.name,
+          ...dimensions,
+        };
+      } catch (error) {
+        return `商品介紹長圖無法讀取：${error.message || '請重新選擇圖片'}`;
+      }
+    }
     for (const [index, image] of (product.productImages || []).entries()) {
       if (!image.pendingFile) {
         preparedImages.push(image);
@@ -558,11 +573,30 @@ export default function AdminApp({ adminEmail, adminUserId, backofficeAccess, on
       });
     }
 
+    const imageBucket = supabase.storage.from(PRODUCT_IMAGE_BUCKET);
+    if (descriptionImage) {
+      const { error: uploadError } = await imageBucket.upload(descriptionImage.storage_path, descriptionFile, {
+        cacheControl: '31536000',
+        contentType: descriptionFile.type,
+        upsert: false,
+      });
+      if (uploadError) {
+        if (uploadedPaths.length) await imageBucket.remove(uploadedPaths);
+        return `商品介紹長圖上傳失敗：${uploadError.message || '請稍後再試'}`;
+      }
+    }
+
     const { data, error } = await supabase.rpc('save_product_with_variants', {
-      p_product: productPayload,
+      p_product: product.descriptionImageChanged
+        ? { ...productPayload, description_image: descriptionImage }
+        : productPayload,
       p_variants: variantsPayload,
     });
     if (error) {
+      // A database error confirms rollback. A lost response may follow a commit.
+      if (descriptionImage && /^[0-9A-Z]{5}$/.test(error.code || '')) {
+        uploadedPaths.push(descriptionImage.storage_path);
+      }
       if (uploadedPaths.length) {
         await supabase.storage.from('product-images').remove(uploadedPaths);
       }

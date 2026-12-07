@@ -1,4 +1,4 @@
-import React, { useRef, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { SERIES_LINKS, seriesDisplayName } from '../../app/navigation.js';
 import { normalizeProductImageScale } from '../domain/mappers.js';
 import usePanelHistory from '../hooks/usePanelHistory.js';
@@ -16,6 +16,10 @@ export default function Catalog({ products, memberPricing = null, onSaveProduct,
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
   const initialDraftRef = useRef('');
+  const descriptionPreview = editing?.descriptionImage?.pendingFile ? editing.descriptionImage.url : null;
+  useEffect(() => () => {
+    if (descriptionPreview) URL.revokeObjectURL(descriptionPreview);
+  }, [descriptionPreview]);
   const activeProducts = products.filter(p => p.publicationStatus === 'active');
   const eventProducts = products.filter(p => p.publicationStatus === 'event_only');
   const giftProducts = products.filter(p => p.publicationStatus === 'gift_only');
@@ -271,6 +275,27 @@ export default function Catalog({ products, memberPricing = null, onSaveProduct,
       return { ...prev, productImages: [...prev.productImages, ...additions] };
     });
     e.target.value = '';
+  }
+
+  function setDescriptionImageFile(event) {
+    const file = event.target.files?.[0];
+    event.target.value = '';
+    if (!file) return;
+    if (!PRODUCT_IMAGE_TYPES.has(file.type)) {
+      setError('商品介紹長圖請使用 JPG、PNG 或 WebP');
+      return;
+    }
+    if (file.size > MAX_PRODUCT_IMAGE_BYTES) {
+      setError('商品介紹長圖不可超過 5 MB');
+      return;
+    }
+    setError('');
+    const url = URL.createObjectURL(file);
+    setEditing(prev => ({
+      ...prev,
+      descriptionImage: { url, originalName: file.name, pendingFile: file },
+      descriptionImageChanged: true,
+    }));
   }
 
   function updateProductImage(index, field, value) {
@@ -946,6 +971,32 @@ export default function Catalog({ products, memberPricing = null, onSaveProduct,
               <div>
                 <label htmlFor="productDescription" style={lbl}>商品描述</label>
                 <textarea id="productDescription" value={editing.desc} onChange={setF('desc')} style={{ ...ta, minHeight: 96 }} />
+              </div>
+
+              <div>
+                <label htmlFor="productDescriptionImage" style={lbl}>商品介紹長圖（選填）</label>
+                <input id="productDescriptionImage" type="file" accept="image/jpeg,image/png,image/webp"
+                  onChange={setDescriptionImageFile} disabled={saving} aria-describedby="productDescriptionImageHelp"
+                  style={{ ...inp, cursor: 'pointer' }} />
+                <p id="productDescriptionImageHelp" style={{ fontSize: 11, color: 'var(--mid)', marginTop: 6 }}>
+                  支援 JPG、PNG、WebP，上限 5 MB。商品頁會以原比例顯示。
+                </p>
+                {editing.descriptionImage && (
+                  <div style={{ border:'1px solid var(--border)', padding:10, background:'var(--off)', marginTop:14 }}>
+                    <img src={editing.descriptionImage.url} alt="商品介紹長圖預覽"
+                      style={{ display:'block', width:180, maxWidth:'100%', height:120, objectFit:'cover', objectPosition:'top', marginBottom:8 }} />
+                    {editing.descriptionImage.originalName && (
+                      <p style={{ fontSize:11, color:'var(--mid)', marginBottom:8, overflowWrap:'anywhere' }}>
+                        {editing.descriptionImage.originalName}
+                      </p>
+                    )}
+                    <button type="button" disabled={saving}
+                      onClick={() => setEditing(prev => ({ ...prev, descriptionImage: null, descriptionImageChanged: true }))}
+                      style={{ border:'1px solid #c99', background:'#fff', color:'#944', padding:'5px 7px', fontSize:10, cursor:'pointer' }}>
+                      移除長圖
+                    </button>
+                  </div>
+                )}
               </div>
 
               <div>
