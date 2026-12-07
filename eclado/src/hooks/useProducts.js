@@ -16,7 +16,7 @@ import {
   subscribeToTables,
 } from '../services/realtime.js';
 
-export default function useProducts(user, setCart, authReady = true, includeEventCatalog = false, cart = []) {
+export default function useProducts(user, setCart, authReady = true, includeEventCatalog = false, cart = [], eventAuthReady = authReady) {
   const [products, setProducts] = useState([]);
   const [eventProducts, setEventProducts] = useState([]);
   const [status, setStatus] = useState('loading');
@@ -25,6 +25,9 @@ export default function useProducts(user, setCart, authReady = true, includeEven
   const hasLoadedProducts = useRef(false);
   const [catalogOwner, setCatalogOwner] = useState(null);
   const owner = `${user?.uid || 'guest'}:${user?.role || ''}:${includeEventCatalog}`;
+  const [eventOwner, setEventOwner] = useState(null);
+  const eventIdentityReady = eventAuthReady && includeEventCatalog;
+  const eventCatalogIsCurrent = eventIdentityReady && eventOwner === owner;
 
   useEffect(() => {
     let alive = true;
@@ -43,7 +46,7 @@ export default function useProducts(user, setCart, authReady = true, includeEven
         eventError,
         eventVariantRows,
         eventImageRows,
-      } = await fetchProductRows({ includeEventCatalog });
+      } = await fetchProductRows({ includeEventCatalog: eventIdentityReady });
       if (!alive || sequence !== loadSequence) return;
       let studentPrices = null;
       if (authReady && user?.uid && user?.role === 'pro') {
@@ -71,6 +74,7 @@ export default function useProducts(user, setCart, authReady = true, includeEven
         : withStudentPrices(mergeProductsWithStock(eventData || [], eventVariantMap, eventImageMap, { includeInactive: true }));
       setEventProducts(loadedEventProducts);
       setEventStatus(eventError ? 'error' : 'ready');
+      setEventOwner(eventIdentityReady ? owner : null);
       if (error) {
         console.error('[ECLADO] 無法載入 products：', error.message, error);
         if (!hasLoadedProducts.current) {
@@ -129,12 +133,12 @@ export default function useProducts(user, setCart, authReady = true, includeEven
       document.removeEventListener('visibilitychange', refreshOnVisible);
       removeRealtimeChannel(channel);
     };
-  }, [authReady, includeEventCatalog, user?.uid, user?.role, setCart]);
+  }, [authReady, eventIdentityReady, owner, user?.uid, user?.role, setCart]);
 
   // Remote carts can arrive after the catalog. Rehydrate without refetching or
   // unmounting checkout/forms, and wait for the current member's catalog.
   useEffect(() => {
-    if (!authReady || status !== 'ready' || catalogOwner !== owner || (includeEventCatalog && eventStatus === 'loading')) return;
+    if (!authReady || status !== 'ready' || catalogOwner !== owner || (includeEventCatalog && !eventCatalogIsCurrent)) return;
     const next = cart.map(item => {
         const product = [...products, ...eventProducts].find(current => (
           Number(current.id) === Number(item.id)
@@ -158,14 +162,14 @@ export default function useProducts(user, setCart, authReady = true, includeEven
       // on the next effect instead of overwriting its edits with this snapshot.
       setCart(previous => previous === cart ? next : previous);
     }
-  }, [cart, products, eventProducts, authReady, status, eventStatus, catalogOwner, owner, includeEventCatalog, setCart]);
+  }, [cart, products, eventProducts, authReady, status, eventStatus, catalogOwner, owner, includeEventCatalog, eventCatalogIsCurrent, setCart]);
 
   return {
-    cartCatalogReady: authReady && status === 'ready' && catalogOwner === owner,
+    cartCatalogReady: authReady && status === 'ready' && catalogOwner === owner && (!includeEventCatalog || eventCatalogIsCurrent),
     products,
-    eventProducts,
+    eventProducts: eventCatalogIsCurrent ? eventProducts : [],
     status,
-    eventStatus,
+    eventStatus: eventCatalogIsCurrent ? eventStatus : 'loading',
     errorText,
     eventErrorText: eventStatus === 'error' ? '活動商品資料暫時無法載入，請稍後重新整理。' : '',
   };

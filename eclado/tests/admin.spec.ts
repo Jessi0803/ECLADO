@@ -2283,10 +2283,21 @@ test('商品管理可將草稿商品設定為活動限定', async ({ page }) => 
   await row.getByRole('button', { name: '編輯' }).click();
   const panel = page.locator('.detail-panel');
   await expect(panel.getByLabel('商品狀態')).toHaveValue('draft');
+  await expect(panel.getByRole('group', { name: '活動商品適用身分' })).toHaveCount(0);
   await panel.getByLabel('商品狀態').selectOption('event_only');
+  const audience = panel.getByRole('group', { name: '活動商品適用身分' });
+  await expect(audience.getByLabel('限指定身分查看及購買')).not.toBeChecked();
+  await audience.getByLabel('限指定身分查看及購買').check();
+  await panel.getByRole('button', { name: '儲存', exact: true }).click();
+  await expect(panel.getByText('請至少選擇一種可查看及購買的會員身分。')).toBeVisible();
+  await audience.getByLabel('師資', { exact: true }).check();
+  await panel.getByLabel('商品狀態').selectOption('active');
+  await expect(audience).toHaveCount(0);
+  await panel.getByLabel('商品狀態').selectOption('event_only');
+  await expect(audience.getByLabel('師資', { exact: true })).toBeChecked();
   await panel.getByRole('button', { name: '儲存', exact: true }).click();
   await expect.poll(() => savedRequest).not.toBeNull();
-  expect(savedRequest?.p_product).toMatchObject({ publication_status: 'event_only' });
+  expect(savedRequest?.p_product).toMatchObject({ publication_status: 'event_only', event_allowed_roles: ['instructor'] });
 });
 
 test('商品管理可設定固定專業價而不套用身分倍率', async ({ page }) => {

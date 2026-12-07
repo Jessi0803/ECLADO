@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   LINE_LOGIN_PENDING_KEY,
   COURSE_LINE_RETURN_KEY,
-  courseRegistrationReturnPath,
+  loginReturnPath,
   courseActivationReturnPath,
   consumeCheckoutLoginRedirectPage,
 } from '../app/authSession.js';
@@ -98,11 +98,11 @@ export default function useAuth(setPageState) {
       if (session?.user) await loadUser(session.user);
       sessionStorage.removeItem(LINE_LOGIN_PENDING_KEY);
       const nextPage = getLineLoginNextPage();
-      const courseReturn = courseActivationReturnPath(window.location.search) || courseRegistrationReturnPath(sessionStorage.getItem(COURSE_LINE_RETURN_KEY));
+      const returnPath = courseActivationReturnPath(window.location.search) || loginReturnPath(sessionStorage.getItem(COURSE_LINE_RETURN_KEY));
       sessionStorage.removeItem(COURSE_LINE_RETURN_KEY);
       // Older activation emails can still target /login. Trust server-owned account state,
       // rather than the email's route, before allowing a new guest past password setup.
-      if (courseReturn && session?.user?.app_metadata?.course_invitation_signup === true
+      if (returnPath && session?.user?.app_metadata?.course_invitation_signup === true
           && courseActivationReturnPath(window.location.search)) {
         const {data: needsPassword, error} = await getCoursePasswordSetupRequired();
         if (error) {
@@ -118,8 +118,8 @@ export default function useAuth(setPageState) {
           return;
         }
       }
-      if (courseReturn && session?.user) {
-        window.location.replace(courseReturn);
+      if (returnPath && session?.user) {
+        window.location.replace(returnPath);
         return;
       }
       cleanAuthCallbackFromUrl(PAGE_PATHS[nextPage] || '/account');

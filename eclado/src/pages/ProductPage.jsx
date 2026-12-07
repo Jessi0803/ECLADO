@@ -112,10 +112,14 @@ export default function ProductPage({
   }
 
   if (!product) {
+    const eventProductPage = routeBase === '/events/limited';
     return (
       <div style={{ padding:'160px 24px 100px', minHeight:'70vh', textAlign:'center' }}>
         <h1 style={{ fontFamily:'var(--font-display)', fontSize:32, fontWeight:300, marginBottom:16 }}>找不到此商品</h1>
-        <p style={{ color:'var(--dark)', fontSize:14, marginBottom:28 }}>商品可能已下架，或分享網址不正確。</p>
+        <p style={{ color:'var(--dark)', fontSize:14, marginBottom:28 }}>
+          {eventProductPage ? '商品可能已下架，或僅開放部分會員身分。' : '商品可能已下架，或分享網址不正確。'}
+          {eventProductPage && !user && <> <a href={`/login?next=${encodeURIComponent(window.location.pathname)}`} style={{ color: 'inherit', textUnderlineOffset: 2 }}>登入查看</a></>}
+        </p>
         <button onClick={onShop} style={{ background:'var(--black)', color:'var(--white)', border:0, padding:'12px 28px', cursor:'pointer', fontFamily:'var(--font-body)', fontSize:12, letterSpacing:'0.12em' }}>返回商品列表</button>
       </div>
     );

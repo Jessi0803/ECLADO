@@ -54,6 +54,11 @@ export default function EventProductsPage({
       </section>
 
       <section style={{ maxWidth: 1280, margin: '0 auto', padding: isMobile ? '42px 20px 72px' : '64px 32px 100px' }}>
+        {productsStatus === 'ready' && !user && (
+          <p style={{ margin: '0 0 24px', color: 'var(--dark)', fontSize: 13, lineHeight: 1.9 }}>
+            部分活動商品依會員身分開放。<a href="/login?next=%2Fevents%2Flimited" style={{ color: 'inherit', textUnderlineOffset: 2 }}>登入查看</a>
+          </p>
+        )}
         {productsStatus === 'loading' && (
           <div role="status" style={{ textAlign: 'center', padding: '80px 0', color: 'var(--dark)', fontSize: 14 }}>活動商品載入中…</div>
         )}
@@ -79,8 +84,7 @@ export default function EventProductsPage({
         )}
         {productsStatus === 'ready' && products.length === 0 && (
           <div style={{ textAlign: 'center', padding: '80px 0' }}>
-            <h2 style={{ margin: '0 0 12px', fontFamily: 'var(--font-display)', fontWeight: 400, fontSize: 24 }}>活動已結束</h2>
-            <p style={{ margin: 0, color: 'var(--dark)', fontSize: 13 }}>目前沒有開放中的活動限定商品。</p>
+            <h2 style={{ margin: '0 0 12px', fontFamily: 'var(--font-display)', fontWeight: 400, fontSize: 24 }}>目前沒有可查看的活動商品</h2>
           </div>
         )}
       </section>

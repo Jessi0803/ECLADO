@@ -88,6 +88,46 @@ test('活動限定商品只出現在未列出的活動路徑並標示 noindex', 
   await expect(cartDrawer.getByText('−NT$ 128')).toBeVisible();
 });
 
+test('師資活動商品會在登入後顯示，資格變更後移出購物車', async ({ page }) => {
+  const teacher = profile('instructor');
+  const eventProduct = {
+    ...mockProducts[0],
+    id: 99,
+    slug: 'instructor-event-set',
+    name: 'Instructor Event Set',
+    name_zh: '師資限定組',
+    publication_status: 'event_only',
+    event_allowed_roles: ['instructor'],
+    active: false,
+  };
+  await mockEcladoApis(page, {
+    signInUser: authUser(teacher.email),
+    profiles: [teacher],
+    products: [...mockProducts, eventProduct],
+  });
+
+  await page.goto('/events/limited');
+  await expect(page.getByRole('heading', { name: '目前沒有可查看的活動商品' })).toBeVisible();
+  await expect(page.getByText('師資限定組')).toHaveCount(0);
+  const eventPath = '/events/limited/instructor-event-set';
+  await page.goto(eventPath);
+  await expect(page.getByRole('heading', { name: '找不到此商品' })).toBeVisible();
+  await page.getByRole('link', { name: '登入查看' }).click();
+  await page.locator('form input[type="email"]').fill(teacher.email);
+  await page.locator('form input[type="password"]').fill('test-password');
+  await page.getByRole('button', { name: '登入', exact: true }).last().click();
+  await expect(page).toHaveURL(new RegExp(`${eventPath}$`));
+  await expect(page.getByRole('heading', { name: '師資限定組' })).toBeVisible();
+
+  await page.getByRole('button', { name: /加入購物車/ }).click();
+  const drawer = await openCart(page);
+  await expect(drawer.getByText('師資限定組')).toBeVisible();
+  teacher.role = 'pro';
+  await page.evaluate(() => window.dispatchEvent(new Event('focus')));
+  await expect(drawer.getByText('師資限定組')).toHaveCount(0);
+  await expect(page.getByRole('heading', { name: '找不到此商品' })).toBeVisible();
+});
+
 async function proceedToCheckout(page: import('@playwright/test').Page) {
   const drawer = page.getByRole('dialog', { name: '購物車' });
   const scope = await drawer.isVisible().catch(() => false) ? drawer : page;

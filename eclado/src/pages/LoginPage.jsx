@@ -4,7 +4,7 @@ import BackHomeButton from '../components/auth/BackHomeButton.jsx';
 import {
   consumeCheckoutLoginRedirectPage,
   COURSE_LINE_RETURN_KEY,
-  courseRegistrationReturnPath,
+  loginReturnPath,
   LINE_LOGIN_PENDING_KEY,
   LOGIN_NOTICE_KEY,
 } from '../app/authSession.js';
@@ -27,7 +27,7 @@ import {
 import { LINE_LOGIN_ENABLED, LINE_LOGIN_URL } from '../config/runtime.js';
 
 export default function LoginPage({ setPage }) {
-  const courseReturn = courseRegistrationReturnPath(new URLSearchParams(window.location.search).get('next'));
+  const returnPath = loginReturnPath(new URLSearchParams(window.location.search).get('next'));
   const [view, setView]         = useState('login'); // 'login' | 'register' | 'forgot'
   const [email, setEmail]       = useState('');
   const [password, setPassword] = useState('');
@@ -74,7 +74,7 @@ export default function LoginPage({ setPage }) {
       const { error } = await signInWithPassword({ email, password });
       if (error) { setError(sbError(error.message)); return; }
       const nextPage = consumeCheckoutLoginRedirectPage();
-      if (courseReturn) window.location.replace(courseReturn);
+      if (returnPath) window.location.replace(returnPath);
       else setPage(nextPage);
     } catch(err) { setError('目前無法連線，請確認網路後再試一次。'); }
     finally { setLoading(false); }
@@ -126,7 +126,7 @@ export default function LoginPage({ setPage }) {
   }
 
   function signInWithLine() {
-    if (courseReturn) sessionStorage.setItem(COURSE_LINE_RETURN_KEY, courseReturn);
+    if (returnPath) sessionStorage.setItem(COURSE_LINE_RETURN_KEY, returnPath);
     else sessionStorage.removeItem(COURSE_LINE_RETURN_KEY);
     sessionStorage.setItem(LINE_LOGIN_PENDING_KEY, '1');
     window.location.href = LINE_LOGIN_URL;

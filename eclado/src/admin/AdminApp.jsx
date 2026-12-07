@@ -48,6 +48,7 @@ export default function AdminApp({ adminEmail, adminUserId, backofficeAccess, on
   const [purchaseReceipt, setPurchaseReceipt] = useState(null);
   const [products, setProducts] = useState([]);
   const [memberPricing, setMemberPricing] = useState(null);
+  const [eventAudienceSupported, setEventAudienceSupported] = useState(false);
   const [members, setMembers] = useState([]);
   const [memberNotes, setMemberNotes] = useState({});
   // null = 尚未載入或資料表不存在（此時不顯示「常用」功能）
@@ -291,6 +292,7 @@ export default function AdminApp({ adminEmail, adminUserId, backofficeAccess, on
 
       const catalog = catalogRes.data || {};
       setMemberPricing(catalog.member_pricing_version === 1 ? catalog.pricing_defaults : null);
+      setEventAudienceSupported(catalog.event_audience_supported === true);
       const productsRes = { data: catalog.products || [], error: catalogRes.error };
       const variantsRes = { data: catalog.variants || [], error: catalogRes.error };
       const imagesRes = { data: catalog.images || [], error: catalogRes.error };
@@ -470,6 +472,8 @@ export default function AdminApp({ adminEmail, adminUserId, backofficeAccess, on
   }
 
   async function saveProductWithVariants(product) {
+    const eventRolesChanged = JSON.stringify(product.eventAllowedRoles?.slice().sort() ?? null)
+      !== JSON.stringify(product.expectedEventAllowedRoles?.slice().sort() ?? null);
     const productPayload = {
       ...(product.id ? { id: product.id } : {}),
       ...(product.assetKey ? { asset_key: product.assetKey } : {}),
@@ -490,6 +494,12 @@ export default function AdminApp({ adminEmail, adminUserId, backofficeAccess, on
       imported_from_drive: !!product.importedFromDrive,
       product_list_image_scale: product.listImageScale || null,
       publication_status: product.publicationStatus || (product.active === false ? 'archived' : 'active'),
+      ...(eventAudienceSupported && product.publicationStatus === 'event_only' && eventRolesChanged
+        ? {
+          event_allowed_roles: product.eventAllowedRoles,
+          ...(product.id ? { expected_event_allowed_roles: product.expectedEventAllowedRoles } : {}),
+        }
+        : {}),
     };
     const variantsPayload = (product.variants || []).map((variant, index) => ({
       ...(/^[0-9]+$/.test(String(variant.id || '')) ? { id: String(variant.id) } : {}),
@@ -755,7 +765,7 @@ export default function AdminApp({ adminEmail, adminUserId, backofficeAccess, on
     const activeProducts = products.filter(product => product.active !== false);
     if (!canAccessBackofficePage(backofficeAccess, page)) {
       return canReadCatalog
-        ? <Catalog products={products} onSaveProduct={saveProductWithVariants} onArchiveProduct={archiveProduct} onRestoreProduct={restoreProduct} canManageProcurementCost={canManageProcurementCost} />
+        ? <Catalog products={products} eventAudienceSupported={eventAudienceSupported} onSaveProduct={saveProductWithVariants} onArchiveProduct={archiveProduct} onRestoreProduct={restoreProduct} canManageProcurementCost={canManageProcurementCost} />
         : null;
     }
     switch (page) {
@@ -769,12 +779,12 @@ export default function AdminApp({ adminEmail, adminUserId, backofficeAccess, on
       case 'rewards': return <RewardManagementPage key={adminUserId} adminUserId={adminUserId} access={backofficeAccess} page={page} onChange={setPage} />;
       case 'audit': return <AuditLogsPage />;
       case 'settings': return <MemberPricingPage onSaved={fetchAll} canManageMemberPricing={hasPermission(BACKOFFICE_PERMISSIONS.MEMBER_PRICING_MANAGE)} canManageInstructorStudents={canManageInstructorStudents} canManageNotifications={hasPermission(BACKOFFICE_PERMISSIONS.NOTIFICATIONS_SEND)} />;
-      case 'catalog': return <Catalog products={products} memberPricing={memberPricing} onSaveProduct={saveProductWithVariants} onArchiveProduct={archiveProduct} onRestoreProduct={restoreProduct} canManageProcurementCost={canManageProcurementCost} />;
+      case 'catalog': return <Catalog products={products} memberPricing={memberPricing} eventAudienceSupported={eventAudienceSupported} onSaveProduct={saveProductWithVariants} onArchiveProduct={archiveProduct} onRestoreProduct={restoreProduct} canManageProcurementCost={canManageProcurementCost} />;
       case 'backorders': return <BackordersPage onInventoryChanged={fetchAll} />;
       case 'inventory_counts': return <InventoryCountsPage adminUserId={adminUserId} isSuperAdmin={backofficeAccess?.role === 'super_admin'} onInventoryChanged={fetchAll} />;
       // 舊路徑相容，避免有人記住 /admin#products 之類的
       case 'products':
-      case 'inventory': return <Catalog products={products} memberPricing={memberPricing} onSaveProduct={saveProductWithVariants} onArchiveProduct={archiveProduct} onRestoreProduct={restoreProduct} canManageProcurementCost={canManageProcurementCost} />;
+      case 'inventory': return <Catalog products={products} memberPricing={memberPricing} eventAudienceSupported={eventAudienceSupported} onSaveProduct={saveProductWithVariants} onArchiveProduct={archiveProduct} onRestoreProduct={restoreProduct} canManageProcurementCost={canManageProcurementCost} />;
       case 'promotions': return <Promotions products={products} />;
       case 'procurement': return <ProcurementPage onOpenReceipt={receipt => { setPurchaseReceipt(receipt); setPage('inventory_receipts'); }} />;
       case 'inventory_receipts': return <InventoryReceiptsPage initialReceipt={purchaseReceipt}

@@ -505,11 +505,11 @@ export async function mockEcladoApis(page: Page, options: MockEcladoApiOptions =
     if (options.productResponseDelayMs) {
       await new Promise(resolve => setTimeout(resolve, options.productResponseDelayMs));
     }
-    const role = String(
-      profiles.find(profile => String(profile.id) === String(authUser?.id))?.role || 'consumer',
-    );
+    const viewer = authUser || (route.request().headers().authorization?.includes('mock-access-token') ? options.signInUser : undefined);
+    const role = String(profiles.find(profile => String(profile.id) === String(viewer?.id))?.role || 'consumer');
     const canViewProfessionalPrice = ['pro', 'instructor', 'distributor', 'staff'].includes(role);
-    const eventRows = products().filter(product => product.publication_status === 'event_only');
+    const eventRows = products().filter(product => product.publication_status === 'event_only'
+      && (!Array.isArray(product.event_allowed_roles) || (viewer && product.event_allowed_roles.includes(role))));
     const eventProductIds = new Set(eventRows.map(product => Number(product.id)));
     return json(route, {
       products: eventRows.map(product => ({
@@ -586,6 +586,7 @@ export async function mockEcladoApis(page: Page, options: MockEcladoApiOptions =
     const canManageProcurement = !options.backofficeAccess
       || options.backofficeAccess.permissions.includes('procurement.manage');
     return json(route, {
+      event_audience_supported: true,
       products: products(),
       variants: productVariants().map(variant => {
         if (canManageProcurement) return variant;

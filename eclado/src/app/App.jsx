@@ -149,7 +149,7 @@ function StorefrontApp() {
     eventStatus,
     errorText: productsError,
     eventErrorText,
-  } = useProducts(user, setCart, cartReady, includeEventCatalog, cart);
+  } = useProducts(user, setCart, cartReady, includeEventCatalog, cart, authReady);
   const { promotions, status: promoFetchStatus, errorText: promoFetchError } = usePromotions();
   const salesStats = useSalesStats();
   const announcement = useSiteAnnouncement();

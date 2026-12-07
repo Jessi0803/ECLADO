@@ -1,4 +1,4 @@
-import { courseIdFromPath } from './routes.js';
+import { courseIdFromPath, eventProductSlugFromPath } from './routes.js';
 
 export const COURSE_LINE_RETURN_KEY = 'eclado_course_line_return';
 
@@ -6,6 +6,14 @@ export function courseRegistrationReturnPath(path) {
   if (typeof path === 'string' && /^\/course-invitation\?invite=[a-f0-9]{32}$/.test(path)) return path;
   const courseId = courseIdFromPath(path);
   return courseId && path.endsWith('/register') ? `/courses/${courseId}/register` : null;
+}
+
+export function loginReturnPath(path) {
+  const coursePath = courseRegistrationReturnPath(path);
+  if (coursePath) return coursePath;
+  if (path === '/events/limited' || path === '/events/limited/') return '/events/limited';
+  const slug = eventProductSlugFromPath(path);
+  return /^[a-z0-9\u3400-\u9fff-]+$/.test(slug) ? `/events/limited/${encodeURIComponent(slug)}` : null;
 }
 
 export const POST_LOGIN_PAGE_KEY = 'eclado_post_login';
