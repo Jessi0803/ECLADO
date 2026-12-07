@@ -19,4 +19,5 @@ CapabilityBoundingSet=
 RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
 UMask=0077
 MemoryMax=192M
-TimeoutStartSec=110s
+# Allow the bounded payment-maintenance call plus activation delivery batch.
+TimeoutStartSec=300s

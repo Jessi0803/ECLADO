@@ -7,6 +7,7 @@ import {
 } from '../../domain/courses.js';
 
 import { CourseIncome, CourseNotifications } from './CourseOperations.jsx';
+import CourseGuestPaymentIssues from '../components/CourseGuestPaymentIssues.jsx';
 import '../../components/account/InstructorRewards.css';
 
 const courseTabs = [
@@ -180,6 +181,7 @@ export default function CourseRoster({ course, destination, canNotify, onClose }
           {notificationsOpened && <CourseNotifications course={course} registrations={data.registrations} canSend={canNotify} initialOnlyExceptions={destination === 'exceptions'} />}
         </div>
         <div role="tabpanel" id="course-panel-roster" aria-labelledby="course-tab-roster" hidden={tab !== 'roster'} tabIndex={0}>
+          <CourseGuestPaymentIssues courseId={course.id} />
           <CourseIncome key={incomeVersion} courseId={course.id} />
           <div className="admin-course-editor admin-course-roster-filters">
             <label>付款狀態篩選

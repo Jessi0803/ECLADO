@@ -33,6 +33,8 @@ async function verify(archive) {
       env: {
         PATH: process.env.PATH, PORT: String(port), NODE_ENV: 'test',
         ORDER_CLEANUP_KEY: 'package-smoke-test-only', COURSE_INVITATIONS_ENABLED:'true',
+        COURSE_GUEST_DRAFTS_ENABLED: 'true',
+        COURSE_GUEST_RESUME_SECRET: 'package-smoke-guest-secret-at-least-32-bytes',
         PAYMENT_NOTIFY_SECRET: 'package-smoke-test-only',
         GUEST_LOOKUP_SECRET: 'package-smoke-test-only',
         SUPABASE_URL: 'http://127.0.0.1:1',
@@ -73,9 +75,17 @@ async function verify(archive) {
     assert.equal((await invitation.json()).error,'安全檢查暫時無法使用，請稍後再試。');
     const activation=await fetch(`${origin}/api/courses/invitations/activation/run`,{method:'POST'});
     assert.equal(activation.status,401,'Activation endpoint must require server authorization');
+    for (const action of ['draft/start', 'draft/status', 'resume/exchange', 'resume/request']) {
+      const response=await fetch(`${origin}/api/courses/invitations/${action}`,{
+        method:'POST',headers:{'Content-Type':'application/json'},body:'{}',
+      });
+      assert.ok([400,503].includes(response.status),`Guest ${action} route must be packaged and fail closed`);
+    }
+    const maintenance=await fetch(`${origin}/api/courses/invitations/guest-maintenance/run`,{method:'POST'});
+    assert.equal(maintenance.status,401,'Guest maintenance must require server authorization');
     const worker=spawnSync(process.execPath,['course-activation-worker.cjs'],{cwd:directory,encoding:'utf8',env:{PATH:process.env.PATH}});
     assert.equal(worker.status,0,worker.stderr);assert.match(worker.stdout,/disabled/);
-    console.log('Packaged runtime passed: server startup, /health, course payment start/status routes.');
+    console.log('Packaged runtime passed: startup, health, course/guest payment routes, protected maintenance.');
   } finally {
     if (child && child.exitCode === null && child.pid) {
       const exited = once(child, 'exit');

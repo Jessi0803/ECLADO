@@ -1,7 +1,7 @@
 const crypto = require('node:crypto');
 const CODE=/^[a-f0-9]{32}$/;const UUID=/^[a-f0-9-]{36}$/i;const SECRET=/^[a-f0-9]{64}$/;
 const hash=value=>crypto.createHash('sha256').update(value).digest('hex');
-function createCourseInvitations({rpc,authenticate,rateLimit,authAdmin,sendActivation,storefrontOrigin}) {
+function createCourseInvitations({rpc,authenticate,rateLimit,authAdmin,sendActivation,storefrontOrigin,guestDraftPayments}) {
  async function guest(req,orderId){
   const token=String(req.headers?.['x-course-guest-token']||'');
   if(!SECRET.test(token)||!UUID.test(orderId||''))return null;
@@ -25,11 +25,24 @@ function createCourseInvitations({rpc,authenticate,rateLimit,authAdmin,sendActiv
    if(!await rateLimit(req,res,'course-invitation-register',6))return;
    const {code,name,requestId,guestToken}=req.body||{};
    if(!CODE.test(code||'')||typeof name!=='string'||!name.trim()||name.trim().length>50||!UUID.test(requestId||''))return res.status(400).json({error:'請確認姓名與邀請連結'});
+   if(guestDraftPayments&&req.body.guestPaymentFlow!=='draft-v1')return res.status(409).json({error:'報名頁面已更新，請重新整理後再試；若已付款請勿重複付款。'});
    try{
     // A supplied but invalid login must never silently register another account.
     const hasAuth=Boolean(req.headers?.authorization);
     const user=hasAuth?await authenticate(req).catch(()=>null):null;
     if(hasAuth&&!user)return res.status(401).json({error:'登入已逾時，請重新登入'});
+    if(guestDraftPayments){
+     if(!user){
+      const result=await guestDraftPayments.prepare(req.body);
+      return res.status(result.recovery_required?202:200).json({...result,guest:true});
+     }
+     // If the student used LINE/registered while a draft was open, attach only after the server verifies the mailbox identity.
+     if(user.email){
+      const result=await guestDraftPayments.prepare(req.body,user);
+      if(result?.draft)return res.json({...result,guest:true});
+      if(result?.existing_order)return res.status(409).json({error:'您已報名，請至會員中心查看原報名與付款詳情。'});
+     }
+    }
     const invitation=await rpc('get_course_invitation',{p_code:code});
     if(!invitation||Date.parse(invitation.payment_due_at)<=Date.now()||Date.parse(invitation.registration_opens_at)>Date.now())return res.status(409).json({error:'邀請連結已失效，或課程目前未開放報名'});
     let memberId=user?.id;

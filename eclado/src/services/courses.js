@@ -43,6 +43,14 @@ export const createCourseRegistration = args => courseRpc('create_course_registr
 export const getMyCourseStudents = id => courseRpc('get_my_course_students', { p_course_id: id });
 export const getMyCourseOrders = id => courseRpc('get_my_course_orders', { p_course_id: id });
 export const getAdminCourseRoster = id => courseRpc('get_admin_course_roster', { p_course_id: id });
+export async function getAdminCourseGuestPaymentIssues(id = null) {
+  const { data, error } = await supabase.rpc('get_admin_course_guest_payment_issues', { p_course_id: id });
+  if (error?.code === 'PGRST202') return []; // Compatible while the optional draft feature is not installed.
+  if (error) throw error;
+  return data || [];
+}
+export const retryCourseGuestFulfillment = id => courseRpc('retry_course_guest_fulfillment', { p_id: id });
+export const resolveCourseGuestPaymentIssue = (id, resolution) => courseRpc('resolve_course_guest_payment_issue', { p_id: id, p_resolution: resolution });
 export const cancelCourseRegistration = (id, reason) => courseRpc('cancel_course_registration', {
   p_registration_id: id, p_reason: reason,
 });

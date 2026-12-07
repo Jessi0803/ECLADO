@@ -1,0 +1,47 @@
+{
+  "date": "2026-12-07",
+  "environment": "TEST",
+  "mainCommit": "c34d1231f3562b8be32f276b1e8ce5e6740e62f0",
+  "productionChanges": false,
+  "mainPushed": false,
+  "regression": {
+    "courseAndSharedState": 190,
+    "memberAudience": 12,
+    "paymentApi": 142,
+    "postgresIntegration": 8,
+    "testBuild": true,
+    "packagedRuntimeSmoke": true,
+    "finalRecoveryAfterHashNavigationFix": 60
+  },
+  "actualMail": {
+    "providerDelivered": true,
+    "recipientConfirmed": true,
+    "recoveryReturnedToOriginalCourse": true,
+    "capabilityRemovedFromUrl": true,
+    "sameDocumentNavigationTested": true
+  },
+  "actualSandboxATM": {
+    "paidOrders": 1,
+    "activeRegistrations": 1,
+    "bankAttempts": 1,
+    "memberOwnerMatched": true,
+    "callbackContainsPayToken": true,
+    "manualNotifyPosted": false,
+    "paymentStatusQueriedBeforeCallback": false,
+    "callback": [
+      {
+        "receivedAt": "2026-12-07T15:31:10.117Z",
+        "method": "POST",
+        "path": "/api/courses/payment-notify",
+        "httpStatus": 200,
+        "bodySha256": "a7511b65f1341746baaef63214080fb7f1f5b29ebb5b8b0f96a9efe0ed75fa5d"
+      }
+    ]
+  },
+  "testActivationDelivery": "Intentionally left pending; no activation email sent in this test",
+  "cleanup": {
+    "httpsTunnelClosed": true,
+    "realMailHarnessStopped": true,
+    "localPreviewRestored": true
+  }
+}

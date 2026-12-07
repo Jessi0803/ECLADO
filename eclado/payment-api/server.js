@@ -7,6 +7,8 @@ const crypto = require('crypto');
 const { mountAssistedRoutes, isAmbiguousGatewayFailure } = require('./assisted-orders');
 const { verifiedRewardPaymentEvidence, verifiedRewardPaymentFailure, rewardBankAmount } = require('./reward-payment-evidence.cjs');
 const { createCourseInvitations, invitationAuthClients } = require('./course-invitations.cjs');
+const { createCourseGuestPayments } = require('./course-guest-payments.cjs');
+const { createGuestCourseMailer, createGuestCourseAdminMailer } = require('./course-guest-email.cjs');
 const { mountCoursePaymentRoutes } = require('./course-payments.cjs');
 const { createPaymentTrace } = require('./checkout-events.cjs');
 const { createDiagnosticWriter } = require('./sinopac-diagnostics.cjs');
@@ -1411,9 +1413,23 @@ app.use(cors({
 app.use(express.json({ limit: '1mb' }));
 app.use(express.urlencoded({ extended: true }));
 
-const courseInvitations = process.env.COURSE_INVITATIONS_ENABLED === 'true' ? createCourseInvitations({
+let courseInvitations = null;
+const invitationClients = invitationAuthClients({url:supabaseUrl,key:supabaseServiceKey});
+const courseGuestDrafts = process.env.COURSE_INVITATIONS_ENABLED === 'true' && process.env.COURSE_GUEST_DRAFTS_ENABLED === 'true'
+ ? createCourseGuestPayments({
   rpc:callSupabaseRpc,authenticate:getSupabaseAuthUser,rateLimit:enforceSharedRateLimit,
-  ...invitationAuthClients({url:supabaseUrl,key:supabaseServiceKey}),storefrontOrigin:courseStorefrontOrigin,
+  authAdmin:invitationClients.authAdmin,storefrontOrigin:courseStorefrontOrigin,
+  resumeSecret:process.env.COURSE_GUEST_RESUME_SECRET,sendResume:createGuestCourseMailer(),sendAdminAlert:createGuestCourseAdminMailer(),
+  paymentPublicOrigin:process.env.PAYMENT_PUBLIC_URL||'https://pay.ecladotaiwan.com',
+  onFulfilled:()=>courseInvitations?.dispatchActivation(),
+  buildCreateBody,callOrderApi,requireCreatedPayment,formatSinopacDeadline,
+  resolvePayment:resolvePaymentStateFromWebhook,requireBankPaymentAmount,
+  coursePaymentAbsent:verifiedCoursePaymentAbsent,
+ }) : null;
+courseGuestDrafts?.mount(app);
+courseInvitations = process.env.COURSE_INVITATIONS_ENABLED === 'true' ? createCourseInvitations({
+  rpc:callSupabaseRpc,authenticate:getSupabaseAuthUser,rateLimit:enforceSharedRateLimit,
+  ...invitationClients,storefrontOrigin:courseStorefrontOrigin,guestDraftPayments:courseGuestDrafts,
 }) : null;
 courseInvitations?.mount(app);
 if(courseInvitations){
@@ -1422,19 +1438,25 @@ if(courseInvitations){
   try{return res.json({result:await courseInvitations.dispatchActivation()});}catch{return res.status(503).json({error:'Activation unavailable'});}
  });
 }
+if(courseGuestDrafts){
+ app.post('/api/courses/invitations/guest-maintenance/run',async(req,res)=>{
+  if(!hasValidCleanupKey(req.headers['x-cleanup-key']))return res.status(401).json({error:'Unauthorized'});
+  try{return res.json(await courseGuestDrafts.maintenance());}catch{return res.status(503).json({error:'Guest maintenance unavailable'});}
+ });
+}
+async function verifiedCoursePaymentAbsent(provider) {
+ const response=await queryOrderByOrderNo(provider);
+ return (response.ShopNo==null||response.ShopNo===process.env.SINOPAC_SHOP_NO)
+  && ((response.Status==='F'&&/^E2601\b/.test(String(response.Description||'')))
+   || (response.Status==='S'&&/^S0001\b/.test(String(response.Description||''))&&Array.isArray(response.OrderList)&&response.OrderList.length===0));
+}
 mountCoursePaymentRoutes(app, {
-  authenticateGuest:courseInvitations?.guest,onCoursePaid:courseInvitations?.dispatchActivation,
+  authenticateGuest:courseInvitations?.guest,onCoursePaid:courseInvitations?.dispatchActivation,guestDraftPayments:courseGuestDrafts,
   storefrontOrigin: courseStorefrontOrigin,
   rpc: callSupabaseRpc, authenticate: getSupabaseAuthUser, rateLimit: enforceSharedRateLimit,
   buildCreateBody, callOrderApi, requireCreatedPayment, formatSinopacDeadline,
   resolvePayment: resolvePaymentStateFromWebhook, requireBankPaymentAmount, requirePaymentOrderHints,
-  coursePaymentAbsent: async provider => {
-    const response = await queryOrderByOrderNo(provider);
-    return (response.ShopNo == null || response.ShopNo === process.env.SINOPAC_SHOP_NO)
-      && ((response.Status === 'F' && /^E2601\b/.test(String(response.Description || '')))
-        || (response.Status === 'S' && /^S0001\b/.test(String(response.Description || ''))
-          && Array.isArray(response.OrderList) && response.OrderList.length === 0));
-  },
+  coursePaymentAbsent: verifiedCoursePaymentAbsent,
 });
 
 app.get('/health', (req, res) => {

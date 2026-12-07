@@ -3,6 +3,7 @@ import usePanelHistory from '../hooks/usePanelHistory.js';
 import useCourseClock from '../../hooks/useCourseClock.js';
 import CourseDescriptionEditor from '../components/CourseDescriptionEditor.jsx';
 import CourseRoster from './CourseRoster.jsx';
+import CourseGuestPaymentIssues from '../components/CourseGuestPaymentIssues.jsx';
 import CourseImage from '../../components/courses/CourseImage.jsx';
 import { formatCoursePrice, formatCourseTime, toTaipeiInput } from '../../domain/courses.js';
 import { faculty } from '../../domain/courseFaculty.js';
@@ -309,6 +310,7 @@ export default function AdminCoursesPage({ canNotify }) {
         </header>
         {roster ? <CourseRoster key={roster.course.id} course={roster.course} destination={roster.destination} canNotify={canNotify} onClose={() => { setRoster(null); reload(); }} /> : (
           <>
+            <CourseGuestPaymentIssues onOpenCourse={id => { const course = courses?.find(item => item.id === id); if (course) setRoster({ course }); }} />
             {notice && <p className="admin-course-feedback" role="status">{notice}</p>}
             {error && <p className="procurement-error" role="alert">{error}</p>}
             {!courses && !error && <p className="procurement-loading admin-message" role="status">載入課程中…</p>}

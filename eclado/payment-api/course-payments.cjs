@@ -9,6 +9,15 @@ const methods = {
   google: { payType: 'M', choosePay: 'G', capture: '1M400', field: 'MobileParam', link: 'MobilePayURL' },
 };
 
+function isCapturedCoursePayment(payment, method) {
+  const detail = payment.raw?.payQuery?.TSResultContent;
+  const settled = `1${method.payType}900`;
+  return payment.payStatus === method.capture || payment.payFlag === method.capture
+    || payment.payStatus === settled || payment.payFlag === settled
+    || (detail?.Status === 'S' && (method.payType === 'C' && detail.APType === 'CaptureOut'
+      || method.payType === 'M' && ['PayOut', 'CaptureOut'].includes(detail.APType)));
+}
+
 function mountCoursePaymentRoutes(app, deps) {
   const {
     storefrontOrigin = 'https://ecladotaiwan.com',
@@ -18,16 +27,17 @@ function mountCoursePaymentRoutes(app, deps) {
 
   async function reconcile(payment) {
     if (!PROVIDER_ORDER.test(payment.orderNo)) throw new Error('Not a course payment');
+    // Draft attempts remain authoritative after promotion copies them into the
+    // member payment audit, so late payment on an older attempt is still flagged.
+    if (deps.guestDraftPayments) {
+      const guestResult = await deps.guestDraftPayments.reconcileIfKnown(payment);
+      if (guestResult) return guestResult;
+    }
     const target = await rpc('get_course_payment_target', { p_provider_order_no: payment.orderNo });
     if (!target) throw new Error('Unknown course payment');
     const method = methods[target.payment_method];
     if (!method || payment.payType !== method.payType) throw new Error('Course payment type mismatch');
-    const detail = payment.raw?.payQuery?.TSResultContent;
-    const settled = `1${method.payType}900`;
-    const capture = payment.payStatus === method.capture || payment.payFlag === method.capture
-      || payment.payStatus === settled || payment.payFlag === settled
-      || (detail?.Status === 'S' && (method.payType === 'C' && detail.APType === 'CaptureOut'
-        || method.payType === 'M' && ['PayOut', 'CaptureOut'].includes(detail.APType)));
+    const capture = isCapturedCoursePayment(payment, method);
     if (!capture) return { target };
     requireBankPaymentAmount({ ...payment, paid: true }, target);
     const summary = await rpc('confirm_course_payment', {
@@ -170,4 +180,4 @@ function mountCoursePaymentRoutes(app, deps) {
   });
 }
 
-module.exports = { mountCoursePaymentRoutes };
+module.exports = { mountCoursePaymentRoutes, methods, isCapturedCoursePayment };
