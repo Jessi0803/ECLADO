@@ -474,21 +474,26 @@ export async function mockEcladoApis(page: Page, options: MockEcladoApiOptions =
     if (options.productResponseDelayMs) {
       await new Promise(resolve => setTimeout(resolve, options.productResponseDelayMs));
     }
-    const role = String(
-      profiles.find(profile => String(profile.id) === String(authUser?.id))?.role || 'consumer',
-    );
+    const viewer = authUser || (route.request().headers().authorization?.includes('mock-access-token') ? options.signInUser : undefined);
+    const role = String(profiles.find(profile => String(profile.id) === String(viewer?.id))?.role || 'consumer');
     const canViewProfessionalPrice = ['pro', 'instructor', 'distributor', 'staff'].includes(role);
-    const publicProducts = products()
+    const visibleProducts = products()
       .filter(product => product.active !== false && (product.publication_status || 'active') === 'active')
+      .filter(product => !Array.isArray(product.member_allowed_roles)
+        || (viewer && product.member_allowed_roles.includes(role) && (!product.is_pro_only || canViewProfessionalPrice)))
       .map(product => ({
         ...product,
+        member_only: Array.isArray(product.member_allowed_roles),
+        member_allowed_roles: undefined,
+        event_allowed_roles: undefined,
         min_stock: undefined,
         variants: undefined,
         pro_price: canViewProfessionalPrice ? product.pro_price : null,
         stock: Number(product.stock) > 0 ? 1 : 0,
       }));
-    const publicVariants = productVariants()
-      .filter(variant => variant.active !== false)
+    const visibleProductIds = new Set(visibleProducts.map(product => Number(product.id)));
+    const visibleVariants = productVariants()
+      .filter(variant => variant.active !== false && visibleProductIds.has(Number(variant.product_id)))
       .map(variant => ({
         ...variant,
         sku: undefined,
@@ -496,9 +501,9 @@ export async function mockEcladoApis(page: Page, options: MockEcladoApiOptions =
         stock: Number(variant.stock) > 0 ? 1 : 0,
       }));
     return json(route, {
-      products: publicProducts,
-      variants: publicVariants,
-      images: productImages().filter(image => image.active !== false),
+      products: visibleProducts,
+      variants: visibleVariants,
+      images: productImages().filter(image => image.active !== false && visibleProductIds.has(Number(image.product_id))),
     });
   });
 
@@ -509,12 +514,17 @@ export async function mockEcladoApis(page: Page, options: MockEcladoApiOptions =
     const viewer = authUser || (route.request().headers().authorization?.includes('mock-access-token') ? options.signInUser : undefined);
     const role = String(profiles.find(profile => String(profile.id) === String(viewer?.id))?.role || 'consumer');
     const canViewProfessionalPrice = ['pro', 'instructor', 'distributor', 'staff'].includes(role);
-    const eventRows = products().filter(product => product.publication_status === 'event_only'
-      && (!Array.isArray(product.event_allowed_roles) || (viewer && product.event_allowed_roles.includes(role))));
+    const eventRows = products().filter(product => {
+      const audience = product.member_allowed_roles ?? product.event_allowed_roles;
+      return product.publication_status === 'event_only'
+        && (!Array.isArray(audience) || (viewer && audience.includes(role) && (!product.is_pro_only || canViewProfessionalPrice)));
+    });
     const eventProductIds = new Set(eventRows.map(product => Number(product.id)));
     return json(route, {
       products: eventRows.map(product => ({
         ...product,
+        member_allowed_roles: undefined,
+        event_allowed_roles: undefined,
         min_stock: undefined,
         variants: undefined,
         pro_price: canViewProfessionalPrice ? product.pro_price : null,
@@ -588,6 +598,7 @@ export async function mockEcladoApis(page: Page, options: MockEcladoApiOptions =
       || options.backofficeAccess.permissions.includes('procurement.manage');
     return json(route, {
       event_audience_supported: true,
+      member_audience_supported: true,
       products: products(),
       variants: productVariants().map(variant => {
         if (canManageProcurement) return variant;
@@ -1439,7 +1450,8 @@ export async function mockEcladoApis(page: Page, options: MockEcladoApiOptions =
       .map(promotion => {
         const productIds = new Set(((promotion.product_ids as number[]) || []).map(Number));
         const eligibleSubtotal = authoritativeItems
-          .filter(item => item.publication_status === 'active' && productIds.has(Number(item.product_id)))
+          .filter(item => (item.publication_status === 'active' || promotion.benefit_type === 'percentage_discount')
+            && productIds.has(Number(item.product_id)))
           .reduce((sum, item) => sum + item.line_total, 0);
         const rate = Number(promotion.discount_rate);
         const amount = Number(promotion.discount_amount);
@@ -1561,12 +1573,20 @@ export async function mockEcladoApis(page: Page, options: MockEcladoApiOptions =
     const multiplier = role === 'pro' ? 1 : role === 'instructor' ? 0.7 : role === 'distributor' ? 0.65 : role === 'staff' ? 0.5 : null;
     const canBuyPro = ['pro', 'instructor', 'distributor', 'staff'].includes(role);
     const requestedItems = Array.isArray(request.p_items) ? request.p_items : [];
-    const authoritativeItems = requestedItems.map((requested: Record<string, unknown>, index: number) => {
-      const product = products().find(row => Number(row.id) === Number(requested.product_id));
+    const catalog = products();
+    const quoteItems = requestedItems.map((requested: Record<string, unknown>) => {
+      const product = catalog.find(row => Number(row.id) === Number(requested.product_id));
       const publicationStatus = String(product?.publication_status || (product?.active === false ? 'archived' : 'active'));
-      if (!product || !['active', 'event_only'].includes(publicationStatus)) throw new Error('mock product not found');
-      if (product.is_pro_only && !canBuyPro) throw new Error('mock professional membership required');
+      return { requested, product, publicationStatus };
+    });
+    if (quoteItems.some(({ product, publicationStatus }) => !product || !['active', 'event_only'].includes(publicationStatus))) {
+      return json(route, { message: '商品已下架或不存在。' }, 400);
+    }
+    if (quoteItems.some(({ product }) => product?.is_pro_only && !canBuyPro)) {
+      return json(route, { message: '此商品限專業會員購買。' }, 403);
+    }
 
+    const authoritativeItems = quoteItems.map(({ requested, product, publicationStatus }, index: number) => {
       const requestedVariant = requested.variant_id == null ? '' : String(requested.variant_id);
       const variant = requestedVariant
         ? productVariants().find(row =>
@@ -1621,7 +1641,8 @@ export async function mockEcladoApis(page: Page, options: MockEcladoApiOptions =
       .map(promotion => {
         const productIds = new Set(((promotion.product_ids as number[]) || []).map(Number));
         const eligibleItems = authoritativeItems
-          .filter(item => item.publication_status === 'active' && productIds.has(Number(item.product_id)));
+          .filter(item => (item.publication_status === 'active' || promotion.benefit_type === 'percentage_discount')
+            && productIds.has(Number(item.product_id)));
         const eligibleSubtotal = eligibleItems.reduce((sum, item) => sum + item.line_total, 0);
         const qualification = promotion.threshold_type === 'quantity'
           ? eligibleItems.reduce((sum, item) => sum + item.qty, 0)

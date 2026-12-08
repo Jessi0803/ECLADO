@@ -12,6 +12,7 @@ import useDocumentMeta from '../hooks/useDocumentMeta.js';
 export default function ProductPage({
   productSlug,
   products,
+  memberProducts = [],
   productsStatus = 'ready',
   productsError = '',
   user,
@@ -24,13 +25,14 @@ export default function ProductPage({
   routeBase = '/products',
   noIndex = false,
 }) {
-  const product = products.find(item => (
+  const product = [...products, ...memberProducts].find(item => (
     getProductSlug(item) === productSlug
     || getProductSlug(item.name) === productSlug
     || getProductSlug(item.nameZh) === productSlug
   ));
-  useNoIndex(noIndex || (productsStatus === 'ready' && !product));
-  const canonicalPath = product ? `${routeBase}/${getProductSlug(product)}` : undefined;
+  const isPrivate = noIndex || product?.memberOnly || (!product && productsStatus !== 'loading');
+  useNoIndex(isPrivate);
+  const canonicalPath = `${routeBase}/${product ? getProductSlug(product) : encodeURIComponent(productSlug)}`;
   const seoDescription = product?.desc || product?.subtitle || (product ? `選購 ${product.nameZh}，查看產品特色、成分與適合膚質。` : '找不到此商品');
   const publicPrice = Number(product?.price || 0);
   const hasPublicOffer = !product?.isProOnly && Number.isFinite(publicPrice) && publicPrice > 0;
@@ -40,8 +42,8 @@ export default function ProductPage({
     canonicalPath,
     image: product?.img,
     type: 'product',
-    robots: noIndex || (productsStatus === 'ready' && !product) ? 'noindex,nofollow' : 'index,follow',
-    jsonLd: product && !noIndex ? [
+    robots: isPrivate ? 'noindex,nofollow,noarchive' : product ? 'index,follow' : null,
+    jsonLd: product && !isPrivate ? [
       ...(hasPublicOffer ? [{
         '@context': 'https://schema.org',
         '@type': 'Product',

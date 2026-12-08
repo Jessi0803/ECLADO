@@ -3,6 +3,7 @@ const { readFileSync } = require('node:fs');
 const path = require('node:path');
 const { test } = require('node:test');
 const productPageHandler = require('../../api/product-page.js');
+const shopPageHandler = require('../../api/shop-page.js');
 const {
   LEGACY_PRODUCT_SLUGS,
   injectSeoDocument,
@@ -80,6 +81,39 @@ test('product fallback returns HTTP 404 and noindex for unknown products', async
     assert.equal(res.statusCode, 404);
     assert.match(res.body, /<meta name="robots" content="noindex,nofollow">/);
     assert.match(res.body, /<h1>找不到此商品<\/h1>/);
+  } finally {
+    global.fetch = originalFetch;
+  }
+});
+
+test('public HTML drops a product as soon as it becomes member-only and the section shell has no product data', async () => {
+  const originalFetch = global.fetch;
+  let memberOnly = false;
+  global.fetch = async url => String(url).includes('/rest/v1/rpc/get_storefront_catalog')
+    ? { ok: true, json: async () => ({ products: [{
+      id: 1, slug: 'changing-toner', name_zh: '轉換測試化妝水', category: '化妝水',
+      publication_status: 'active', member_only: memberOnly,
+    }] }) }
+    : { ok: true, text: async () => template };
+  try {
+    const product = { method: 'GET', query: { slug: 'changing-toner' } };
+    const category = { method: 'GET', query: { view: 'category', slug: 'toner' } };
+    for (const intended of [false, true]) {
+      memberOnly = intended;
+      const productResponse = responseRecorder();
+      const listResponse = responseRecorder();
+      await productPageHandler(product, productResponse);
+      await shopPageHandler(category, listResponse);
+      assert.equal(productResponse.statusCode, intended ? 404 : 200);
+      for (const result of [productResponse, listResponse]) {
+        assert.equal(result.headers['Cache-Control'], 'no-store');
+        assert.equal(result.body.includes('轉換測試化妝水'), !intended);
+      }
+    }
+    const section = responseRecorder();
+    await shopPageHandler({ method: 'GET', query: { view: 'member' } }, section);
+    assert.match(section.body, /noindex,nofollow,noarchive/);
+    assert.doesNotMatch(section.body, /轉換測試化妝水|changing-toner/);
   } finally {
     global.fetch = originalFetch;
   }

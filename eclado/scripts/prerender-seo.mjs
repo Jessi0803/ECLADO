@@ -6,7 +6,7 @@ import { createServer } from 'vite';
 const require = createRequire(import.meta.url);
 const {
   SITE_ORIGIN, absoluteUrl, breadcrumb, breadcrumbSchema, escapeHtml,
-  fetchStorefrontCatalog, injectSeoDocument, productSeo, renderProductBody, seriesDisplayName, siteNavigation,
+  injectSeoDocument, siteNavigation,
 } = require('../api/_seo.js');
 const { education, limitedEvent } = require('../src/data/pageShareMeta.json');
 
@@ -16,16 +16,6 @@ const template = await fs.readFile(path.join(distDir, 'index.html'), 'utf8');
 const vite = await createServer({ root: rootDir, server: { middlewareMode: true, hmr: false }, appType: 'custom', logLevel: 'error' });
 const { JOURNAL_ARTICLES, JOURNAL_DISCLAIMER } = await vite.ssrLoadModule('/src/data/journalArticles.js');
 await vite.close();
-
-const CATEGORY_SLUGS = {
-  '清潔卸妝': 'cleansing', '化妝水': 'toner', '安瓶精華': 'ampoule-serum', '乳霜': 'cream',
-  '面膜': 'mask', '防曬底妝': 'sun-makeup', '其他': 'other', '院線課程儀器（含試用包）': 'professional',
-};
-const SERIES_SLUGS = {
-  '清潔': 'cleansing', '微囊精萃': 'micro-essence', '院線組合': 'professional-kits', 'Air jet': 'air-jet',
-  '急救安瓶': 'rescuer', '面膜': 'mask', Deep: 'deep', Extra: 'extra', Cell: 'cell', AC: 'ac',
-  SOS: 'respiration', '試用包': 'trial', Special: 'special',
-};
 
 function outputFile(route) {
   return route === '/' ? path.join(distDir, 'index.html') : path.join(distDir, `${route.replace(/^\//, '')}.html`);
@@ -37,49 +27,9 @@ async function writeRoute(route, seo, body) {
   await fs.writeFile(file, injectSeoDocument(template, seo, body));
 }
 
-function isProfessionalProduct(product) {
-  return product.is_pro_only || /院線|課程|儀器|試用包/.test(String(product.category || ''));
-}
-
-function productInCategory(product, category) {
-  const value = String(product.category || '');
-  const professional = isProfessionalProduct(product);
-  if (category === '院線課程儀器（含試用包）') return professional;
-  if (professional) return false;
-  if (category === '清潔卸妝') return /清潔|卸妝/.test(value);
-  if (category === '化妝水') return /化妝水/.test(value);
-  if (category === '安瓶精華') return /安瓶|精華/.test(value);
-  if (category === '乳霜') return /乳霜|面霜|眼霜/.test(value);
-  if (category === '面膜') return /面膜/.test(value);
-  if (category === '防曬底妝') return /防曬|底妝/.test(value);
-  return category === '其他' && value === '其他';
-}
-
-function productCards(products) {
-  return `<div class="seo-grid">${products.map(product => {
-    const href = `/products/${encodeURIComponent(product.slug)}`;
-    const image = product.image_url || product.image_urls?.[0] || '';
-    return `<article class="seo-card">${image ? `<a href="${href}"><img src="${escapeHtml(image)}" alt="${escapeHtml(product.name_zh)}" loading="lazy"></a>` : ''}<h2><a href="${href}">${escapeHtml(product.name_zh)}</a></h2><p>${escapeHtml(product.name || '')}${product.size ? ` · ${escapeHtml(product.size)}` : ''}</p>${product.subtitle ? `<p>${escapeHtml(product.subtitle)}</p>` : ''}</article>`;
-  }).join('')}</div>`;
-}
-
-function shopPage(title, route, products, intro) {
-  const itemList = {
-    '@context': 'https://schema.org', '@type': 'ItemList', name: title,
-    itemListElement: products.map((product, index) => ({ '@type': 'ListItem', position: index + 1, name: product.name_zh, url: absoluteUrl(`/products/${product.slug}`) })),
-  };
-  return {
-    seo: { title: `${title}｜ECLADO 韓國院線保養`, description: intro, path: route, image: '/assets/images/shop-hero-cleansing-wide.png', jsonLd: itemList },
-    body: `<main class="seo-shell">${siteNavigation()}<h1>${escapeHtml(title)}</h1><p>${escapeHtml(intro)}</p>${productCards(products)}</main>`,
-  };
-}
-
 function renderArticle(article) {
   return article.sections.map(section => `<section><h2>${escapeHtml(section.heading)}</h2>${section.paragraphs.map(paragraph => `<p>${escapeHtml(paragraph)}</p>`).join('')}${section.table ? `<table><caption>${escapeHtml(section.table.caption || '')}</caption><thead><tr>${section.table.columns.map(column => `<th>${escapeHtml(column)}</th>`).join('')}</tr></thead><tbody>${section.table.rows.map(row => `<tr>${row.map(cell => `<td>${escapeHtml(cell)}</td>`).join('')}</tr>`).join('')}</tbody></table>${section.table.note ? `<p>＊${escapeHtml(section.table.note)}</p>` : ''}` : ''}${section.figure ? `<figure><img class="seo-hero" src="${escapeHtml(section.figure.src)}" alt="${escapeHtml(section.figure.alt)}" loading="lazy"><figcaption>${escapeHtml(section.figure.caption || '')}</figcaption></figure>` : ''}${(section.notes || []).map(note => `<p>＊${escapeHtml(note)}</p>`).join('')}</section>`).join('');
 }
-
-const products = await fetchStorefrontCatalog();
-if (!products.length) throw new Error('SEO prerender aborted: storefront catalog is empty');
 
 const organization = { '@context': 'https://schema.org', '@type': 'Organization', name: 'ECLADO Taiwan', url: `${SITE_ORIGIN}/`, logo: `${SITE_ORIGIN}/assets/images/ECLADO%20LOGO%20with%20CI_BLUE.png` };
 const website = { '@context': 'https://schema.org', '@type': 'WebSite', name: 'ECLADO Taiwan', url: `${SITE_ORIGIN}/` };
@@ -87,30 +37,7 @@ await writeRoute('/', {
   title: 'ECLADO Taiwan｜韓國專業院線保養',
   description: 'ECLADO 源自韓國專業皮膚管理領域，提供院線與居家保養產品、專業美容知識及完整肌膚照護選擇。',
   path: '/', image: '/assets/images/hero-cover.jpg', jsonLd: [organization, website],
-}, `<main class="seo-shell">${siteNavigation()}<h1>從專業護理，到每日保養</h1><p>ECLADO 源自韓國專業皮膚管理領域，將產品研發、專業教育與美容現場經驗延伸為日常保養選擇。</p><h2>精選商品</h2>${productCards(products.slice(0, 8))}<h2>保養專欄</h2><div class="seo-grid">${JOURNAL_ARTICLES.slice(0, 6).map(article => `<article class="seo-card"><h3><a href="/journal/${article.slug}">${escapeHtml(article.title)}</a></h3><p>${escapeHtml(article.excerpt)}</p></article>`).join('')}</div></main>`);
-
-const allShop = shopPage('全部商品', '/shop', products, '瀏覽 ECLADO 全部院線與居家保養商品，依功效與系列找到適合的保養選擇。');
-await writeRoute('/shop', allShop.seo, allShop.body);
-await writeRoute('/shop/series', ...Object.values(shopPage('所有系列', '/shop/series', products, '依 ECLADO 產品系列瀏覽專業保養商品。')));
-
-for (const [category, slug] of Object.entries(CATEGORY_SLUGS)) {
-  const route = `/shop/category/${slug}`;
-  const page = shopPage(category, route, products.filter(product => productInCategory(product, category)), `瀏覽 ECLADO ${category}商品，查看產品特色、規格與專業保養資訊。`);
-  await writeRoute(route, page.seo, page.body);
-}
-for (const [series, slug] of Object.entries(SERIES_SLUGS)) {
-  const route = `/shop/series/${slug}`;
-  const name = seriesDisplayName(series);
-  const matchingProducts = products.filter(product => seriesDisplayName(product.series) === name);
-  const page = shopPage(`${name} 系列`, route, matchingProducts, `瀏覽 ECLADO ${name} 系列商品與專業保養資訊。`);
-  await writeRoute(route, page.seo, page.body);
-}
-
-for (const product of products) {
-  if (!product.slug) throw new Error(`SEO prerender aborted: product ${product.id} has no slug`);
-  const seo = productSeo(product);
-  await writeRoute(decodeURIComponent(seo.path), seo, renderProductBody(product));
-}
+}, `<main class="seo-shell">${siteNavigation()}<h1>從專業護理，到每日保養</h1><p>ECLADO 源自韓國專業皮膚管理領域，將產品研發、專業教育與美容現場經驗延伸為日常保養選擇。</p><p><a href="/shop">瀏覽全部商品</a></p><h2>保養專欄</h2><div class="seo-grid">${JOURNAL_ARTICLES.slice(0, 6).map(article => `<article class="seo-card"><h3><a href="/journal/${article.slug}">${escapeHtml(article.title)}</a></h3><p>${escapeHtml(article.excerpt)}</p></article>`).join('')}</div></main>`);
 
 await writeRoute('/journal', {
   title: '保養專欄｜ECLADO', description: 'ECLADO 保養專欄，從成分、清潔、安瓶應用到院線級保養觀念，提供清楚而實用的專業保養知識。',
@@ -159,4 +86,4 @@ await fs.writeFile(path.join(distDir, '404.html'), injectSeoDocument(template, {
   title: '找不到頁面｜ECLADO Taiwan', description: '您開啟的頁面不存在。', path: '/404', robots: 'noindex,nofollow',
 }, `<main class="seo-shell">${siteNavigation()}<h1>找不到此頁面</h1><p>網址可能已變更，請返回首頁或瀏覽全部商品。</p></main>`));
 
-console.log(`SEO prerender complete: ${products.length} products, ${JOURNAL_ARTICLES.length} articles`);
+console.log(`SEO prerender complete: ${JOURNAL_ARTICLES.length} articles`);

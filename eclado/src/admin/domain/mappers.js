@@ -285,7 +285,9 @@ export function normalizeProduct(row, variantRows = null, imageRows = []) {
     importedFromDrive: !!row.imported_from_drive,
     listImageScale: normalizeProductImageScale(row.product_list_image_scale),
     publicationStatus,
-    eventAllowedRoles: Array.isArray(row.event_allowed_roles) ? row.event_allowed_roles : null,
+    memberAllowedRoles: Object.hasOwn(row, 'member_allowed_roles')
+      ? row.member_allowed_roles
+      : publicationStatus === 'event_only' ? row.event_allowed_roles ?? null : null,
     active: row.publication_status
       ? row.publication_status === 'active'
       : row.active !== false,

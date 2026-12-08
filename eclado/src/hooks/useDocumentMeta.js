@@ -39,7 +39,7 @@ export default function useDocumentMeta(titleOrOptions, legacyDescription) {
   useEffect(() => {
     if (title) document.title = title;
     if (description) upsertMeta('meta[name="description"]', { name: 'description', content: description });
-    upsertMeta('meta[name="robots"]', { name: 'robots', content: robots });
+    if (robots != null) upsertMeta('meta[name="robots"]', { name: 'robots', content: robots });
 
     if (canonicalPath) {
       const canonicalUrl = new URL(canonicalPath, SITE_ORIGIN).href;

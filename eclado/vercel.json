@@ -7,7 +7,9 @@
     "api/remind-abandoned-carts.js": { "maxDuration": 120 },
     "api/course-page.js": { "includeFiles": "dist/index.html" },
     "api/course-invitation.js": { "includeFiles": "dist/index.html" },
-    "api/course-registration.js": { "includeFiles": "dist/index.html" }
+    "api/course-registration.js": { "includeFiles": "dist/index.html" },
+    "api/product-page.js": { "includeFiles": "dist/index.html" },
+    "api/shop-page.js": { "includeFiles": "dist/index.html" }
   },
   "crons": [
     { "path": "/api/remind-abandoned-carts", "schedule": "*/10 * * * *" },
@@ -22,6 +24,7 @@
   ],
   "headers": [
     { "source": "/courses/:id/register", "headers": [{ "key": "X-Robots-Tag", "value": "noindex, nofollow, noarchive" }] },
+    { "source": "/shop/member", "headers": [{ "key": "X-Robots-Tag", "value": "noindex, nofollow, noarchive" }] },
     {
       "source": "/(course-invitation|cart|checkout|login|pro-login|reset-password|professional-apply|account|line-callback|payment-result|order-lookup|order-payment)",
       "headers": [{ "key": "X-Robots-Tag", "value": "noindex, nofollow, noarchive" }]
@@ -84,6 +87,12 @@
     { "source": "/courses/:id/register", "destination": "/api/course-registration?id=:id" },
     { "source": "/courses/:id", "destination": "/api/course-page?id=:id" },
     { "source": "/sitemap.xml", "destination": "/api/sitemap" },
+    { "source": "/shop", "destination": "/api/shop-page" },
+    { "source": "/shop/member", "destination": "/api/shop-page?view=member" },
+    { "source": "/shop/category", "destination": "/api/shop-page?view=category" },
+    { "source": "/shop/category/:slug", "destination": "/api/shop-page?view=category&slug=:slug" },
+    { "source": "/shop/series", "destination": "/api/shop-page?view=series" },
+    { "source": "/shop/series/:slug", "destination": "/api/shop-page?view=series&slug=:slug" },
     { "source": "/products/:slug", "destination": "/api/product-page?slug=:slug" },
     { "source": "/events/limited/:slug", "destination": "/events/limited" }
   ]

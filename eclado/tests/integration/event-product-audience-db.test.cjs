@@ -2,10 +2,10 @@ const assert = require('node:assert/strict');
 const { test } = require('node:test');
 const { runStudentPricingDatabaseScenario } = require('../fixtures/student-pricing-db.cjs');
 
-test('event product audience is saved atomically and enforced in the catalog, quote, and order', {
+test('event and storefront member audiences are preserved and enforced in catalog, quotes, and orders', {
   skip: !process.env.PGLITE_MODULE && !process.env.EMBEDDED_POSTGRES_MODULE,
   timeout: 180000,
-}, () => runStudentPricingDatabaseScenario(async ({ db, read, fn, one, actor, student, teacher, ordinaryQuote, ordinaryCreate }) => {
+}, () => runStudentPricingDatabaseScenario(async ({ db, read, fn, one, actor, student, teacher, base, quote, ordinaryQuote, ordinaryCreate }) => {
   const admin = '11111111-1111-4111-8111-111111111111';
   await actor(admin);
   await db.exec(`
@@ -125,4 +125,72 @@ test('event product audience is saved atomically and enforced in the catalog, qu
   await save({ ...product, id, event_allowed_roles: null, expected_event_allowed_roles: ['instructor'] }, [{ ...variant, id: variantId }]);
   await actor('');
   assert.ok((await catalog()).products.some(row => row.id === id));
+
+  await actor(admin);
+  await save({ ...product, id, event_allowed_roles: ['instructor'] }, [{ ...variant, id: variantId }]);
+  await db.exec("update public.products set event_allowed_roles=array['instructor'] where id=1");
+  const sharedMigration = read('supabase-product-member-audience.sql');
+  await db.exec(sharedMigration);
+  await db.exec(sharedMigration);
+  assert.ok(Object.values(await one(read('supabase-automatic-price-allocation-verify.sql'))).every(value => value));
+  const migrated = (await one('select public.get_admin_catalog() as data')).data;
+  assert.equal(migrated.member_audience_supported, true);
+  assert.deepEqual(migrated.products.find(row => row.id === id).member_allowed_roles, ['instructor']);
+  assert.equal(migrated.products.find(row => row.id === 1).member_allowed_roles, null);
+
+  const draft = { ...product, name: 'Member Cleanser', name_zh: '師資潔顏品', publication_status: 'draft' };
+  const memberVariant = { ...variant, sku: 'MEMBER-CLEANSER' };
+  await assert.rejects(save({ ...draft, member_allowed_roles: [] }, [memberVariant]), /有效的商品適用會員身分/);
+  const { product_id: memberProductId, default_variant_id: memberVariantId } = await save(
+    { ...draft, member_allowed_roles: ['instructor'] }, [memberVariant],
+  );
+  await save({ ...draft, id: memberProductId, publication_status: 'active' }, [{ ...memberVariant, id: memberVariantId }]);
+  await db.query("insert into public.product_images(id,product_id,storage_path,active,is_primary,sort_order) values(100,$1,'products/member.webp',true,true,0)", [memberProductId]);
+  await assert.rejects(save({ ...draft, id: memberProductId, publication_status: 'active', member_allowed_roles: null, expected_member_allowed_roles: null },
+    [{ ...memberVariant, id: memberVariantId }]), /商品適用會員身分已變更/);
+
+  const storefront = async () => (await one('select public.get_storefront_catalog() as data')).data;
+  const memberItems = [{ product_id: memberProductId, variant_id: memberVariantId, qty: 1 }];
+  for (const allocationEnabled of [false, true]) {
+    await db.query('update public.automatic_price_allocation_settings set enabled=$1', [allocationEnabled]);
+    for (const identity of ['', student]) {
+      await actor(identity);
+      const publicCatalog = await storefront();
+      assert.ok(publicCatalog.products.some(row => row.id === 1));
+      assert.ok(!publicCatalog.products.some(row => row.id === memberProductId));
+      assert.ok(!publicCatalog.variants.some(row => row.product_id === memberProductId));
+      assert.ok(!publicCatalog.images.some(row => row.product_id === memberProductId));
+      assert.ok(!(await catalog()).products.some(row => row.id === id));
+      await assert.rejects(ordinaryQuote(memberItems), /無法購買的限定商品/);
+    }
+    await actor(teacher);
+    const memberCatalog = await storefront();
+    const exclusive = memberCatalog.products.find(row => row.id === memberProductId);
+    assert.equal(exclusive.member_only, true);
+    assert.ok(!Object.hasOwn(exclusive, 'member_allowed_roles'));
+    assert.ok(!Object.hasOwn(exclusive, 'event_allowed_roles'));
+    assert.ok(memberCatalog.variants.some(row => row.product_id === memberProductId));
+    assert.ok(memberCatalog.images.some(row => row.product_id === memberProductId));
+    assert.ok((await catalog()).products.some(row => row.id === id));
+    const approved = await ordinaryQuote(memberItems);
+    assert.equal(approved.items[0].unit_price, 5600);
+    if (allocationEnabled) {
+      const order = await ordinaryCreate(memberItems, approved);
+      const saved = await one('select items from public.orders where id=$1', [order.order_id]);
+      assert.ok(saved.items.some(row => row.product_id === memberProductId));
+    }
+    await actor(student);
+    await assert.rejects(ordinaryCreate(memberItems, approved), /無法購買的限定商品/);
+  }
+
+  await actor(admin);
+  const assisted = { ...base, items: [{ ...memberItems[0], unit_price: 6000 }] };
+  await assert.rejects(quote(assisted), /此商品限指定會員身分購買/);
+  assert.equal((await quote({ ...assisted, member_id: teacher })).items[0].product_id, memberProductId);
+
+  // A previous backoffice build can still edit event audiences.
+  await save({ ...product, id, event_allowed_roles: ['instructor', 'pro'], expected_event_allowed_roles: ['instructor'] },
+    [{ ...variant, id: variantId }]);
+  await actor(student);
+  assert.ok((await catalog()).products.some(row => row.id === id && !Object.hasOwn(row, 'member_allowed_roles')));
 }));

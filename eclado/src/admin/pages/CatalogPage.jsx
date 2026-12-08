@@ -8,10 +8,12 @@ import { MEMBER_TIERS } from '../../domain/catalog.jsx';
 const PRODUCT_CATEGORIES = ['清潔卸妝', '化妝水', '安瓶精華', '乳霜', '面膜', '防曬底妝', '其他', '院線課程儀器（含試用包）'];
 const MAX_PRODUCT_IMAGE_BYTES = 5 * 1024 * 1024;
 const PRODUCT_IMAGE_TYPES = new Set(['image/jpeg', 'image/png', 'image/webp']);
-const EVENT_ROLES = ['consumer', 'pro', 'instructor', 'distributor', 'staff'];
+const PRODUCT_AUDIENCE_ROLES = ['consumer', 'pro', 'instructor', 'distributor', 'staff'];
+const PRODUCT_AUDIENCE_REQUIRED = '請至少選擇一種可查看及購買的會員身分。';
 
-export default function Catalog({ products, memberPricing = null, eventAudienceSupported = false, onSaveProduct, onArchiveProduct, onRestoreProduct, canManageProcurementCost = false }) {
+export default function Catalog({ products, memberPricing = null, audienceScope = null, onSaveProduct, onArchiveProduct, onRestoreProduct, canManageProcurementCost = false }) {
   const [editing, setEditing] = useState(null); // product being edited (draft copy)
+  const canSetAudience = audienceScope === 'all' || (audienceScope === 'event' && editing?.publicationStatus === 'event_only');
   const [listMode, setListMode] = useState('active');
   const [stockFilter, setStockFilter] = useState('all');
   const [searchQuery, setSearchQuery] = useState('');
@@ -79,7 +81,7 @@ export default function Catalog({ products, memberPricing = null, eventAudienceS
     setError('');
     const draft = {
       ...p,
-      expectedEventAllowedRoles: p.eventAllowedRoles ?? null,
+      expectedMemberAllowedRoles: p.memberAllowedRoles ?? null,
       expectedPricingOverrides: { ...p.pricingOverrides },
       pricingDraft: Object.fromEntries(PRICING_ROLES.map(role => [role, p.pricingOverrides?.[role] == null ? '' : String(formatFold(p.pricingOverrides[role]))])),
       features: Array.isArray(p.features) ? [...p.features] : [],
@@ -133,7 +135,7 @@ export default function Catalog({ products, memberPricing = null, eventAudienceS
       importedFromDrive: false,
       listImageScale: null,
       publicationStatus: 'draft',
-      eventAllowedRoles: null,
+      memberAllowedRoles: null,
       active: false,
       isNew: true,
     };
@@ -143,6 +145,11 @@ export default function Catalog({ products, memberPricing = null, eventAudienceS
 
   function setF(field) {
     return e => setEditing(prev => ({ ...prev, [field]: e.target.value }));
+  }
+
+  function changeMemberAudience(update) {
+    setEditing(previous => ({ ...previous, memberAllowedRoles: update(previous.memberAllowedRoles) }));
+    setError(previous => previous === PRODUCT_AUDIENCE_REQUIRED ? '' : previous);
   }
 
   function updateVariant(index, field, value) {
@@ -416,15 +423,13 @@ export default function Catalog({ products, memberPricing = null, eventAudienceS
       setError('贈品專用商品至少需要啟用一個贈品庫存規格');
       return;
     }
-    if (editing.publicationStatus === 'event_only' && editing.eventAllowedRoles != null) {
-      if (!eventAudienceSupported) {
-        setError('活動會員限制暫時無法儲存，請重新整理後再試。');
-        return;
-      }
-      if (!editing.eventAllowedRoles.length) {
-        setError('請至少選擇一種可查看及購買的會員身分。');
-        return;
-      }
+    if (editing.memberAllowedRoles?.length === 0) {
+      setError(PRODUCT_AUDIENCE_REQUIRED);
+      return;
+    }
+    if (!canSetAudience && editing.memberAllowedRoles !== (editing.expectedMemberAllowedRoles ?? null)) {
+      setError('此商品狀態的會員身分設定尚未啟用，請重新整理後再試。');
+      return;
     }
 
     const updated = {
@@ -714,33 +719,28 @@ export default function Catalog({ products, memberPricing = null, eventAudienceS
                 </select>
               </div>
 
-              {editing.publicationStatus === 'event_only' && (
-                <fieldset disabled={!eventAudienceSupported} style={{ border: 0, margin: 0, padding: 0, minWidth: 0 }}>
-                  <legend style={lbl}>活動商品適用身分</legend>
-                  <label htmlFor="restrictEventAudience" style={{ display: 'flex', alignItems: 'center', gap: 10, fontSize: 13, color: 'var(--dark)', cursor: 'pointer' }}>
-                    <input id="restrictEventAudience" type="checkbox" checked={editing.eventAllowedRoles != null}
-                      onChange={e => setEditing(prev => ({ ...prev, eventAllowedRoles: e.target.checked ? [] : null }))}
-                      style={{ width: 15, height: 15, cursor: 'pointer' }} />
-                    限指定身分查看及購買
-                  </label>
-                  {editing.eventAllowedRoles != null && (
-                    <div style={{ display: 'flex', flexWrap: 'wrap', gap: 16, marginTop: 10 }}>
-                      {EVENT_ROLES.map(role => (
-                        <label key={role} style={{ fontSize: 13, color: 'var(--dark)' }}>
-                          <input type="checkbox" checked={editing.eventAllowedRoles.includes(role)}
-                            onChange={e => setEditing(prev => ({
-                              ...prev,
-                              eventAllowedRoles: e.target.checked ? [...prev.eventAllowedRoles, role] : prev.eventAllowedRoles.filter(value => value !== role),
-                            }))} /> {MEMBER_TIERS[role].label}
-                        </label>
-                      ))}
-                    </div>
-                  )}
-                  <p style={{ fontSize: 11, color: 'var(--mid)', margin: '7px 0 0' }}>
-                    {!eventAudienceSupported ? '活動會員限制尚未啟用。' : '啟用後，勾選的會員須登入。院線限定規則仍適用。'}
-                  </p>
-                </fieldset>
-              )}
+              <fieldset disabled={!canSetAudience} style={{ border: 0, margin: 0, padding: 0, minWidth: 0 }}>
+                <legend style={lbl}>商品適用會員身分</legend>
+                <label htmlFor="restrictProductAudience" style={{ display: 'flex', alignItems: 'center', gap: 10, fontSize: 13, color: 'var(--dark)', cursor: 'pointer' }}>
+                  <input id="restrictProductAudience" type="checkbox" checked={editing.memberAllowedRoles != null}
+                    onChange={e => changeMemberAudience(() => e.target.checked ? [] : null)}
+                    style={{ width: 15, height: 15, cursor: 'pointer' }} />
+                  限指定身分查看及購買
+                </label>
+                {editing.memberAllowedRoles != null && (
+                  <div style={{ display: 'flex', flexWrap: 'wrap', gap: 16, marginTop: 10 }}>
+                    {PRODUCT_AUDIENCE_ROLES.map(role => (
+                      <label key={role} style={{ fontSize: 13, color: 'var(--dark)' }}>
+                        <input type="checkbox" checked={editing.memberAllowedRoles.includes(role)}
+                          onChange={e => changeMemberAudience(roles => e.target.checked ? [...roles, role] : roles.filter(value => value !== role))} /> {MEMBER_TIERS[role].label}
+                      </label>
+                    ))}
+                  </div>
+                )}
+                <p style={{ fontSize: 11, color: 'var(--mid)', margin: '7px 0 0' }}>
+                  {canSetAudience ? '勾選的會員須登入。商品仍依上架狀態及院線限定規則開放。' : '此商品狀態的會員身分設定尚未啟用。'}
+                </p>
+              </fieldset>
 
               <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 16 }}>
                 <div>

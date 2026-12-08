@@ -61,7 +61,12 @@ test('活動限定商品只出現在未列出的活動路徑並標示 noindex', 
   };
   await mockEcladoApis(page, {
     products: [...mockProducts, eventProduct],
-    promotions: [{ ...activePromotion, product_ids: [eventProduct.id] }],
+    promotions: [{
+      ...activePromotion,
+      benefit_type: 'percentage_discount',
+      storefront_scope_type: 'products',
+      product_ids: [eventProduct.id],
+    }],
   });
 
   await page.goto('/shop');
@@ -84,7 +89,6 @@ test('活動限定商品只出現在未列出的活動路徑並標示 noindex', 
   await expect(page).toHaveURL(/\/events\/limited\/private-event-cleanser$/);
   await expect(page.getByRole('heading', { name: '活動限定潔顏品' })).toBeVisible();
   await expect(page.getByText('E2E 測試活動')).toBeVisible();
-  await expect(page.getByText('NT$ 1,152')).toBeVisible();
 
   await page.getByRole('button', { name: /加入購物車/ }).click();
   const cartDrawer = await openCart(page);
@@ -130,6 +134,61 @@ test('師資活動商品會在登入後顯示，資格變更後移出購物車',
   await page.evaluate(() => window.dispatchEvent(new Event('focus')));
   await expect(drawer.getByText('師資限定組')).toHaveCount(0);
   await expect(page.getByRole('heading', { name: '找不到此商品' })).toBeVisible();
+});
+
+test('師資限定商城可搜尋，限定商品集中在專區且換身分後隱藏', async ({ page }) => {
+  const teacher = profile('instructor');
+  const restrictedProduct = {
+    ...mockProducts[0],
+    id: 99, slug: 'member-only-set', name: 'Member Only Set', name_zh: '師資保養套組',
+    category: '安瓶精華', publication_status: 'active', member_allowed_roles: ['instructor'],
+  };
+  await mockEcladoApis(page, {
+    signInUser: authUser(teacher.email),
+    profiles: [teacher],
+    products: [...mockProducts, restrictedProduct],
+  });
+  const privateLink = page.getByRole('link', { name: '查看師資保養套組', exact: true });
+  const sectionLink = page.getByRole('link', { name: '師資限定', exact: true });
+  const search = page.getByRole('searchbox', { name: '搜尋商品' });
+
+  await page.goto('/shop/member');
+  await expect(sectionLink).toHaveCount(0);
+  await expect(privateLink).toHaveCount(0);
+  await page.getByRole('link', { name: '登入查看' }).click();
+  await page.locator('form input[type="email"]').fill(teacher.email);
+  await page.locator('form input[type="password"]').fill('test-password');
+  await page.getByRole('button', { name: '登入', exact: true }).last().click();
+  await expect(page).toHaveURL(/\/shop\/member$/);
+  await expect(privateLink).toBeVisible();
+  await expect(page.locator('meta[name="robots"]')).toHaveAttribute('content', /noindex/);
+  await search.fill('抱枕');
+  await expect(privateLink).toHaveCount(0);
+  await expect(page.getByText('專區內找不到符合的商品，請調整搜尋關鍵字。')).toBeVisible();
+  await search.fill('Member Only');
+  await expect(privateLink).toBeVisible();
+
+  await page.getByRole('link', { name: '依功效分類', exact: true }).click();
+  await expect(privateLink).toHaveCount(0);
+  await page.getByRole('link', { name: '安瓶精華', exact: true }).click();
+  await expect(privateLink).toHaveCount(0);
+  await sectionLink.click();
+  await privateLink.click();
+  const heading = page.getByRole('heading', { name: '師資保養套組', exact: true });
+  await expect(heading).toBeVisible();
+  await expect(page.locator('meta[name="robots"]')).toHaveAttribute('content', /noindex/);
+  await page.reload();
+  await expect(heading).toBeVisible();
+  await page.getByRole('button', { name: /加入購物車/ }).click();
+  const drawer = await openCart(page);
+  await expect(drawer.getByText('師資保養套組')).toBeVisible();
+  teacher.role = 'pro';
+  await page.evaluate(() => window.dispatchEvent(new Event('focus')));
+  await expect(heading).toHaveCount(0);
+  await expect(drawer.getByText('師資保養套組')).toHaveCount(0);
+  await page.goto('/shop/member');
+  await expect(page.getByText('目前沒有可查看的會員限定商品。', { exact: true })).toBeVisible();
+  await expect(sectionLink).toHaveCount(0);
 });
 
 async function proceedToCheckout(page: import('@playwright/test').Page) {

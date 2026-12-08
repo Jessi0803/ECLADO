@@ -56,6 +56,8 @@ export default function ShopPage({
   onSelectProduct,
   promotions = [],
   products = [],
+  memberProducts = [],
+  memberStatus = 'ready',
   productsStatus = 'ready',
   productsError = '',
 }) {
@@ -64,6 +66,9 @@ export default function ShopPage({
   const [searchWrapped, setSearchWrapped] = useState(false);
   const searchToolbarRef = useRef(null);
   const filterModesRef = useRef(null);
+  const memberView = activeFilter.view === 'member';
+  const memberLabel = memberProducts.length > 0 ? `${getMemberTier(user).label}限定` : '';
+  const viewStatus = memberView ? memberStatus : productsStatus;
   const filterItems = activeFilter.view === 'series' ? PRODUCT_SERIES_LINKS : PRODUCT_NAV_LINKS;
   const isMobile = useIsMobile();
   const categoryTabsRef = useRef(null);
@@ -80,6 +85,8 @@ export default function ShopPage({
     updateLayout();
     return () => observer.disconnect();
   }, []);
+
+  useEffect(() => { setSearch(''); }, [memberView]);
 
   useEffect(() => {
     const syncCategory = event => setActiveFilter(event.detail || shopFilterFromLocation());
@@ -124,7 +131,7 @@ export default function ShopPage({
   }
 
   function selectView(view) {
-    const next = { view, value: view === 'series' ? '所有系列' : '所有產品' };
+    const next = { view, value: view === 'member' ? '' : view === 'series' ? '所有系列' : '所有產品' };
     setActiveFilter(next);
     window.history.pushState({ page: 'shop', ...next }, '', shopPath(next.view, next.value));
   }
@@ -139,7 +146,7 @@ export default function ShopPage({
     });
   }
 
-  const categoryProducts = products.filter(product => activeFilter.view === 'series'
+  const categoryProducts = memberView ? memberProducts : products.filter(product => activeFilter.view === 'series'
     ? isProductInSeries(product, activeFilter.value)
     : isProductInCategory(product, activeFilter.value));
   const searchTerms = search.normalize('NFKC').trim().toLocaleLowerCase().split(/\s+/).filter(Boolean);
@@ -149,11 +156,11 @@ export default function ShopPage({
   });
   function clearAllFilters() {
     setSearch('');
-    selectView('category');
+    if (!memberView) selectView('category');
   }
 
   const livePromosShop = promotions.filter(p => isPromotionLive(p, user));
-  const filterTitle = activeFilter.view === 'series'
+  const filterTitle = memberView ? memberLabel || '會員限定商品' : activeFilter.view === 'series'
     ? (activeFilter.value === '所有系列' ? '所有系列' : `${seriesDisplayName(activeFilter.value)} 系列`)
     : (activeFilter.value === '所有產品' ? '全部商品' : activeFilter.value);
   const canonicalPath = shopPath(activeFilter.view, activeFilter.value);
@@ -162,7 +169,8 @@ export default function ShopPage({
     description: `瀏覽 ECLADO ${filterTitle}，查看產品特色、規格與專業保養資訊。`,
     canonicalPath,
     image: '/assets/images/shop-hero-cleansing-wide.png',
-    jsonLd: {
+    robots: memberView ? 'noindex,nofollow,noarchive' : 'index,follow',
+    jsonLd: memberView ? [] : {
       '@context': 'https://schema.org',
       '@type': 'ItemList',
       name: filterTitle,
@@ -210,19 +218,19 @@ export default function ShopPage({
       {/* 分類篩選列 */}
       <div style={{ background:'var(--off-white)', borderBottom:'1px solid var(--light)' }}>
         <div style={{ width:'100%', maxWidth:1280, margin:'0 auto', padding: isMobile ? '0 24px' : '0 32px' }}>
-          <div ref={searchToolbarRef} className="shop-search-toolbar" style={{ display:'flex', flexWrap:'wrap', justifyContent:'space-between', alignItems:'center', gap:14, padding:'14px 0 0' }}>
-          <div ref={filterModesRef} className="shop-filter-modes" style={{display:'flex',gap:8,flexShrink:0,whiteSpace:'nowrap'}}>
-            {[['category', '依功效分類'], ['series', '依系列分類']].map(([view, label]) => (
+          <div ref={searchToolbarRef} className="shop-search-toolbar" style={{ display:'flex', flexWrap:'wrap', justifyContent:'space-between', alignItems:'center', gap:14, padding: memberView ? '14px 0' : '14px 0 0' }}>
+          <div ref={filterModesRef} className="shop-filter-modes" style={{display:'flex',flexWrap:'wrap',gap:8,flexShrink:0,maxWidth:'100%',whiteSpace:'nowrap'}}>
+            {[['category', '依功效分類'], ['series', '依系列分類'], ...(memberLabel ? [['member', memberLabel]] : [])].map(([view, label]) => (
               <a key={view} href={shopPath(view)} aria-current={activeFilter.view === view ? 'page' : undefined} onClick={event => { event.preventDefault(); selectView(view); }} style={{ border:'1px solid var(--light)', background:activeFilter.view === view ? 'var(--black)' : 'var(--white)', color:activeFilter.view === view ? 'var(--white)' : 'var(--dark)', padding:'9px 16px', fontSize:12, cursor:'pointer', letterSpacing:'0.06em', textDecoration:'none' }}>{label}</a>
             ))}
           </div>
-          <div role="search" style={{display:'flex',alignItems:'center',gap:8,flex:searchWrapped ? '0 0 100%' : '0 0 320px',width:searchWrapped ? '100%' : 320,maxWidth:'100%',minWidth:0,marginLeft:searchWrapped ? 0 : 'auto'}}>
+          {(!memberView || memberLabel) && <div role="search" style={{display:'flex',alignItems:'center',gap:8,flex:searchWrapped ? '0 0 100%' : '0 0 320px',width:searchWrapped ? '100%' : 320,maxWidth:'100%',minWidth:0,marginLeft:searchWrapped ? 0 : 'auto'}}>
             <label htmlFor="shop-product-search" style={{position:'absolute',width:1,height:1,padding:0,overflow:'hidden',clipPath:'inset(50%)',whiteSpace:'nowrap'}}>搜尋商品</label>
             <input id="shop-product-search" type="search" placeholder="搜尋商品名稱或關鍵字" maxLength={100} value={search} onChange={event=>setSearch(event.target.value)} style={{minWidth:0,flex:1,width:'100%',border:'1px solid var(--light)',borderRadius:0,background:'var(--white)',color:'var(--dark)',padding:'10px 12px',fontFamily:'var(--font-body)',fontSize:13,lineHeight:1.5}}/>
             {search&&<button type="button" onClick={()=>setSearch('')} style={{flexShrink:0,border:'1px solid var(--light)',background:'var(--white)',color:'var(--dark)',padding:'10px 12px',fontSize:12,lineHeight:1.5,cursor:'pointer'}}>清除搜尋</button>}
+          </div>}
           </div>
-          </div>
-          <div ref={categoryTabsRef} className="filter-tabs">
+          {!memberView && <div ref={categoryTabsRef} className="filter-tabs">
           {filterItems.map(item => (
             <a
               key={`${activeFilter.view}:${item}`}
@@ -243,27 +251,32 @@ export default function ShopPage({
               }}
             >{activeFilter.view === 'series' ? seriesDisplayName(item) : item}</a>
           ))}
-          </div>
+          </div>}
         </div>
       </div>
       <div style={{ maxWidth:1280, margin:'0 auto', padding: isMobile ? '40px 20px' : '60px 32px' }}>
         {false && null /* pro banner moved to header */}
-        {productsStatus === 'loading' && (
+        {viewStatus === 'loading' && (
           <div role="status" style={{ textAlign:'center', padding:'80px 0', color:'var(--dark)', fontSize:14 }}>商品載入中…</div>
         )}
-        {productsStatus === 'error' && (
+        {viewStatus === 'error' && (
           <div role="alert" style={{ textAlign:'center', padding:'80px 0', color:'var(--dark)', fontSize:14 }}>
             {productsError || '商品資料暫時無法載入，請稍後重新整理。'}
           </div>
         )}
-        {productsStatus === 'ready' && (
+        {viewStatus === 'ready' && (
           <>
-            {searchTerms.length>0&&<p role="status" aria-live="polite" style={{fontSize:12,color:'var(--dark)',marginBottom:20,lineHeight:1.7}}>目前分類／系列內找到 {filtered.length} 項商品</p>}
+            {searchTerms.length > 0 && <p role="status" aria-live="polite" style={{fontSize:12,color:'var(--dark)',marginBottom:20,lineHeight:1.7}}>{memberView ? '目前專區' : '目前分類／系列'}內找到 {filtered.length} 項商品</p>}
             <div className="g4lg">
               {filtered.map(p => <ProductCard key={p.id} product={p} user={user} onAdd={() => addToCart(p)} onSelect={() => onSelectProduct(p)} promotions={promotions} />)}
             </div>
             {filtered.length === 0 && <div className="product-list-empty">
-              <p>{searchTerms.length>0 ? '目前分類／系列找不到符合的商品，請調整搜尋或清除篩選條件。' : '此分類暫無商品，歡迎瀏覽其他分類。'}</p>
+              {memberView ? (
+                <p role="status">
+                  {searchTerms.length ? '專區內找不到符合的商品，請調整搜尋關鍵字。' : '目前沒有可查看的會員限定商品。'}
+                  {!user?.uid && <> <a href="/login?next=%2Fshop%2Fmember" style={{ color: 'inherit', textUnderlineOffset: 2 }}>登入查看</a></>}
+                </p>
+              ) : <p>{searchTerms.length ? '目前分類／系列找不到符合的商品，請調整搜尋或清除篩選條件。' : '此分類暫無商品，歡迎瀏覽其他分類。'}</p>}
               {searchTerms.length>0&&<button type="button" onClick={clearAllFilters} style={{marginTop:20,padding:'12px 22px',border:'1px solid var(--black)',background:'var(--white)',color:'var(--black)',fontSize:12,letterSpacing:'.08em',cursor:'pointer'}}>清除所有條件</button>}
             </div>}
           </>

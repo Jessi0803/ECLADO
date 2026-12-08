@@ -1,11 +1,13 @@
 const seriesDisplayNames = require('../src/domain/seriesDisplayNames.json');
+const fs = require('node:fs/promises');
+const path = require('node:path');
 
 function seriesDisplayName(series) {
   return Object.hasOwn(seriesDisplayNames, series) ? seriesDisplayNames[series] : series;
 }
 
 const SITE_ORIGIN = 'https://ecladotaiwan.com';
-const { resolveSupabaseAnonKey, resolveSupabaseUrl } = require('./_supabase-env.js');
+const { resolveSiteUrl, resolveSupabaseAnonKey, resolveSupabaseUrl } = require('./_supabase-env.js');
 
 const LEGACY_PRODUCT_SLUGS = {
   '平衡爽膚水': 'rebalancing-toner', '完美潔面卸妝膏': 'perfect-cleansing-smoothie-balm',
@@ -150,21 +152,46 @@ async function fetchStorefrontCatalog() {
   const anonKey = resolveSupabaseAnonKey({ allowVite: true });
   const response = await fetch(`${supabaseUrl}/rest/v1/rpc/get_storefront_catalog`, {
     method: 'POST', headers: { apikey: anonKey, Authorization: `Bearer ${anonKey}`, 'Content-Type': 'application/json' }, body: '{}',
+    cache: 'no-store', redirect: 'error', signal: AbortSignal.timeout(5000),
   });
   if (!response.ok) throw new Error(`Storefront catalog HTTP ${response.status}`);
   const payload = await response.json();
   if (!Array.isArray(payload?.products)) throw new Error('Invalid storefront catalog');
   const variants = Array.isArray(payload.variants) ? payload.variants : [];
   return payload.products
-    .filter(product => product.publication_status !== 'event_only')
+    .filter(isPublicCatalogProduct)
     .map(product => ({
       ...product,
       variants: variants.filter(variant => Number(variant.product_id) === Number(product.id)),
     }));
 }
 
+function isPublicCatalogProduct(product) {
+  return product.member_only !== true && (!product.publication_status || product.publication_status === 'active');
+}
+
+async function loadStorefrontTemplate({ preferBundled = false } = {}) {
+  const bundled = () => fs.readFile(path.join(__dirname, '..', 'dist', 'index.html'), 'utf8').catch(() => null);
+  if (preferBundled) {
+    const template = await bundled();
+    if (template) return template;
+  }
+  try {
+    // Deployment configuration alone selects the public fallback origin.
+    const origin = new URL(resolveSiteUrl());
+    if (origin.protocol === 'https:' && !origin.username && !origin.password) {
+      const response = await fetch(new URL('/', origin).href, { redirect: 'error', signal: AbortSignal.timeout(5000) });
+      if (response.ok) return await response.text();
+    }
+  } catch {
+    // A protected preview can still use its bundled storefront shell.
+  }
+  return await bundled()
+    || '<!doctype html><html lang="zh-TW"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>ECLADO Taiwan</title></head><body><div id="root"></div></body></html>';
+}
+
 module.exports = {
   seriesDisplayName,
   LEGACY_PRODUCT_SLUGS, SITE_ORIGIN, absoluteUrl, breadcrumb, breadcrumbSchema, escapeHtml,
-  fetchStorefrontCatalog, injectSeoDocument, pageHead, productSeo, renderProductBody, safeJson, siteNavigation,
+  fetchStorefrontCatalog, injectSeoDocument, isPublicCatalogProduct, loadStorefrontTemplate, pageHead, productSeo, renderProductBody, safeJson, siteNavigation,
 };

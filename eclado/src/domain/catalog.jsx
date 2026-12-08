@@ -311,6 +311,7 @@ export function mergeProductsWithStock(stockRows, variantMap, imageMap = null, o
       id: Number(row.id),
       slug: row.slug || '',
       publicationStatus: row.publication_status || (row.active === false ? 'archived' : 'active'),
+      memberOnly: row.member_only === true,
       name: row.name || '',
       nameZh: row.name_zh || '',
       subtitle: row.subtitle || '',

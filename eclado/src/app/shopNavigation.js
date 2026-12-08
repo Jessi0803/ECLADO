@@ -34,6 +34,7 @@ function valueFromSlug(slugMap, slug, fallback) {
 }
 
 export function shopFilterFromLocation() {
+  if (window.location.pathname.replace(/\/$/, '') === '/shop/member') return { view: 'member', value: '' };
   const pathMatch = window.location.pathname.replace(/\/$/, '').match(/^\/shop\/(category|series)(?:\/([^/]+))?$/);
   if (pathMatch) {
     const view = pathMatch[1];
@@ -59,6 +60,7 @@ export function categoryFromLocation() {
 }
 
 export function shopPath(view = 'category', value = '') {
+  if (view === 'member') return '/shop/member';
   if (view === 'series') {
     return value && value !== '所有系列' && SHOP_SERIES_SLUGS[value]
       ? `/shop/series/${SHOP_SERIES_SLUGS[value]}`

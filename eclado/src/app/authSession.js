@@ -11,6 +11,7 @@ export function courseRegistrationReturnPath(path) {
 export function loginReturnPath(path) {
   const coursePath = courseRegistrationReturnPath(path);
   if (coursePath) return coursePath;
+  if (path === '/shop/member' || path === '/shop/member/') return '/shop/member';
   if (path === '/events/limited' || path === '/events/limited/') return '/events/limited';
   const slug = eventProductSlugFromPath(path);
   return /^[a-z0-9\u3400-\u9fff-]+$/.test(slug) ? `/events/limited/${encodeURIComponent(slug)}` : null;

@@ -1,5 +1,6 @@
 const SITE_ORIGIN = 'https://ecladotaiwan.com';
 const { resolveSupabaseAnonKey, resolveSupabaseUrl } = require('./_supabase-env.js');
+const { isPublicCatalogProduct } = require('./_seo.js');
 
 const STATIC_PATHS = [
   { path: '/', changefreq: 'weekly', priority: '1.0' },
@@ -63,6 +64,7 @@ async function fetchActiveProducts() {
       'Content-Type': 'application/json',
     },
     body: '{}',
+    cache: 'no-store',
   });
   if (!response.ok) throw new Error(`Supabase storefront catalog HTTP ${response.status}`);
   const payload = await response.json();
@@ -85,7 +87,7 @@ function renderUrl({ path, lastmod, changefreq, priority }) {
 
 function buildSitemap(products = []) {
   const productEntries = products
-    .filter(product => product.publication_status !== 'event_only')
+    .filter(isPublicCatalogProduct)
     .map(product => {
       const slug = String(product.slug || '').trim()
         || getProductSlug(product.name || product.name_zh);
@@ -122,7 +124,7 @@ module.exports = async function handler(req, res) {
   }
 
   res.setHeader('Content-Type', 'application/xml; charset=utf-8');
-  res.setHeader('Cache-Control', 'public, s-maxage=3600, stale-while-revalidate=86400');
+  res.setHeader('Cache-Control', 'no-store');
   return res.status(200).send(buildSitemap(products));
 };
 

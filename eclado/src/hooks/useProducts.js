@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   applyVariantToProduct,
   getCartKey,
@@ -16,7 +16,7 @@ import {
   subscribeToTables,
 } from '../services/realtime.js';
 
-export default function useProducts(user, setCart, authReady = true, includeEventCatalog = false, cart = [], eventAuthReady = authReady) {
+export default function useProducts(user, setCart, cartReady = true, includeEventCatalog = false, cart = [], authReady = cartReady) {
   const [products, setProducts] = useState([]);
   const [eventProducts, setEventProducts] = useState([]);
   const [status, setStatus] = useState('loading');
@@ -24,9 +24,12 @@ export default function useProducts(user, setCart, authReady = true, includeEven
   const [errorText, setErrorText] = useState('');
   const hasLoadedProducts = useRef(false);
   const [catalogOwner, setCatalogOwner] = useState(null);
-  const owner = `${user?.uid || 'guest'}:${user?.role || ''}:${includeEventCatalog}`;
+  const [failedIdentity, setFailedIdentity] = useState(null);
+  const identity = `${user?.uid || 'guest'}:${user?.role || ''}`;
+  const owner = `${identity}:${includeEventCatalog}`;
+  const [storefrontOwner, setStorefrontOwner] = useState(null);
   const [eventOwner, setEventOwner] = useState(null);
-  const eventIdentityReady = eventAuthReady && includeEventCatalog;
+  const eventIdentityReady = authReady && includeEventCatalog;
   const eventCatalogIsCurrent = eventIdentityReady && eventOwner === owner;
 
   useEffect(() => {
@@ -54,6 +57,7 @@ export default function useProducts(user, setCart, authReady = true, includeEven
         if (!alive || sequence !== loadSequence) return;
         // Older DB without 1C means OFF; network/authorization failures are not OFF.
         if (result.error && !['PGRST202', '42883'].includes(result.error.code)) {
+          setFailedIdentity(identity);
           setErrorText('會員價格暫時無法確認，請重新整理後再結帳。');
           setStatus('error');
           return;
@@ -76,6 +80,7 @@ export default function useProducts(user, setCart, authReady = true, includeEven
       setEventStatus(eventError ? 'error' : 'ready');
       setEventOwner(eventIdentityReady ? owner : null);
       if (error) {
+        setFailedIdentity(identity);
         console.error('[ECLADO] 無法載入 products：', error.message, error);
         if (!hasLoadedProducts.current) {
           setProducts([]);
@@ -85,6 +90,7 @@ export default function useProducts(user, setCart, authReady = true, includeEven
         return;
       }
       if (variantError) {
+        setFailedIdentity(identity);
         console.error('[ECLADO] 無法載入 product_variants：', variantError.message || variantError);
         if (!hasLoadedProducts.current) {
           setProducts([]);
@@ -105,8 +111,10 @@ export default function useProducts(user, setCart, authReady = true, includeEven
       hasLoadedProducts.current = true;
       setProducts(loadedProducts);
       setStatus('ready');
+      setFailedIdentity(null);
       setErrorText('');
       setCatalogOwner(owner);
+      setStorefrontOwner(authReady ? identity : null);
     }
 
     loadProducts();
@@ -133,12 +141,12 @@ export default function useProducts(user, setCart, authReady = true, includeEven
       document.removeEventListener('visibilitychange', refreshOnVisible);
       removeRealtimeChannel(channel);
     };
-  }, [authReady, eventIdentityReady, owner, user?.uid, user?.role, setCart]);
+  }, [authReady, eventIdentityReady, identity, owner, user?.uid, user?.role, setCart]);
 
   // Remote carts can arrive after the catalog. Rehydrate without refetching or
   // unmounting checkout/forms, and wait for the current member's catalog.
   useEffect(() => {
-    if (!authReady || status !== 'ready' || catalogOwner !== owner || (includeEventCatalog && !eventCatalogIsCurrent)) return;
+    if (!cartReady || status !== 'ready' || storefrontOwner !== identity || catalogOwner !== owner || (includeEventCatalog && !eventCatalogIsCurrent)) return;
     const next = cart.map(item => {
         const product = [...products, ...eventProducts].find(current => (
           Number(current.id) === Number(item.id)
@@ -162,13 +170,20 @@ export default function useProducts(user, setCart, authReady = true, includeEven
       // on the next effect instead of overwriting its edits with this snapshot.
       setCart(previous => previous === cart ? next : previous);
     }
-  }, [cart, products, eventProducts, authReady, status, eventStatus, catalogOwner, owner, includeEventCatalog, eventCatalogIsCurrent, setCart]);
+  }, [cart, products, eventProducts, cartReady, status, eventStatus, catalogOwner, owner, identity, storefrontOwner, includeEventCatalog, eventCatalogIsCurrent, setCart]);
+
+  const storefrontIsCurrent = authReady && storefrontOwner === identity;
+  const publicProducts = useMemo(() => products.filter(product => !product.memberOnly), [products]);
+  const memberProducts = useMemo(() => storefrontIsCurrent && user?.uid
+    ? products.filter(product => product.memberOnly) : [], [products, storefrontIsCurrent, user?.uid]);
 
   return {
-    cartCatalogReady: authReady && status === 'ready' && catalogOwner === owner && (!includeEventCatalog || eventCatalogIsCurrent),
-    products,
+    cartCatalogReady: cartReady && storefrontIsCurrent && status === 'ready' && catalogOwner === owner && (!includeEventCatalog || eventCatalogIsCurrent),
+    products: publicProducts,
+    memberProducts,
     eventProducts: eventCatalogIsCurrent ? eventProducts : [],
     status,
+    memberStatus: status === 'ready' && !storefrontIsCurrent ? (failedIdentity === identity ? 'error' : 'loading') : status,
     eventStatus: eventCatalogIsCurrent ? eventStatus : 'loading',
     errorText,
     eventErrorText: eventStatus === 'error' ? '活動商品資料暫時無法載入，請稍後重新整理。' : '',
