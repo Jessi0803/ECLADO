@@ -1,13 +1,15 @@
-# 會員啟用與安全登入信
+# 會員啟用信
 
 適用於 TEST Supabase Authentication → Email → Templates → Magic Link。
 
-主旨：ECLADO 會員啟用與安全登入
+主旨：ECLADO｜會員啟用信
 
 內容：同目錄 `supabase-magic-link-email.html` 全文。
 
 TEST 的 Magic Link 與 Confirm sign up 都使用此中文品牌內容（尚未驗證的新帳號透過 OTP 會走 Confirm sign up）；Reset password 保留原設定。
 此模板共用於該專案的啟用／免密碼登入信；使用 ConfirmationURL 原值，保留伺服器產生的驗證憑證及課程返回路徑，不自行拼接 token。
+
+2026-12-08 文案調整：前台與信件對客人統一稱為「會員啟用信」，信件按鈕為「開啟會員帳戶」。新會員設定密碼、既有會員直接登入及 LINE 返回流程維持不變。依使用者授權，正式專案 `ilvdvlkdpntwmaijncaz` 的 Confirm sign up 與 Magic Link 已更新此版 HTML 及主旨，兩份皆重新載入並核對保存內容與本機範本一致，保留兩處 `ConfirmationURL`。TEST 託管模板未變更。單純推送程式不會更新託管模板。
 
 目前 Email 邀請報名建立無密碼帳號；付款後，新會員點擊一次性登入信前往設定密碼頁，成功後保留驗證後的登入工作階段並返回原課程，不再登出。僅新建立的邀請帳號由伺服器寫入 app_metadata.course_invitation_signup；只有這類帳號且尚無密碼／LINE 綁定才進入設定頁，包含已點過啟用信但中途離開的情況。既有會員及 LINE 帳號維持直接返回課程，不強迫重設密碼。需搭配 supabase-course-activation-password.sql。
 

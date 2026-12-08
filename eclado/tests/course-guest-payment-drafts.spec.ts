@@ -38,7 +38,7 @@ test('重新填相同信箱只顯示續付通知，不顯示他人的原付款�
  await page.route('**/api/courses/invitations/draft/start',r=>{payments++;return r.fulfill({status:500});});
  await page.goto('/course-invitation?invite='+code);await fill(page);await page.getByRole('checkbox',{name:/我已確認 Email 正確/}).check();
  await page.getByRole('button',{name:'報名並前往付款',exact:true}).click();
- await expect(page.getByRole('heading',{name:'找回原付款申請'})).toBeVisible();await expect(page.getByRole('main').getByRole('status')).toContainText('若此信箱有本課程的付款申請');
+ await expect(page.getByRole('heading',{name:'找回付款資料'})).toBeVisible();await expect(page.getByRole('main').getByRole('status')).toContainText('若此信箱有本課程的付款資料');
  await expect(page.getByText(/虛擬帳號：/)).toHaveCount(0);expect(payments).toBe(0);
 });
 
@@ -60,10 +60,10 @@ for(const recovery of [false,true])test(`同頁${recovery?'找回付款':'報名
  await page.route('**/api/courses/invitations/draft/status',r=>r.fulfill({json:{draft:{...draft,status:'paid'}}}));
  await page.goto('/course-invitation?invite='+code);
  await expect(page.getByLabel('上課姓名',{exact:true})).toBeVisible();
- if(recovery){await page.getByRole('button',{name:'已填寫過？找回付款申請 →',exact:true}).click();await expect(page.getByRole('heading',{name:'找回原付款申請'})).toBeVisible();}
+ if(recovery){await page.getByRole('button',{name:'找回付款資料 →',exact:true}).click();await expect(page.getByRole('heading',{name:'找回付款資料'})).toBeVisible();}
  await page.goto('/course-invitation?invite='+code+'#resume='+token);
  await expect(page.getByRole('button',{name:'開啟付款資料',exact:true})).toBeVisible();expect(exchanges).toBe(0);
- await expect(page.getByRole('heading',{name:'找回原付款申請'})).toHaveCount(0);
+ await expect(page.getByRole('heading',{name:'找回付款資料'})).toHaveCount(0);
  await page.getByRole('button',{name:'開啟付款資料',exact:true}).click();
  await expect(page).toHaveURL('/course-invitation?invite='+code);
  await expect(page.getByText('已付款 · NT$ 1,200')).toBeVisible();
@@ -75,7 +75,7 @@ test('無效續付信可重新索取；已付款處理中不再顯示付款按�
  await page.route('**/api/courses/invitations/resume/request',r=>r.fulfill({status:202,json:{recovery_required:true}}));
  await page.goto('/course-invitation?invite='+code+'#resume='+token);await page.getByRole('button',{name:'開啟付款資料'}).click();
  await expect(page.getByRole('alert')).toContainText('已使用或到期');await page.getByLabel('Email',{exact:true}).fill('new-student@example.test');
- await page.getByRole('button',{name:'寄送續付連結'}).click();await expect(page.getByRole('main').getByRole('status')).toContainText('續付連結將寄至信箱');
+ await page.getByRole('button',{name:'寄送續付連結'}).click();await expect(page.getByRole('main').getByRole('status')).toContainText('我們會寄送續付連結');
  await page.addInitScript(({code,id,course})=>sessionStorage.setItem('eclado_course_invitation_'+code,JSON.stringify({owner:'guest',kind:'draft',orderId:id,token:'b'.repeat(64),course})),{code,id,course});
  await page.route('**/api/courses/invitations/draft/status',r=>r.fulfill({json:{draft:{...draft,status:'processing'}}}));
  await page.goto('/course-invitation?invite='+code);await expect(page.getByText('已付款，報名處理中 · NT$ 1,200')).toBeVisible();
@@ -87,7 +87,7 @@ test('原分頁的付款存取到期後直接提供信箱續付入口',async({pa
  await page.addInitScript(({code,id,course})=>sessionStorage.setItem('eclado_course_invitation_'+code,JSON.stringify({owner:'guest',kind:'draft',orderId:id,token:'b'.repeat(64),course})),{code,id,course});
  await page.route('**/api/courses/invitations/draft/status',r=>r.fulfill({status:401,json:{error:'付款存取已到期，請透過 Email 索取續付連結。'}}));
  await page.goto('/course-invitation?invite='+code);
- await expect(page.getByRole('heading',{name:'找回原付款申請'})).toBeVisible();
+ await expect(page.getByRole('heading',{name:'找回付款資料'})).toBeVisible();
  await expect(page.getByRole('button',{name:'寄送續付連結'})).toBeVisible();
  await expect(page.getByRole('button',{name:'繼續付款',exact:true})).toHaveCount(0);
 });

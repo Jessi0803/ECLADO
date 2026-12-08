@@ -10,7 +10,7 @@ for(const method of ['card','atm'])test(`訪客姓名信箱報名與${method}付
  await page.route('https://sandbox-bank.example.test/pay',r=>r.fulfill({body:'Sandbox payment'}));
  await page.goto('/course-invitation?invite='+code);
  await page.getByLabel('上課姓名',{exact:true}).fill('王同學');await page.getByLabel('Email',{exact:true}).fill('student@example.test');
- await page.getByRole('checkbox',{name:'我已確認 Email 正確，可收取付款及會員啟用通知。'}).check();
+ await page.getByRole('checkbox',{name:'我已確認 Email 正確，可收取付款通知與會員啟用信。'}).check();
  await expect(page.getByLabel('密碼',{exact:true})).toHaveCount(0);
  if(method==='atm')await page.getByRole('button',{name:/虛擬帳號匯款/}).click();
  await page.getByRole('button',{name:method==='atm'?'報名並取得虛擬帳號':'報名並前往付款',exact:true}).click();
