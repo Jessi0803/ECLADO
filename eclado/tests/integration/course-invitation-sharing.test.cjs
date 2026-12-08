@@ -93,7 +93,7 @@ test('邀請路由接分享 HTML，報名及付款仍由原本前台處理',()=>
   const config=JSON.parse(readFileSync('vercel.json','utf8'));
   assert.equal(config.rewrites.find(r=>r.source==='/course-invitation').destination,'/api/course-invitation');
   assert.equal(config.functions['api/course-invitation.js'].includeFiles,'dist/index.html');
-  assert.equal(config.rewrites.find(r=>r.source==='/courses/:id/register').destination,'/');
+  assert.equal(config.rewrites.find(r=>r.source==='/courses/:id/register').destination,'/api/course-registration?id=:id');
 });
 
 test('未設定 TEST 的 Preview 不得連線正式庫',async()=>{

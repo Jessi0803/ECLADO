@@ -8,6 +8,7 @@ const {
   SITE_ORIGIN, absoluteUrl, breadcrumb, breadcrumbSchema, escapeHtml,
   fetchStorefrontCatalog, injectSeoDocument, productSeo, renderProductBody, seriesDisplayName, siteNavigation,
 } = require('../api/_seo.js');
+const { education, limitedEvent } = require('../src/data/pageShareMeta.json');
 
 const rootDir = process.cwd();
 const distDir = path.join(rootDir, 'dist');
@@ -139,10 +140,17 @@ for (const [route, title, description, heading, content] of informationalPages) 
   await writeRoute(route, { title, description, path: route }, `<main class="seo-shell">${siteNavigation()}<h1>${heading}</h1>${content}</main>`);
 }
 
+await writeRoute(education.path, education,
+  `<main class="seo-shell">${siteNavigation()}<h1>專業教育</h1><p>${escapeHtml(education.description)}</p><img class="seo-hero" src="${education.image}" alt="ECLADO 專業美容教學"><p><a href="/courses#faculty">認識師資</a> · <a href="/courses#education-courses">查看課程</a></p></main>`);
+
+// Public sharing describes the selection, never member-only products or prices.
+await writeRoute(limitedEvent.path, limitedEvent,
+  `<main class="seo-shell"><h1>活動限定商品</h1><p>${escapeHtml(limitedEvent.description)}</p><img class="seo-hero" src="${limitedEvent.image}" alt="ECLADO 保養選品"><p>商品與會員資格以登入後頁面顯示為準。</p></main>`);
+
 // Invitation metadata is resolved by its server route. A static clean-URL page
 // would take precedence over the Vercel rewrite and hide the course preview.
 await fs.rm(outputFile('/course-invitation'), { force: true });
-const privateRoutes = ['/cart', '/checkout', '/login', '/pro-login', '/reset-password', '/professional-apply', '/account', '/line-callback', '/payment-result', '/order-lookup', '/order-payment', '/events/limited'];
+const privateRoutes = ['/cart', '/checkout', '/login', '/pro-login', '/reset-password', '/professional-apply', '/account', '/line-callback', '/payment-result', '/order-lookup', '/order-payment'];
 for (const route of privateRoutes) {
   await writeRoute(route, { title: 'ECLADO Taiwan', description: 'ECLADO Taiwan 會員與購物服務。', path: route, robots: 'noindex,nofollow' }, `<main class="seo-shell"><h1>ECLADO Taiwan</h1><p>此頁面需要啟用 JavaScript 才能使用。</p></main>`);
 }

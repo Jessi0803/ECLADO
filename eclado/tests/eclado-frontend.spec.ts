@@ -73,6 +73,9 @@ test('活動限定商品只出現在未列出的活動路徑並標示 noindex', 
 
   await page.goto('/events/limited');
   await expect(page.getByRole('heading', { name: '活動限定商品' })).toBeVisible();
+  await expect(page).toHaveTitle('活動限定商品｜ECLADO');
+  await expect(page.locator('meta[property="og:description"]')).toHaveAttribute('content', /探索 ECLADO 活動限定保養選品/);
+  await expect(page.locator('meta[property="og:image"]')).toHaveAttribute('content', 'https://ecladotaiwan.com/assets/images/shop-hero-cleansing-wide.png');
   const eventProductLink = page.getByRole('link', { name: '查看活動限定潔顏品', exact: true });
   await expect(eventProductLink).toBeVisible();
   await expect(page.locator('meta[name="robots"]')).toHaveAttribute('content', /noindex/);

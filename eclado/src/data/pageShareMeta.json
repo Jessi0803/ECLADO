@@ -1,0 +1,15 @@
+{
+  "education": {
+    "title": "專業教育 | ECLADO",
+    "description": "認識 ECLADO 專業師資與美容課程，從膚況評估、保養規劃到手技實作，建立可應用於美容服務的護理流程。",
+    "path": "/courses",
+    "image": "/assets/images/faculty/education-hero.webp"
+  },
+  "limitedEvent": {
+    "title": "活動限定商品｜ECLADO",
+    "description": "探索 ECLADO 活動限定保養選品。部分商品依會員身分開放，商品供應與活動內容以頁面及結帳時顯示為準。",
+    "path": "/events/limited",
+    "image": "/assets/images/shop-hero-cleansing-wide.png",
+    "robots": "noindex,nofollow,noarchive"
+  }
+}

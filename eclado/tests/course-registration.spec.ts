@@ -39,6 +39,8 @@ test('訪客從立即報名直接登入，帳密登入後返回同一堂課程',
   await mockMember(page, 'pro', true, true);
   await expect(page).toHaveURL(`/courses/${courseId}/register`);
   await expect(page.getByText('美容師本人付費報名', { exact: true })).toBeVisible();
+  await expect(page).toHaveTitle('專業護膚課程｜課程報名 | ECLADO');
+  await expect(page.locator('meta[property="og:url"]')).toHaveAttribute('content', `https://ecladotaiwan.com/courses/${courseId}/register`);
   await expect(page.getByText(/課程購物金可用至 2036\/4\/30 當天/)).toBeVisible();
 });
 
@@ -56,6 +58,8 @@ test('課程代稱網址、識別碼轉向與登入返回仍以正確識別碼�
     return route.fulfill({json:{orders:[],courses:[]}});
   });
   await page.goto('/courses');
+  await expect(page).toHaveTitle('專業教育 | ECLADO');
+  await expect(page.locator('meta[property="og:image"]')).toHaveAttribute('content', 'https://ecladotaiwan.com/assets/images/faculty/education-hero.webp');
   await expect(page.getByRole('link',{name:/專業護膚課程/})).toHaveAttribute('href','/courses/'+slug);
   await page.getByRole('link',{name:/專業護膚課程/}).click();
   await expect(page).toHaveURL('/courses/'+slug);

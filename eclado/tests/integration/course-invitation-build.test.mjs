@@ -23,6 +23,21 @@ test('實際預渲染會移除遮蔽邀請 API 的舊靜態頁，保留其他會
     await assert.rejects(access(join(directory, 'dist/course-invitation/index.html')), { code: 'ENOENT' });
     assert.match(await readFile(join(directory, 'dist/login.html'), 'utf8'), /會員與購物服務/);
     assert.match(await readFile(join(directory, 'dist/index.html'), 'utf8'), /id="root"/);
+    const education = await readFile(join(directory, 'dist/courses.html'), 'utf8');
+    assert.match(education, /og:title" content="專業教育 \| ECLADO"/);
+    assert.match(education, /og:description" content="認識 ECLADO 專業師資與美容課程/);
+    assert.match(education, /og:image" content="https:\/\/ecladotaiwan.com\/assets\/images\/faculty\/education-hero.webp/);
+    assert.match(education, /canonical" href="https:\/\/ecladotaiwan.com\/courses"/);
+    const event = await readFile(join(directory, 'dist/events/limited.html'), 'utf8');
+    assert.match(event, /og:title" content="活動限定商品｜ECLADO"/);
+    assert.match(event, /og:description" content="探索 ECLADO 活動限定保養選品/);
+    assert.match(event, /og:image" content="https:\/\/ecladotaiwan.com\/assets\/images\/shop-hero-cleansing-wide.png/);
+    assert.match(event, /canonical" href="https:\/\/ecladotaiwan.com\/events\/limited"/);
+    assert.match(event, /name="robots" content="noindex,nofollow,noarchive"/);
+    assert.doesNotMatch(event, /測試商品|fixture-product|會員與購物服務/);
+    const config = JSON.parse(await readFile(new URL('../../vercel.json', import.meta.url), 'utf8'));
+    assert.equal(config.rewrites.some(route => route.source === '/courses'), false, '教育總覽由自己的靜態 HTML 提供，不能改寫回首頁');
+    for (const html of [education,event]) assert.equal((html.match(/property="og:title"/g)||[]).length,1);
   } finally {
     process.chdir(cwd);
     globalThis.fetch = previousFetch;

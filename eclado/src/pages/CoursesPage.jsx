@@ -9,6 +9,7 @@ import { faculty } from '../domain/courseFaculty.js';
 import useCourseClock from '../hooks/useCourseClock.js';
 import useCourseHistory from '../hooks/useCourseHistory.js';
 import useDocumentMeta from '../hooks/useDocumentMeta.js';
+import { education } from '../data/pageShareMeta.json';
 import { getPublishedCourses } from '../services/courses.js';
 import { coursePath } from '../domain/courseUrls.js';
 import './CoursesPage.css';
@@ -63,8 +64,8 @@ export default function CoursesPage({ courseId = null, canRegister, memberId, on
   const showRegistrationLink = ended ? hasCourseRecord : !registrationNotice && (canRegister || registrationOpen);
   useDocumentMeta({
     title: `${course?.name || (courseId ? '專業課程' : '專業教育')} | ECLADO`,
-    description: course?.overview?.trim().slice(0, 160) || '探索 ECLADO 專業課程、上課時間與費用。',
-    image: course?.image_path ? `/api/course-share-image?id=${encodeURIComponent(course.id)}` : '/assets/images/hero-cover.jpg',
+    description: !courseId ? education.description : course?.overview?.trim().slice(0, 160) || '探索 ECLADO 專業課程、上課時間與費用。',
+    image: !courseId ? education.image : course?.image_path ? `/api/course-share-image?id=${encodeURIComponent(course.id)}` : '/assets/images/hero-cover.jpg',
     canonicalPath: course ? coursePath(course) : courseId ? `/courses/${encodeURIComponent(courseId)}` : '/courses',
     robots: courseId && !course ? 'noindex,follow' : 'index,follow',
   });

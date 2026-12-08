@@ -72,6 +72,14 @@ function MemberRegistration({ courseId, role, userId }) {
   const instructor = role === 'instructor';
   const now = useCourseClock();
 
+  useDocumentMeta({
+    title: course ? `${course.name}｜課程報名 | ECLADO` : '課程報名 | ECLADO',
+    description: course ? course.overview?.trim().slice(0, 160) || '查看課程內容與上課資訊，登入會員完成報名及付款。' : undefined,
+    image: course?.image_path ? `/api/course-share-image?id=${encodeURIComponent(course.id)}` : '/assets/images/hero-cover.jpg',
+    canonicalPath: course ? window.location.pathname : undefined,
+    robots: 'noindex,nofollow,noarchive',
+  });
+
   useEffect(() => {
     mounted.current = true;
     let active = true;

@@ -27,6 +27,7 @@ async function mocked(run, rows = [course], broken = false) {
       return new Response(JSON.stringify(rows), {headers:{'Content-Type':'application/json'}});
     }
     if (String(url).includes('/storage/v1/object/course-images/')) {
+      assert.equal(options.headers.Authorization, `Bearer ${options.headers.apikey}`);
       return new Response(await sharp({create:{width:1080,height:1080,channels:3,background:'#e0bc72'}}).webp().toBuffer());
     }
     assert.match(String(url), /^https:\/\/[a-z.-]+\/$/);
@@ -108,10 +109,10 @@ test('Preview 未設定隔離測試庫時不得連線正式資料庫', async () 
     });
   } finally { if(previous===undefined)delete process.env.VERCEL_ENV;else process.env.VERCEL_ENV=previous; }
 });
-test('課程詳情路由支援分享 HTML，報名頁仍走原本的前台', () => {
+test('課程詳情與報名入口皆支援分享 HTML', () => {
   const config=JSON.parse(readFileSync('vercel.json','utf8'));
   assert.equal(config.rewrites.find(r=>r.source==='/courses/:id').destination,'/api/course-page?id=:id');
-  assert.equal(config.rewrites.find(r=>r.source==='/courses/:id/register').destination,'/');
+  assert.equal(config.rewrites.find(r=>r.source==='/courses/:id/register').destination,'/api/course-registration?id=:id');
 });
 
 test('代稱選填：有代稱時識別碼回傳暫時轉向，新網址具正確分享資訊', async () => {

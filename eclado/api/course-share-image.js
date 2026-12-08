@@ -13,8 +13,9 @@ module.exports = async function handler(req, res) {
     const course = await publicCourse(req.query.id);
     const path = course?.image_path;
     if (!path || !/^[0-9a-f-]{36}\.(?:webp|jpe?g|png)$/i.test(path)) return res.status(404).end();
+    const anonKey = resolveSupabaseAnonKey({ allowVite: true });
     const response = await fetch(`${resolveSupabaseUrl({ allowVite: true })}/storage/v1/object/course-images/${encodeURIComponent(path)}`, {
-      headers: { apikey: resolveSupabaseAnonKey({ allowVite: true }) }, redirect: 'error', signal: AbortSignal.timeout(5000),
+      headers: { apikey: anonKey, Authorization: `Bearer ${anonKey}` }, redirect: 'error', signal: AbortSignal.timeout(5000),
     });
     if (!response.ok) throw new Error('Cover unavailable');
     if (Number(response.headers.get('content-length')) > 8 * 1024 * 1024) throw new Error('Cover too large');
