@@ -1,4 +1,6 @@
 const { resolveSupabaseUrl, resolveSupabaseAnonKey, resolveSiteUrl } = require('./_supabase-env.js');
+const fs = require('node:fs/promises');
+const path = require('node:path');
 
 const COURSE_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const validSlug = value => typeof value === 'string' && value.length >= 3 && value.length <= 100
@@ -35,6 +37,34 @@ async function publicCourse(id) {
   return rows.find(course => course.id?.toLowerCase() === id.toLowerCase()) || null;
 }
 
+async function publicInvitedCourse(code) {
+  if (typeof code !== 'string' || !/^[a-f0-9]{32}$/.test(code)) return null;
+  const response = await fetch(`${resolveSupabaseUrl({ allowVite: true })}/rest/v1/rpc/get_course_invitation`, {
+    method: 'POST',
+    headers: { apikey: resolveSupabaseAnonKey({ allowVite: true }), 'Content-Type': 'application/json' },
+    body: JSON.stringify({ p_code: code }), redirect: 'error', signal: AbortSignal.timeout(5000),
+  });
+  if (!response.ok) throw new Error('Public invitation lookup unavailable');
+  const invitation = await response.json();
+  if (!invitation) return null;
+  if (typeof invitation.course_id !== 'string' || !COURSE_ID.test(invitation.course_id)) {
+    throw new Error('Invalid public invitation response');
+  }
+  // The invitation RPC verifies the source is still enabled and qualified.
+  // Fetch only the published course fields used by the existing share preview.
+  return publicCourse(invitation.course_id);
+}
+
+async function loadCourseTemplate() {
+  // Protected Preview must use its matching build, without fetching production.
+  if (process.env.VERCEL_ENV === 'preview') {
+    return fs.readFile(path.join(__dirname, '..', 'dist', 'index.html'), 'utf8');
+  }
+  const response = await fetch(`${siteOrigin()}/`, { redirect: 'error', signal: AbortSignal.timeout(5000) });
+  if (!response.ok) throw new Error('Site template unavailable');
+  return response.text();
+}
+
 function courseShare(course) {
   const path = `/courses/${course.slug || course.id}`;
   return {
@@ -45,4 +75,4 @@ function courseShare(course) {
   };
 }
 
-module.exports = { publicCourse, courseShare, siteOrigin };
+module.exports = { publicCourse, publicInvitedCourse, courseShare, siteOrigin, loadCourseTemplate };

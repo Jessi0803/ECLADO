@@ -1,18 +1,5 @@
 const { injectSeoDocument, escapeHtml } = require('./_seo.js');
-const { publicCourse, courseShare, siteOrigin } = require('./_course-share.js');
-const fs = require('node:fs/promises');
-const path = require('node:path');
-
-async function loadTemplate() {
-  // Protected Preview cannot fetch its own homepage without browser SSO.
-  // Bundle the matching build's shell; never substitute a production shell.
-  if (process.env.VERCEL_ENV === 'preview') {
-    return fs.readFile(path.join(__dirname, '..', 'dist', 'index.html'), 'utf8');
-  }
-  const response = await fetch(`${siteOrigin()}/`, { redirect: 'error', signal: AbortSignal.timeout(5000) });
-  if (!response.ok) throw new Error('Site template unavailable');
-  return response.text();
-}
+const { publicCourse, courseShare, loadCourseTemplate } = require('./_course-share.js');
 
 module.exports = async function handler(req, res) {
   res.setHeader('Content-Type', 'text/html; charset=utf-8');
@@ -32,7 +19,7 @@ module.exports = async function handler(req, res) {
       return res.status(302).end();
     }
     // Use only the configured site origin, never request host/proxy headers.
-    const template = await loadTemplate();
+    const template = await loadCourseTemplate();
     const seo = courseShare(course);
     const html = injectSeoDocument(template, seo,
       `<main class="seo-shell"><a href="/courses#education-courses">返回專業教育</a><h1>${escapeHtml(course.name)}</h1><p>${escapeHtml(seo.description)}</p></main>`);

@@ -18,8 +18,8 @@ export default function CourseInvitationPage({user,authReady}){
  return <Invitation key={`${code}:${authReady?user?.uid||'guest':'loading'}`} code={code} user={user} authReady={authReady}/>;
 }
 function Invitation({code,user,authReady}){
- useDocumentMeta({title:'課程邀請報名 | ECLADO',robots:'noindex,nofollow,noarchive'});
  const [course,setCourse]=useState(),[name,setName]=useState(user?.name||''),[email,setEmail]=useState(''),[method,setMethod]=useState('card');
+ useDocumentMeta({title:course?.name?`${course.name} | ECLADO`:'課程邀請報名 | ECLADO',robots:'noindex,nofollow,noarchive'});
  const [order,setOrder]=useState(null),[busy,setBusy]=useState(false),[error,setError]=useState(''),[notice,setNotice]=useState(''),[existing,setExisting]=useState(false);
  const [kind,setKind]=useState('order'),[recovery,setRecovery]=useState(false),[emailConfirmed,setEmailConfirmed]=useState(false);
  const [resumeToken,setResumeToken]=useState(()=>new URLSearchParams(window.location.hash.slice(1)).get('resume')||'');

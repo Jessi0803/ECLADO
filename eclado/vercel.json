@@ -5,7 +5,8 @@
   "trailingSlash": false,
   "functions": {
     "api/remind-abandoned-carts.js": { "maxDuration": 120 },
-    "api/course-page.js": { "includeFiles": "dist/index.html" }
+    "api/course-page.js": { "includeFiles": "dist/index.html" },
+    "api/course-invitation.js": { "includeFiles": "dist/index.html" }
   },
   "crons": [
     { "path": "/api/remind-abandoned-carts", "schedule": "*/10 * * * *" },
@@ -78,6 +79,7 @@
     { "source": "/products/黃金檀香刮痧板", "destination": "/products/golden-sandalwood-gua-sha-tool", "statusCode": 301 }
   ],
   "rewrites": [
+    { "source": "/course-invitation", "destination": "/api/course-invitation" },
     { "source": "/courses", "destination": "/" },
     { "source": "/courses/:id/register", "destination": "/" },
     { "source": "/courses/:id", "destination": "/api/course-page?id=:id" },
