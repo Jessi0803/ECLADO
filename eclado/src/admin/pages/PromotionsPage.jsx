@@ -6,6 +6,7 @@ import PromotionLabel from '../../components/product/PromotionLabel.jsx';
 import { DEFAULT_PROMOTION_LABEL_COLOR, getPromotionLabelColor } from '../../domain/promotions.js';
 
 import SiteAnnouncementSettings from '../components/SiteAnnouncementSettings.jsx';
+import { COURSE_COUPONS_ENABLED } from '../../config/runtime.js';
 
 const ROLES = [['consumer', '一般會員'], ['pro', '美容師'], ['instructor', '師資'], ['distributor', '經銷商'], ['staff', '內部人員']];
 const DEFAULT_AUDIENCE_ROLES = ROLES.filter(([role]) => role !== 'staff').map(([role]) => role);
@@ -28,16 +29,19 @@ export default function Promotions({ products }) {
   const [editingCoupon, setEditingCoupon] = useState(null);
   const [loadError, setLoadError] = useState('');
   const [policyInstalled, setPolicyInstalled] = useState(false);
+  const [courseData, setCourseData] = useState({ activities: [], coupons: [], courses: [] });
+  const [creationDomain, setCreationDomain] = useState('product');
 
   async function load() {
     setLoading(true); setLoadError('');
-    const [promotionResult, scopeResult, couponResult, linkResult, memberLinkResult, policyResult] = await Promise.all([
+    const [promotionResult, scopeResult, couponResult, linkResult, memberLinkResult, policyResult, courseResult] = await Promise.all([
       supabase.from('promotions').select('*, gift_rewards:promotion_gift_rewards(variant_id,quantity,sort_order)').order('created_at', { ascending:false }),
       supabase.from('promotion_scopes').select('*'),
       supabase.from('coupon_campaigns').select('*').order('created_at', { ascending:false }),
       supabase.from('coupon_promotions').select('*').order('sort_order'),
       supabase.from('coupon_campaign_members').select('coupon_campaign_id,user_id'),
       supabase.from('promotions').select('allow_student_price_stacking,instructor_reward_eligible').limit(0),
+      COURSE_COUPONS_ENABLED ? supabase.rpc('get_admin_course_discounts') : Promise.resolve({ data: null }),
     ]);
     const error = promotionResult.error || scopeResult.error || couponResult.error || linkResult.error || memberLinkResult.error;
     if (error) setLoadError(`載入失敗：${error.message}`);
@@ -45,9 +49,15 @@ export default function Promotions({ products }) {
     setCoupons(couponResult.data || []); setLinks(linkResult.data || []);
     setCouponMembers(memberLinkResult.data || []); setLoading(false);
     setPolicyInstalled(!policyResult.error);
+    setCourseData(courseResult.data || { activities: [], coupons: [], courses: [] });
+    if (courseResult.error) setLoadError(`課程優惠載入失敗：${courseResult.error.message}`);
   }
 
   function copyPromotion(promo) {
+    if (promo.domain === 'course') {
+      setEditingPromotion({ ...promo, copySourceId: promo.id, id: null, name: `${promo.name}（副本）`, active: false });
+      return;
+    }
     const sourceScopes = scopes.filter(scope => scope.promotion_id === promo.id);
     const benefitScopes = sourceScopes.filter(scope => scope.scope_role === 'benefit');
     const representable = benefitScopes.every(scope => ['product','variant'].includes(scope.target_type)) || benefitScopes.length === 1;
@@ -64,20 +74,35 @@ export default function Promotions({ products }) {
 
   useEffect(() => { load(); }, []);
 
-  if (editingPromotion) return <DiscountPromotionForm policyInstalled={policyInstalled} promo={editingPromotion === 'new' ? null : editingPromotion} products={products} scopes={scopes} onClose={() => { setEditingPromotion(null); load(); }} />;
-  if (editingCoupon) return <CouponForm coupon={editingCoupon === 'new' ? null : editingCoupon} promotions={promotions.filter(p => p.activation_type === 'coupon_only' && !p.archived_at && ['percentage_discount', 'fixed_discount', 'amount_gift', 'quantity_gift', 'buy_x_get_y'].includes(p.benefit_type))} linkedIds={editingCoupon === 'new' ? [] : links.filter(link => link.coupon_campaign_id === editingCoupon.id).map(link => link.promotion_id)} linkedMemberIds={editingCoupon === 'new' ? [] : couponMembers.filter(link => link.coupon_campaign_id === editingCoupon.id).map(link => link.user_id)} onClose={() => { setEditingCoupon(null); load(); }} />;
+  if (editingPromotion) {
+    const courseMode = editingPromotion === 'new' ? creationDomain === 'course' : editingPromotion.domain === 'course';
+    const close = () => { setEditingPromotion(null); load(); };
+    const domainControl = COURSE_COUPONS_ENABLED && editingPromotion === 'new'
+      ? <DiscountDomainPicker value={creationDomain} onChange={setCreationDomain} /> : null;
+    return courseMode ? <CoursePromotionForm promo={editingPromotion === 'new' ? null : editingPromotion} courses={courseData.courses} onClose={close} domainControl={domainControl} />
+      : <DiscountPromotionForm policyInstalled={policyInstalled} promo={editingPromotion === 'new' ? null : editingPromotion} products={products} scopes={scopes} onClose={close} domainControl={domainControl} />;
+  }
+  if (editingCoupon) {
+    const courseMode = editingCoupon === 'new' ? creationDomain === 'course' : editingCoupon.domain === 'course';
+    return <CouponForm key={`${courseMode}:${editingCoupon.id || 'new'}`} courseMode={courseMode} coupon={editingCoupon === 'new' ? null : editingCoupon}
+        domainControl={COURSE_COUPONS_ENABLED && editingCoupon === 'new' ? <DiscountDomainPicker value={creationDomain} onChange={setCreationDomain} /> : null}
+        promotions={courseMode ? courseData.activities.filter(p => !p.archived_at) : promotions.filter(p => p.activation_type === 'coupon_only' && !p.archived_at && ['percentage_discount', 'fixed_discount', 'amount_gift', 'quantity_gift', 'buy_x_get_y'].includes(p.benefit_type))}
+        linkedIds={editingCoupon === 'new' ? [] : courseMode ? editingCoupon.promotion_ids : links.filter(link => link.coupon_campaign_id === editingCoupon.id).map(link => link.promotion_id)}
+        linkedMemberIds={editingCoupon === 'new' ? [] : courseMode ? editingCoupon.member_ids : couponMembers.filter(link => link.coupon_campaign_id === editingCoupon.id).map(link => link.user_id)}
+        onClose={() => { setEditingCoupon(null); load(); }} />;
+  }
 
   return <div>
     <div style={{ display:'flex', justifyContent:'space-between', alignItems:'center', marginBottom:18, gap:16, flexWrap:'wrap' }}>
       <h1 style={{ fontFamily:'var(--font-d)', fontSize:28, fontWeight:400 }}>活動與優惠券</h1>
-      {tab !== 'announcement' && <button onClick={() => tab === 'promotions' ? setEditingPromotion('new') : setEditingCoupon('new')} style={{ padding:'10px 22px', background:'var(--dark)', color:'#fff', border:'none', fontSize:12, letterSpacing:'0.12em', cursor:'pointer' }}>+ {tab === 'promotions' ? '新增優惠活動' : '新增優惠券'}</button>}
+      {tab !== 'announcement' && <button onClick={() => { setCreationDomain('product'); tab === 'promotions' ? setEditingPromotion('new') : setEditingCoupon('new'); }} style={{ padding:'10px 22px', background:'var(--dark)', color:'#fff', border:'none', fontSize:12, letterSpacing:'0.12em', cursor:'pointer' }}>+ {tab === 'promotions' ? '新增優惠活動' : '新增優惠券'}</button>}
     </div>
     <div style={{ display:'flex', gap:4, borderBottom:'1px solid var(--border)', marginBottom:24 }}>
       {[['promotions','優惠活動'],['coupons','優惠券方案'],['announcement','全站公告']].map(([value,label]) => <button key={value} onClick={() => setTab(value)} style={{ padding:'11px 20px', border:'none', borderBottom:tab === value ? '2px solid var(--dark)' : '2px solid transparent', background:'none', color:tab === value ? 'var(--dark)' : 'var(--mid)', cursor:'pointer', fontSize:13 }}>{label}</button>)}
     </div>
     {tab !== 'announcement' && <div aria-label="封存篩選" style={{ display:'flex', gap:8, marginBottom:18 }}>{[[false,tab === 'promotions' ? '活動列表' : '優惠券列表'],[true,tab === 'promotions' ? '封存活動' : '封存優惠券']].map(([value,label]) => <button key={label} type="button" aria-pressed={showArchived === value} onClick={() => setShowArchived(value)} style={{ ...secondaryButton, flex:'none', borderColor:showArchived === value ? 'var(--dark)' : 'var(--border)' }}>{label}</button>)}</div>}
     {tab !== 'announcement' && loadError && <div role="alert" style={{ marginBottom:16, color:'var(--red)', fontSize:13 }}>{loadError}</div>}
-    {tab === 'announcement' ? <SiteAnnouncementSettings /> : loading ? <Empty text="載入中…" /> : tab === 'promotions' ? <PromotionList list={promotions.filter(p => Boolean(p.archived_at) === showArchived)} scopes={scopes} products={products} onEdit={setEditingPromotion} onCopy={copyPromotion} onReload={load} /> : <CouponList list={coupons.filter(c => Boolean(c.archived_at) === showArchived)} links={links} memberLinks={couponMembers} promotions={promotions} onEdit={setEditingCoupon} onReload={load} />}
+    {tab === 'announcement' ? <SiteAnnouncementSettings /> : loading ? <Empty text="載入中…" /> : tab === 'promotions' ? <PromotionList list={[...promotions,...courseData.activities].filter(p => Boolean(p.archived_at) === showArchived)} courses={courseData.courses} scopes={scopes} products={products} onEdit={setEditingPromotion} onCopy={copyPromotion} onReload={load} /> : <CouponList list={[...coupons,...courseData.coupons].filter(c => Boolean(c.archived_at) === showArchived)} links={[...links,...courseData.coupons.flatMap(c => c.promotion_ids.map(promotion_id => ({coupon_campaign_id:c.id,promotion_id})))]} memberLinks={[...couponMembers,...courseData.coupons.flatMap(c => c.member_ids.map(user_id => ({coupon_campaign_id:c.id,user_id})))]} promotions={[...promotions,...courseData.activities]} onEdit={setEditingCoupon} onReload={load} />}
   </div>;
 }
 
@@ -136,10 +161,17 @@ function LifecycleActions({ item, table, noun, onReload, children, actions }) {
 
 }
 
-function PromotionList({ list, scopes, products, onEdit, onCopy, onReload }) {
+function PromotionList({ list, scopes, products, courses = [], onEdit, onCopy, onReload }) {
   if (!list.length) return <Empty text="目前還沒有優惠活動" />;
   return <div style={{ display:'grid', gridTemplateColumns:'repeat(auto-fill, minmax(320px, 1fr))', gap:16 }}>
     {list.map(promo => {
+      if (promo.domain === 'course') return <Card key={promo.id} label={promo.name}>
+        <h3 style={{ fontSize:15, fontWeight:500 }}>{promo.name}</h3><span style={{ fontSize:11, color:'var(--mid)' }}>課程優惠券專用</span>
+        <LifecycleActions item={promo} table="course_discount_activities" noun="活動" onReload={onReload} actions={<>
+          <button onClick={() => onEdit(promo)} style={secondaryButton}>編輯活動</button><button onClick={() => onCopy(promo)} style={secondaryButton}>複製活動</button></>}>
+          <p style={{ fontSize:13 }}>{getBenefitLabel(promo, [])}</p>
+          <p style={{ fontSize:12, lineHeight:1.7, color:'var(--mid)' }}>適用課程：{promo.course_ids.map(id => courses.find(c => c.id === id)?.name || '課程').join('、')}</p>
+        </LifecycleActions></Card>;
       const promoScopes = scopes.filter(scope => scope.promotion_id === promo.id && scope.scope_role === 'benefit' && scope.mode === 'include');
       const allRegular = promoScopes.some(scope => scope.target_type === 'all_regular');
       const allSellable = promoScopes.some(scope => scope.target_type === 'all_sellable');
@@ -172,8 +204,60 @@ function CouponList({ list, links, memberLinks, promotions, onEdit, onReload }) 
     const benefitNames = links.filter(link => link.coupon_campaign_id === coupon.id).map(link => promotions.find(p => p.id === link.promotion_id)?.name).filter(Boolean);
     const targetMemberCount = memberLinks.filter(link => link.coupon_campaign_id === coupon.id).length;
     const audienceLabel = coupon.audience_mode === 'members' ? `指定會員 ${targetMemberCount} 位` : `依會員身分${coupon.allow_guest ? '（含訪客）' : ''}`;
-    return <Card key={coupon.id}><div style={{ display:'flex', justifyContent:'space-between', gap:12 }}><div><h3 style={{ fontSize:15, marginBottom:5 }}>{coupon.name}</h3><code style={{ color:'var(--gold)', letterSpacing:'0.12em' }}>{coupon.code}</code></div></div><LifecycleActions item={coupon} table="coupon_campaigns" noun="優惠券" onReload={onReload} actions={<button onClick={() => onEdit(coupon)} style={{ ...secondaryButton, background:'var(--dark)', color:'#fff' }}>編輯優惠券</button>}><div style={{ fontSize:12, color:'var(--dark)', lineHeight:1.7 }}>{benefitNames.join(' ＋ ') || '尚未連結折扣活動'}</div><div style={{ fontSize:11, color:'var(--mid)', lineHeight:1.7 }}>適用：{audienceLabel}<br />每人上限：{coupon.per_member_limit || '不限'} 次 · 總上限：{coupon.total_usage_limit || '不限'} 次<br />疊加：{stackingLabel(coupon.stacking_policy)}</div></LifecycleActions></Card>;
+    return <Card key={coupon.id}><div style={{ display:'flex', justifyContent:'space-between', gap:12 }}><div><h3 style={{ fontSize:15, marginBottom:5 }}>{coupon.name}</h3><code style={{ color:'var(--gold)', letterSpacing:'0.12em' }}>{coupon.code}</code></div></div><LifecycleActions item={coupon} table={coupon.domain === 'course' ? 'course_discount_coupons' : 'coupon_campaigns'} noun="優惠券" onReload={onReload} actions={<button onClick={() => onEdit(coupon)} style={{ ...secondaryButton, background:'var(--dark)', color:'#fff' }}>編輯優惠券</button>}><div style={{ fontSize:12, color:'var(--dark)', lineHeight:1.7 }}>{benefitNames.join(' ＋ ') || '尚未連結折扣活動'}</div><div style={{ fontSize:11, color:'var(--mid)', lineHeight:1.7 }}>適用：{audienceLabel}<br />每人上限：{coupon.per_member_limit || '不限'} 次 · 總上限：{coupon.total_usage_limit || '不限'} 次<br />{coupon.domain === 'course' ? '課程專用優惠券' : `疊加：${stackingLabel(coupon.stacking_policy)}`}</div></LifecycleActions></Card>;
   })}</div>;
+}
+
+function DiscountDomainPicker({ value, onChange }) {
+  return <Field label="用途">
+    <select id="discount-domain" aria-label="用途" value={value} onChange={event => onChange(event.target.value)} style={inputStyle}>
+      <option value="product">商品優惠</option><option value="course">課程優惠</option>
+    </select>
+  </Field>;
+}
+
+function CoursePromotionForm({ promo, courses, onClose, domainControl }) {
+  const [form,setForm] = useState({ name:promo?.name || '', description:promo?.description || '',
+    benefit_type:promo?.benefit_type || 'percentage_discount', percent:promo ? Number(((1-Number(promo.discount_rate))*100).toFixed(6)) : 10,
+    amount:promo?.discount_amount || 100, course_ids:promo?.course_ids || [], active:promo?.active ?? true,
+    start_at:toLocalInput(promo?.start_at), end_at:toLocalInput(promo?.end_at) });
+  const [saving,setSaving] = useState(false),[error,setError] = useState('');
+  const set = (key,value) => setForm(current => ({...current,[key]:value}));
+  async function save(event) {
+    event.preventDefault();setError('');
+    if (!form.name.trim() || !form.course_ids.length) return setError('請輸入名稱並選擇適用課程');
+    if (form.start_at && form.end_at && new Date(form.start_at)>=new Date(form.end_at)) return setError('結束時間必須晚於開始時間');
+    setSaving(true);
+    const {error:failure} = await supabase.rpc('save_course_discount_activity',{p_payload:{
+      id:promo?.id || null,name:form.name.trim(),description:form.description.trim(),benefit_type:form.benefit_type,
+      discount_rate:form.benefit_type==='percentage_discount' ? 1-Number(form.percent)/100 : 1,
+      discount_amount:form.benefit_type==='fixed_discount' ? Number(form.amount) : 0,
+      course_ids:form.course_ids,active:form.active,start_at:form.start_at ? new Date(form.start_at).toISOString() : null,
+      end_at:form.end_at ? new Date(form.end_at).toISOString() : null,
+    }});
+    setSaving(false);if (failure) setError(`儲存失敗：${failure.message}`);else onClose();
+  }
+  return <Editor title={promo?.copySourceId ? '複製課程優惠活動' : promo?.id ? '編輯課程優惠活動' : '新增課程優惠活動'} back="返回活動列表" onClose={onClose} error={error}>
+    <form onSubmit={save} style={{...panelStyle,display:'flex',flexDirection:'column',gap:22}}>
+      <Field label="活動狀態"><label style={{fontSize:13}}><input type="checkbox" checked={form.active} onChange={event=>set('active',event.target.checked)}/> 啟用活動</label></Field>
+      {domainControl}
+      <Field label="活動名稱 *"><input aria-label="活動名稱" required maxLength={120} style={inputStyle} value={form.name} onChange={event=>set('name',event.target.value)}/></Field>
+      <Field label="顧客說明（選填）"><textarea aria-label="顧客說明" style={{...inputStyle,border:'1px solid var(--border)',padding:10}} rows={2} value={form.description} onChange={event=>set('description',event.target.value)}/></Field>
+      <div style={gridStyle}>
+        <Field label="優惠類型"><select aria-label="優惠類型" style={inputStyle} value={form.benefit_type} onChange={event=>set('benefit_type',event.target.value)}><option value="percentage_discount">百分比折扣</option><option value="fixed_discount">固定金額折抵</option></select></Field>
+        {form.benefit_type==='percentage_discount'
+          ? <Field label="折扣百分比（% OFF）"><input aria-label="折扣百分比（% OFF）" type="number" required min="0.01" max="100" step="any" style={inputStyle} value={form.percent} onChange={event=>set('percent',event.target.value)}/></Field>
+          : <Field label="折抵金額（NT$）"><input aria-label="折抵金額（NT$）" type="number" required min="1" max="9999999" step="1" style={inputStyle} value={form.amount} onChange={event=>set('amount',event.target.value)}/></Field>}
+      </div>
+      <p style={{fontSize:12,color:'var(--mid)',lineHeight:1.7}}>課程活動透過優惠券使用。100% OFF 或折抵整筆費用時為「全額折抵」；零元不進入付款，也不回饋購物金。</p>
+      <Field label="適用課程 *"><div role="group" aria-label="適用課程" style={{display:'grid',gap:8,maxHeight:320,overflow:'auto',border:'1px solid var(--border)',padding:12}}>
+        {courses.map(course=><label key={course.id} style={{fontSize:13,lineHeight:1.7,overflowWrap:'anywhere'}}><input type="checkbox" checked={form.course_ids.includes(course.id)} onChange={()=>set('course_ids',form.course_ids.includes(course.id) ? form.course_ids.filter(id=>id!==course.id) : [...form.course_ids,course.id])}/> {course.name}{!course.published && '（未上架）'}</label>)}
+        {!courses.length && <p style={{fontSize:12,color:'var(--mid)'}}>目前沒有課程，請先新增課程。</p>}
+      </div></Field>
+      <div style={gridStyle}><Field label="開始時間（選填）"><input aria-label="開始時間" type="datetime-local" style={inputStyle} value={form.start_at} onChange={event=>set('start_at',event.target.value)}/></Field><Field label="結束時間（選填）"><input aria-label="結束時間" type="datetime-local" style={inputStyle} value={form.end_at} onChange={event=>set('end_at',event.target.value)}/></Field></div>
+      <SaveButtons saving={saving} onClose={onClose} label={promo?.id ? '儲存變更' : '建立活動'}/>
+    </form>
+  </Editor>;
 }
 
 function getGiftRewards(promotion) {
@@ -181,7 +265,7 @@ function getGiftRewards(promotion) {
   return [{ variant_id:promotion?.gift_variant_id || '', quantity:promotion?.gift_quantity || 1 }];
 }
 
-function DiscountPromotionForm({ promo, products, scopes, onClose, policyInstalled = false }) {
+function DiscountPromotionForm({ promo, products, scopes, onClose, policyInstalled = false, domainControl }) {
   const legacy = Boolean(promo?.id && (!promo.benefit_type || promo.benefit_type === 'legacy_discount'));
   const benefitScopes = scopes.filter(scope => scope.promotion_id === (promo?.copySourceId || promo?.id) && scope.scope_role === 'benefit' && scope.mode === 'include');
   const initialAllRegular = benefitScopes.some(scope => scope.target_type === 'all_regular') || !promo;
@@ -266,6 +350,7 @@ function DiscountPromotionForm({ promo, products, scopes, onClose, policyInstall
       <p style={{ fontSize:12, color:'var(--mid)', lineHeight:1.7 }}>此為舊版複合活動，原優惠條件與商品範圍維持唯讀；可在此調整學生價與師資返饋設定。</p>
     </> : <>
     <Field label="活動狀態"><label style={{ fontSize:13 }}><input type="checkbox" checked={form.active} onChange={e => set('active',e.target.checked)} /> 啟用活動</label></Field>
+    {domainControl}
     <Field label="活動名稱 *"><input style={inputStyle} value={form.name} onChange={e => set('name',e.target.value)} placeholder="例：秋季保養 9 折" /></Field>
     <Field label="活動標籤（選填）">
       <div style={{ display:'flex', alignItems:'center', gap:12, flexWrap:'wrap' }}>
@@ -315,7 +400,7 @@ function DiscountPromotionForm({ promo, products, scopes, onClose, policyInstall
   </form></Editor>;
 }
 
-function CouponForm({ coupon, promotions, linkedIds, linkedMemberIds, onClose }) {
+function CouponForm({ coupon, promotions, linkedIds, linkedMemberIds, onClose, courseMode = false, domainControl }) {
   const [form,setForm] = useState({ name:coupon?.name || '', code:coupon?.code || '', description:coupon?.description || '', promotion_ids:[...new Set(linkedIds)], audience_mode:coupon?.audience_mode || 'roles', member_ids:[...new Set(linkedMemberIds)], start_at:toLocalInput(coupon?.start_at), end_at:toLocalInput(coupon?.end_at), total_usage_limit:coupon?.total_usage_limit || '', per_member_limit:coupon?.per_member_limit || '', audience_roles:new Set(coupon?.audience_roles || DEFAULT_AUDIENCE_ROLES), allow_guest:coupon?.allow_guest ?? true, stacking_policy:coupon?.stacking_policy || 'allow_auto_gifts', active:coupon?.active ?? true });
   const [saving,setSaving] = useState(false); const [error,setError] = useState('');
   const [memberQuery,setMemberQuery] = useState(''); const [memberResults,setMemberResults] = useState([]);
@@ -342,11 +427,11 @@ function CouponForm({ coupon, promotions, linkedIds, linkedMemberIds, onClose })
   }
   useEffect(() => {
     if (!coupon?.id || coupon.audience_mode !== 'members') return;
-    supabase.rpc('get_coupon_campaign_members', { p_coupon_campaign_id:coupon.id }).then(({ data, error:loadError }) => {
+    supabase.rpc(courseMode ? 'get_course_discount_members' : 'get_coupon_campaign_members', courseMode ? { p_coupon_id:coupon.id } : { p_coupon_campaign_id:coupon.id }).then(({ data, error:loadError }) => {
       if (loadError) setError(`指定會員載入失敗：${loadError.message}`);
       else setSelectedMembers(data || []);
     });
-  }, [coupon?.id, coupon?.audience_mode]);
+  }, [coupon?.id, coupon?.audience_mode, courseMode]);
   async function searchMembers() {
     const query = memberQuery.trim();
     setError(''); setMemberSearchLoading(true);
@@ -372,7 +457,7 @@ function CouponForm({ coupon, promotions, linkedIds, linkedMemberIds, onClose })
     if (form.start_at && form.end_at && new Date(form.start_at) >= new Date(form.end_at)) return setError('結束時間必須晚於開始時間');
     setSaving(true);
     const payload = { id:coupon?.id || null, ...form, code:form.code.trim().toUpperCase(), promotion_ids:form.promotion_ids, member_ids:form.audience_mode === 'members' ? form.member_ids : [], audience_roles:form.audience_mode === 'roles' ? [...form.audience_roles] : [], allow_guest:form.audience_mode === 'roles' && form.allow_guest, total_usage_limit:form.total_usage_limit === '' ? null : Number(form.total_usage_limit), per_member_limit:form.per_member_limit === '' ? null : Number(form.per_member_limit), start_at:form.start_at ? new Date(form.start_at).toISOString() : null, end_at:form.end_at ? new Date(form.end_at).toISOString() : null };
-    const { error:saveError } = await supabase.rpc('save_coupon_campaign', { p_payload:payload }); setSaving(false);
+    const { error:saveError } = await supabase.rpc(courseMode ? 'save_course_discount_coupon' : 'save_coupon_campaign', { p_payload:payload }); setSaving(false);
     if (saveError) {
       const message = String(saveError.message || '請稍後再試');
       const duplicateCode = message.includes('coupon_campaigns_code_unique_idx')
@@ -382,23 +467,24 @@ function CouponForm({ coupon, promotions, linkedIds, linkedMemberIds, onClose })
         : `儲存失敗：${message}`);
     } else onClose();
   }
-  return <Editor title={coupon ? '編輯優惠券' : '新增優惠券'} back="返回優惠券列表" onClose={onClose} error={error}><form onSubmit={save} style={{ ...panelStyle, display:'flex', flexDirection:'column', gap:22 }}>
+  return <Editor title={courseMode ? (coupon ? '編輯課程優惠券' : '新增課程優惠券') : coupon ? '編輯優惠券' : '新增優惠券'} back="返回優惠券列表" onClose={onClose} error={error}><form onSubmit={save} style={{ ...panelStyle, display:'flex', flexDirection:'column', gap:22 }}>
+    {domainControl}
     <div style={gridStyle}><Field label="優惠券名稱 *"><input aria-label="優惠券名稱 *" style={inputStyle} value={form.name} onChange={e => set('name',e.target.value)} /></Field><Field label="優惠碼 *"><input aria-label="優惠碼 *" style={{ ...inputStyle, textTransform:'uppercase', letterSpacing:'0.12em' }} value={form.code} onChange={e => set('code',e.target.value.toUpperCase())} /></Field></div>
     <Field label="顧客說明（選填）"><textarea style={{ ...inputStyle, border:'1px solid var(--border)', padding:10 }} rows={2} value={form.description} onChange={e => set('description',e.target.value)} /></Field>
-    <Field label={`打包優惠活動 *（已選 ${form.promotion_ids.length}）`}><CouponPromotionPicker promotions={promotions} selectedIds={form.promotion_ids} onToggle={togglePromotion} onMove={movePromotion} /></Field>
-    <div style={gridStyle}><Field label="總使用上限（選填）"><input type="number" min="1" style={inputStyle} value={form.total_usage_limit} onChange={e => set('total_usage_limit',e.target.value)} /></Field><Field label="每位會員／訪客上限（選填）"><input type="number" min="1" style={inputStyle} value={form.per_member_limit} onChange={e => set('per_member_limit',e.target.value)} /></Field><Field label="與自動活動疊加"><select style={inputStyle} value={form.stacking_policy} onChange={e => set('stacking_policy',e.target.value)}><option value="coupon_only">只套用優惠券</option><option value="allow_auto_gifts">優惠券＋自動贈品</option><option value="allow_all">優惠券＋自動折扣＋自動贈品</option></select></Field></div>
+    <Field label={`打包優惠活動 *（已選 ${form.promotion_ids.length}）`}><CouponPromotionPicker courseMode={courseMode} promotions={promotions} selectedIds={form.promotion_ids} onToggle={togglePromotion} onMove={movePromotion} /></Field>
+    <div style={gridStyle}><Field label="總使用上限（選填）"><input type="number" min="1" style={inputStyle} value={form.total_usage_limit} onChange={e => set('total_usage_limit',e.target.value)} /></Field><Field label="每位會員／訪客上限（選填）"><input type="number" min="1" style={inputStyle} value={form.per_member_limit} onChange={e => set('per_member_limit',e.target.value)} /></Field>{!courseMode && <Field label="與自動活動疊加"><select style={inputStyle} value={form.stacking_policy} onChange={e => set('stacking_policy',e.target.value)}><option value="coupon_only">只套用優惠券</option><option value="allow_auto_gifts">優惠券＋自動贈品</option><option value="allow_all">優惠券＋自動折扣＋自動贈品</option></select></Field>}</div>
     <Field label="適用對象"><div style={{ display:'flex', flexWrap:'wrap', gap:18, marginBottom:14 }}><label style={{ fontSize:13 }}><input type="radio" name="audience-mode" checked={form.audience_mode === 'roles'} onChange={() => set('audience_mode','roles')} /> 依會員身分</label><label style={{ fontSize:13 }}><input type="radio" name="audience-mode" checked={form.audience_mode === 'members'} onChange={() => set('audience_mode','members')} /> 指定會員</label></div>{form.audience_mode === 'roles' ? <div style={{ display:'flex', flexWrap:'wrap', gap:16 }}>{ROLES.map(([role,label]) => <label key={role} style={{ fontSize:13 }}><input type="checkbox" checked={form.audience_roles.has(role)} onChange={() => toggleSet('audience_roles',role)} /> {label}</label>)}<label style={{ fontSize:13 }}><input type="checkbox" checked={form.allow_guest} onChange={e => set('allow_guest',e.target.checked)} /> 允許訪客</label></div> : <MemberPicker query={memberQuery} setQuery={setMemberQuery} loading={memberSearchLoading} results={memberResults} selected={selectedMembers} selectedIds={form.member_ids} onSearch={searchMembers} onToggle={toggleMember} onClear={() => { set('member_ids',[]); setSelectedMembers([]); }} />}</Field>
     <div style={gridStyle}><Field label="開始時間（選填）"><input type="datetime-local" style={inputStyle} value={form.start_at} onChange={e => set('start_at',e.target.value)} /></Field><Field label="結束時間（選填）"><input type="datetime-local" style={inputStyle} value={form.end_at} onChange={e => set('end_at',e.target.value)} /></Field></div>
     <SaveButtons saving={saving} onClose={onClose} label={coupon ? '儲存變更' : '建立優惠券'} />
   </form></Editor>;
 }
 
-function CouponPromotionPicker({ promotions, selectedIds, onToggle, onMove }) {
-  if (!promotions.length) return <p style={{ fontSize:12, color:'var(--red)' }}>請先到「優惠活動」建立啟用方式為「優惠券專用」的活動。</p>;
+function CouponPromotionPicker({ promotions, selectedIds, onToggle, onMove, courseMode = false }) {
+  if (!promotions.length) return <p style={{ fontSize:12, color:'var(--red)' }}>{courseMode ? '請先建立課程優惠活動。' : '請先到「優惠活動」建立啟用方式為「優惠券專用」的活動。'}</p>;
   const selected = selectedIds.map(id => promotions.find(promotion => promotion.id === id)).filter(Boolean);
   const available = promotions.filter(promotion => !selectedIds.includes(promotion.id));
   return <div style={{ display:'grid', gap:12 }}>
-    <p style={{ fontSize:11, color:'var(--mid)', lineHeight:1.6 }}>系統會由上往下依序計算；折扣基準與共用贈品庫存可能受順序影響。</p>
+    <p style={{ fontSize:11, color:'var(--mid)', lineHeight:1.6 }}>{courseMode ? '系統會由上往下計算適用本課程的優惠，最多折抵至零元；不適用的活動會略過。' : '系統會由上往下依序計算；折扣基準與共用贈品庫存可能受順序影響。'}</p>
     {selected.length > 0 && <div aria-label="已選優惠活動執行順序" style={{ display:'grid', gap:7 }}>
       {selected.map((promotion, index) => <div key={promotion.id} style={{ display:'grid', gridTemplateColumns:'28px minmax(0,1fr) auto', alignItems:'center', gap:9, border:'1px solid var(--gold)', padding:'9px 10px', background:'var(--off)', fontSize:12 }}>
         <strong aria-label={`執行順序 ${index + 1}`} style={{ textAlign:'center', fontSize:11 }}>{index + 1}</strong>

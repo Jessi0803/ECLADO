@@ -1,7 +1,7 @@
 const crypto = require('node:crypto');
 const CODE=/^[a-f0-9]{32}$/;const UUID=/^[a-f0-9-]{36}$/i;const SECRET=/^[a-f0-9]{64}$/;
 const hash=value=>crypto.createHash('sha256').update(value).digest('hex');
-function createCourseInvitations({rpc,authenticate,rateLimit,authAdmin,sendActivation,storefrontOrigin,guestDraftPayments}) {
+function createCourseInvitations({rpc,authenticate,rateLimit,authAdmin,sendActivation,storefrontOrigin,guestDraftPayments,courseCouponsEnabled=false}) {
  async function guest(req,orderId){
   const token=String(req.headers?.['x-course-guest-token']||'');
   if(!SECRET.test(token)||!UUID.test(orderId||''))return null;
@@ -20,10 +20,26 @@ function createCourseInvitations({rpc,authenticate,rateLimit,authAdmin,sendActiv
   return {state};
  }
  function mount(app){
+  app.post('/api/courses/invitations/quote',async(req,res)=>{
+   res.set('Cache-Control','no-store');
+   if(!courseCouponsEnabled)return res.status(409).json({error:'課程優惠碼尚未開放'});
+   if(!await rateLimit(req,res,'course-invitation-quote',30))return;
+   if(!CODE.test(req.body?.code||'')||typeof req.body?.couponCode!=='string'||req.body.couponCode.length>64)return res.status(400).json({error:'請確認邀請連結與優惠碼'});
+   try{
+    const hasAuth=Boolean(req.headers?.authorization),user=hasAuth?await authenticate(req).catch(()=>null):null;
+    if(hasAuth&&!user)return res.status(401).json({error:'登入已逾時，請重新登入'});
+    const quote=await rpc('quote_invited_course_coupon',{p_code:req.body.code,p_coupon_code:req.body.couponCode,p_member_id:user?.id||null,p_email:String(req.body.email||'').trim()});
+    return res.json({quote});
+   }catch(error){const business=(error.rpcCode||error.code)==='22023';return res.status(business?400:503).json({error:business?(error.rpcMessage||error.message):'暫時無法確認優惠碼，請稍後再試。'});}
+  });
   app.post('/api/courses/invitations/register',async(req,res)=>{
    res.set('Cache-Control','no-store');
    if(!await rateLimit(req,res,'course-invitation-register',6))return;
    const {code,name,requestId,guestToken}=req.body||{};
+   if(req.body?.couponCode!=null&&(typeof req.body.couponCode!=='string'||req.body.couponCode.length>64))return res.status(400).json({error:'優惠碼格式有誤'});
+   const coupon=typeof req.body?.couponCode==='string'&&req.body.couponCode.trim();
+   if(coupon&&!courseCouponsEnabled)return res.status(409).json({error:'課程優惠碼尚未開放'});
+   if(coupon&&(!Number.isInteger(req.body.expectedTotal)||req.body.expectedTotal<0))return res.status(400).json({error:'請重新套用優惠碼'});
    if(!CODE.test(code||'')||typeof name!=='string'||!name.trim()||name.trim().length>50||!UUID.test(requestId||''))return res.status(400).json({error:'請確認姓名與邀請連結'});
    if(guestDraftPayments&&req.body.guestPaymentFlow!=='draft-v1')return res.status(409).json({error:'報名頁面已更新，請重新整理後再試；若已付款請勿重複付款。'});
    try{
@@ -31,6 +47,7 @@ function createCourseInvitations({rpc,authenticate,rateLimit,authAdmin,sendActiv
     const hasAuth=Boolean(req.headers?.authorization);
     const user=hasAuth?await authenticate(req).catch(()=>null):null;
     if(hasAuth&&!user)return res.status(401).json({error:'登入已逾時，請重新登入'});
+    if(coupon&&!user&&!guestDraftPayments)return res.status(503).json({error:'課程優惠報名服務尚未就緒，請稍後再試。'});
     if(guestDraftPayments){
      if(!user){
       const result=await guestDraftPayments.prepare(req.body);
@@ -57,10 +74,13 @@ function createCourseInvitations({rpc,authenticate,rateLimit,authAdmin,sendActiv
      if(!found)throw Error('Member unavailable');memberId=found.id;
      await rpc('ensure_course_invitee_profile',{p_member_id:memberId});
     }
-    const order=await rpc('create_invited_course_registration',{p_code:code,p_member_id:memberId,p_name:name.trim(),p_request_id:requestId,p_secret_hash:user?null:hash(guestToken)});
+    const order=await rpc(coupon?'create_invited_course_registration_with_coupon':'create_invited_course_registration',{p_code:code,p_member_id:memberId,p_name:name.trim(),p_request_id:requestId,p_secret_hash:user?null:hash(guestToken),
+     ...(coupon?{p_coupon_code:coupon,p_expected_total:req.body.expectedTotal}:{})});
     return res.json({order,guest:!user});
    }catch(error){
-    if(error.code==='23505')return res.status(409).json({error:'此報名需登入後確認，請勿重複報名。'});
+    const failureCode=error.rpcCode||error.code;
+    if(failureCode==='23505')return res.status(409).json({error:'此報名需登入後確認，請勿重複報名。'});
+    if(failureCode==='22023')return res.status(400).json({error:error.rpcMessage||error.message});
     return res.status(503).json({error:'目前無法完成報名，請保留此頁稍後再試。'});
    }
   });

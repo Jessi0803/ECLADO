@@ -26,7 +26,8 @@ export default function MyCoursesPanel({ courses }) {
             {!ended && course.zoom_url && hasDelegated && <p>請將會議連結轉知您幫忙報名的參加者。</p>}
             {course.orders.map(order => (
               <div className="my-course-order" key={order.id}>
-                <p><strong>{COURSE_PAYMENT_LABELS[order.status === 'pending' && Date.parse(order.payment_due_at) <= now ? 'expired' : order.status]}</strong> · {formatCoursePrice(order.total_twd)}</p>
+                <p><strong>{order.full_discount ? '全額折抵' : COURSE_PAYMENT_LABELS[order.status === 'pending' && Date.parse(order.payment_due_at) <= now ? 'expired' : order.status]}</strong> · {formatCoursePrice(order.total_twd)}</p>
+                {order.discount_twd > 0 && <p>原價 {formatCoursePrice(order.original_twd)} · 優惠折抵 {formatCoursePrice(order.discount_twd)} · 優惠碼 {order.coupon?.code}</p>}
                 {['pending', 'expired'].includes(order.status) && <p>付款截止：{new Date(order.payment_due_at).toLocaleString('zh-TW', { timeZone: 'Asia/Taipei', hour12: false })}（開課前 30 分鐘）。逾期仍保留報名，如需取消請聯繫客服。</p>}
                 <ul>
                   {order.registrations.map(reg => (

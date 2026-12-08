@@ -30,11 +30,13 @@ function createGuestCourseAdminMailer({env=process.env,fetchImpl=fetch}={}) {
   return async function send(job) {
     const recipients=String(env.COURSE_GUEST_ADMIN_ALERT_EMAILS||env.REWARD_NOTIFICATION_ADMIN_EMAILS||'').split(',').map(x=>x.trim()).filter(Boolean);
     if(!env.RESEND_API_KEY||!env.ORDER_EMAIL_FROM||!recipients.length||recipients.length>5||recipients.some(x=>!/^\S+@[^\s@]+\.[^\s@]+$/.test(x)))return 'permanent';
-    const text=`ECLADO 課程收款需要確認\n\n課程：${job.course_name}\n付款申請：${job.draft_id}\n金額：NT$ ${job.amount_twd}\n\n已保留收款紀錄，請至後台課程管理查看「已收款待處理」。請勿要求學員再次付款。\n\nhttps://ecladotaiwan.com/admin`;
+    const zero=job.amount_twd===0;
+    const text=zero ? `ECLADO 全額折抵報名需要確認\n\n課程：${job.course_name}\n報名申請：${job.draft_id}\n\n此筆為全額折抵，無需付款。請至後台課程管理查看「報名待處理」，確認會員建檔與報名結果。\n\nhttps://ecladotaiwan.com/admin`
+      : `ECLADO 課程收款需要確認\n\n課程：${job.course_name}\n付款申請：${job.draft_id}\n金額：NT$ ${job.amount_twd}\n\n已保留收款紀錄，請至後台課程管理查看「已收款待處理」。請勿要求學員再次付款。\n\nhttps://ecladotaiwan.com/admin`;
     try{
       const response=await fetchImpl('https://api.resend.com/emails',{method:'POST',signal:AbortSignal.timeout(10000),
         headers:{Authorization:'Bearer '+env.RESEND_API_KEY,'Content-Type':'application/json','Idempotency-Key':'course-guest-alert/'+job.id},
-        body:JSON.stringify({from:env.ORDER_EMAIL_FROM,to:recipients,subject:'ECLADO｜課程收款需要確認',text})});
+        body:JSON.stringify({from:env.ORDER_EMAIL_FROM,to:recipients,subject:zero?'ECLADO｜全額折抵報名需要確認':'ECLADO｜課程收款需要確認',text})});
       if(response.ok)return 'accepted';
       const detail=await response.json().catch(()=>({}));
       return response.status===429||response.status>=500||response.status===409&&detail.name==='concurrent_idempotent_requests'?'retry':'permanent';

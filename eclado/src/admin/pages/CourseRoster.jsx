@@ -154,7 +154,9 @@ export default function CourseRoster({ course, destination, canNotify, onClose }
   const effectiveCount = data?.registrations.filter(item => ['active','pending'].includes(item.status)).length;
   const unpaidCount = data?.registrations.filter(item => item.status === 'pending' && ['pending','expired','hold'].includes(item.payment_status)).length;
   const visibleRegistrations = data?.registrations.filter(item => paymentFilter === 'all' || (paymentFilter === 'unpaid'
-    ? item.status === 'pending' && ['pending','expired','hold'].includes(item.payment_status) : item.payment_status === paymentFilter));
+    ? item.status === 'pending' && ['pending','expired','hold'].includes(item.payment_status)
+    : paymentFilter === 'coupon_full' ? item.full_discount
+      : paymentFilter === 'free' ? item.payment_status === 'free' && !item.full_discount : item.payment_status === paymentFilter));
 
   return (
     <section>
@@ -163,6 +165,7 @@ export default function CourseRoster({ course, destination, canNotify, onClose }
           <button className="procurement-back" type="button" disabled={busy} onClick={onClose}>← 返回課程列表</button>
           <h2>{course.name}</h2>
           {data && <p>已報名 {effectiveCount} 人 · 待付款／逾期 {unpaidCount} 人</p>}
+          {data?.registrations.some(item => item.coupon) && <p>全額折抵 {data.registrations.filter(item => item.full_discount && item.status !== 'cancelled').length} 人 · 師資免費 {data.registrations.filter(item => item.kind === 'instructor_self' && item.status !== 'cancelled').length} 人 · 師資權益免費 {data.registrations.filter(item => item.benefit_free && item.status !== 'cancelled').length} 人</p>}
         </div>
       </header>
       {notice && <p className="admin-course-feedback" role="status">{notice}</p>}
@@ -189,6 +192,7 @@ export default function CourseRoster({ course, destination, canNotify, onClose }
                 <option value="all">全部報名</option><option value="unpaid">待付款／逾期（待聯繫）</option>
                 <option value="expired">付款已逾期</option><option value="paid">已付款</option>
                 <option value="free">免費報名</option><option value="review">收款待人工確認</option>
+                <option value="coupon_full">全額折抵</option>
               </select>
             </label>
           </div>
@@ -199,8 +203,10 @@ export default function CourseRoster({ course, destination, canNotify, onClose }
                 {visibleRegistrations.map(item => (
                   <tr key={item.id}>
                     <td data-label="參加者"><strong>{item.name}</strong></td><td data-label="報名方式">{COURSE_PARTICIPANT_LABELS[item.kind]}{item.benefit_free && <small>師資權益免費報名</small>}</td><td data-label="報名者">{item.payer_name}{item.inviter_name && <small>邀請來源：{item.inviter_name}</small>}</td>
-                    <td data-label="訂單"><span title={item.order_id}>{item.order_id.slice(0, 8)}</span><br />{formatCoursePrice(item.order_total_twd)}</td>
-                    <td data-label="付款狀態"><span className={`procurement-status${item.payment_status === 'paid' ? ' status-received' : ''}`}>{COURSE_PAYMENT_LABELS[item.payment_status]}</span></td>
+                    <td data-label="訂單"><span title={item.order_id}>{item.order_id.slice(0, 8)}</span><br />{formatCoursePrice(item.order_total_twd)}
+                      {item.coupon && <small>訂單原價 {formatCoursePrice(item.original_twd)} · 折抵 {formatCoursePrice(item.discount_twd)}<br />優惠碼 {item.coupon.code}<br />此名額實付 {formatCoursePrice(item.net_amount_twd)}</small>}
+                    </td>
+                    <td data-label="付款狀態"><span className={`procurement-status${item.payment_status === 'paid' ? ' status-received' : ''}`}>{item.full_discount ? '全額折抵' : item.kind === 'instructor_self' ? '師資免費報名' : item.benefit_free ? '師資權益免費報名' : COURSE_PAYMENT_LABELS[item.payment_status]}</span></td>
                     <td data-label="報名狀態"><span className={`procurement-status ${item.status === 'active' ? 'status-received' : item.status === 'cancelled' ? 'status-cancelled' : 'status-pending'}`}>{COURSE_REGISTRATION_LABELS[item.status]}</span>{item.cancel_reason && <small>{item.cancel_reason}</small>}</td>
                     <td className="admin-course-table-actions" data-label="操作">
                       {(item.status === 'pending' || (!ended && item.status === 'active')) && (

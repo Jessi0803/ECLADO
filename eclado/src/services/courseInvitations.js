@@ -6,6 +6,7 @@ export async function getMyInvitation(courseId){const {data,error}=await supabas
 export async function invitationApi(action,body,guestToken){
  assertPaymentEnabled();const {data}=await supabase.auth.getSession();const token=data?.session?.access_token;
  const path=action==='register'?'/api/courses/invitations/register'
+   : action==='quote'?'/api/courses/invitations/quote'
    : /^(resume\/(request|exchange)|draft\/(start|status))$/.test(action)?'/api/courses/invitations/'+action
    : `/api/courses/payment/${action}`;
  let response;

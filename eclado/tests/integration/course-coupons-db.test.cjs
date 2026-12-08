@@ -1,0 +1,138 @@
+const {test}=require('node:test');
+const assert=require('node:assert/strict');
+const {randomUUID}=require('node:crypto');
+const {fixture}=require('../support/course-coupon-db.cjs');
+
+test('course coupon: server quote, atomic reservation, request replay and stale totals',{skip:!process.env.PGLITE_MODULE},async()=>{
+ const f=await fixture();try{
+  const c=await f.course(),p=await f.member('buyer@example.test','pro'),q=await f.coupon(c,{campaign:{total_usage_limit:1}});
+  await f.as(p);const quote=await f.scalar('select quote_course_coupon($1,1,$2) value',[c.id,q.code.toLowerCase()]);
+  assert.equal(quote.original_twd,1200);assert.equal(quote.total_twd,1000);
+  await assert.rejects(f.register(p,c,q.code,999),/重新套用/);
+  await f.db.exec('reset role');assert.equal((await f.query('select count(*) n from course_orders'))[0].n,0,'Stale quote rolls back enrollment and quota together');
+  const requestId=randomUUID(),order=await f.register(p,c,q.code,1000,{requestId});
+  assert.equal(order.total_twd,1000);assert.equal(order.discount_twd,200);assert.equal(order.original_twd,1200);
+  assert.equal(order.registrations[0].net_amount_twd,1000);
+  assert.equal((await f.register(p,c,q.code,1000,{requestId})).id,order.id);
+  const other=await f.member('other@example.test','pro');await assert.rejects(f.register(other,c,q.code,1000),/使用上限/);
+  await f.db.exec('reset role');assert.equal((await f.query('select count(*) n from course_coupon_redemptions'))[0].n,1);
+ }finally{await f.db.close();}
+});
+
+test('course coupon: full discount differs from instructor benefits; deterministic multi-seat allocation',{skip:!process.env.PGLITE_MODULE},async()=>{
+ const f=await fixture();try{
+  const c=await f.course(),q=await f.coupon(c,{activity:{discount_amount:1}});
+  const mixed=await f.register(f.teacher,c,q.code,2399,{people:[{full_name:'學生甲'},{full_name:'學生乙'}]});
+  assert.equal(mixed.registrations.filter(r=>r.kind==='instructor_self').length,1);
+  assert.deepEqual(mixed.registrations.filter(r=>r.kind==='delegated').map(r=>r.net_amount_twd).sort(),[1199,1200]);
+  assert.equal(mixed.registrations.reduce((n,r)=>n+r.net_amount_twd,0),2399);
+  const benefitCourse=await f.course(),student=await f.member('own-student-coupon@example.test'),binding=randomUUID();
+  await f.db.exec('reset role');await f.query('insert into instructor_student_bindings(id,student_id,instructor_id) values($1,$2,$3)',[binding,student,f.teacher]);
+  const benefitCoupon=await f.coupon(benefitCourse),benefit=await f.register(f.teacher,benefitCourse,benefitCoupon.code,1000,{people:[{binding_id:binding,benefit_free:true},{full_name:'付費學生'}]});
+  assert.equal(benefit.original_twd,1200);assert.equal(benefit.total_twd,1000);
+  assert.equal(benefit.registrations.find(r=>r.benefit_free).net_amount_twd,0);
+  assert.equal(benefit.registrations.find(r=>r.kind==='delegated'&&!r.benefit_free).net_amount_twd,1000);
+  const c2=await f.course(),p=await f.member('full@example.test','pro'),full=await f.coupon(c2,{activity:{benefit_type:'percentage_discount',discount_rate:0,discount_amount:0}});
+  const free=await f.register(p,c2,full.code,0);
+  assert.equal(free.status,'free');assert.equal(free.full_discount,true);assert.equal(free.registrations[0].status,'active');assert.equal(free.registrations[0].net_amount_twd,0);
+  await f.db.exec('reset role');assert.equal((await f.query('select count(*) n from course_payment_attempts'))[0].n,0);
+  await f.query('insert into course_meeting_details(course_id,zoom_url) values($1,$2)',[c2.id,'https://zoom.us/j/coupon-test']);
+  await f.as(p);assert.equal((await f.scalar('select get_my_course_orders($1) value',[c2.id])).zoom_url,'https://zoom.us/j/coupon-test');
+  await f.as(f.admin);const roster=await f.scalar('select get_admin_course_roster($1) value',[c2.id]);
+  assert.equal(roster.registrations[0].full_discount,true);assert.equal(roster.registrations[0].coupon.code,full.code);
+  assert.equal(await f.scalar('select queue_manual_course_notification($1,$2,$3,$4) value',[c2.id,randomUUID(),[free.registrations[0].id],'全額折抵同樣取得上課通知']),1);
+ }finally{await f.db.close();}
+});
+
+test('course coupon: role/member restrictions, guest privacy and management RLS',{skip:!process.env.PGLITE_MODULE},async()=>{
+ const f=await fixture();try{
+  const c=await f.course(),p=await f.member('selected@example.test','pro'),other=await f.member('outsider@example.test','pro');
+  const q=await f.coupon(c,{campaign:{audience_mode:'members',audience_roles:[],allow_guest:false,member_ids:[p]}});
+  await assert.rejects(f.rpc('quote_invited_course_coupon',{p_code:c.code,p_coupon_code:q.code,p_email:'selected@example.test'}),/此身分/);
+  await f.as(other);await assert.rejects(f.scalar('select quote_course_coupon($1,1,$2) value',[c.id,q.code]),/此身分/);
+  await assert.rejects(f.scalar('select get_admin_course_discounts() value'),/權限不足/);
+  assert.equal((await f.query('select * from course_discount_coupons')).length,0);
+  await assert.rejects(f.query('select * from course_coupon_redemptions'),/permission denied/);
+  await f.as(p);assert.equal((await f.scalar('select quote_course_coupon($1,1,$2) value',[c.id,q.code])).total_twd,1000);
+ }finally{await f.db.close();}
+});
+
+test('course coupon: cancellation releases pending quota; cutoff retains enrollment and releases reservation',{skip:!process.env.PGLITE_MODULE},async()=>{
+ const f=await fixture();try{
+  const c=await f.course(),q=await f.coupon(c,{campaign:{total_usage_limit:1}}),p=await f.member('cancel-coupon@example.test','pro');
+  const order=await f.register(p,c,q.code,1000);
+  await f.as(f.admin);await f.scalar('select cancel_course_registration($1,$2) value',[order.registrations[0].id,'客人要求取消']);
+  await f.db.exec('reset role');assert.equal((await f.query('select state from course_coupon_redemptions where order_id=$1',[order.id]))[0].state,'released');
+  const p2=await f.member('retained-coupon@example.test','pro'),second=await f.register(p2,c,q.code,1000);
+  await f.db.exec('reset role');await f.query("update course_orders set payment_due_at=now()-interval '1 minute' where id=$1",[second.id]);
+  await f.query("update course_coupon_redemptions set expires_at=now()-interval '1 minute' where order_id=$1",[second.id]);
+  assert.equal(await f.rpc('release_expired_course_coupon_redemptions'),1);
+  await f.db.exec('reset role');assert.equal((await f.query('select status from course_orders where id=$1',[second.id]))[0].status,'pending');
+  assert.equal((await f.query('select status from course_registrations where order_id=$1',[second.id]))[0].status,'pending');
+  await f.as(p2);assert.equal((await f.scalar('select get_my_course_orders($1) value',[c.id])).orders[0].status,'expired');
+ }finally{await f.db.close();}
+});
+
+test('course coupon: seat refunds cannot exceed net paid amount; instructor free receives no refund',{skip:!process.env.PGLITE_MODULE},async()=>{
+ const f=await fixture();try{
+  const c=await f.course(),q=await f.coupon(c),o=await f.register(f.teacher,c,q.code,2200,{people:[{full_name:'學生甲'},{full_name:'學生乙'}]});
+  await f.db.exec('reset role');await f.query("update course_orders set status='paid',paid_at=now() where id=$1",[o.id]);
+  const seat=o.registrations.find(r=>r.kind==='delegated');assert.equal(seat.net_amount_twd,1100);
+  await f.as(f.admin);await f.scalar('select cancel_course_registration($1,$2) value',[seat.id,'要求取消退款']);
+  await f.db.exec('reset role');const item=(await f.query('select id from course_manual_cases where registration_id=$1',[seat.id]))[0];
+  await f.as(f.admin);await assert.rejects(f.scalar('select resolve_course_case_and_record_refund($1,$2,$3) value',[item.id,'實際退費',1101]),/實付金額/);
+  await f.scalar('select resolve_course_case_and_record_refund($1,$2,$3) value',[item.id,'實際退費',1100]);
+  await f.db.exec('reset role');assert.equal((await f.query('select refund_twd from course_manual_cases where id=$1',[item.id]))[0].refund_twd,1100);
+  assert.equal((await f.query('select state from course_coupon_redemptions where order_id=$1',[o.id]))[0].state,'redeemed','Settled coupon is not reusable after a refund');
+  const own=o.registrations.find(r=>r.kind==='instructor_self');
+  await assert.rejects(f.query("insert into course_manual_cases(order_id,registration_id,kind,reason,refund_twd) values($1,$2,'cancelled_paid_registration','測試',1)",[o.id,own.id]),/實付金額/);
+ }finally{await f.db.close();}
+});
+
+test('course coupon: ordered activities, time and course scope, member and guest identity share quota',{skip:!process.env.PGLITE_MODULE},async()=>{
+ const f=await fixture();try{
+  const c=await f.course(),other=await f.course(),p=await f.member('shared-coupon@example.test','pro');
+  const a=await f.coupon(c,{activity:{benefit_type:'percentage_discount',discount_rate:0.833,discount_amount:0},campaign:{per_member_limit:1}});
+  const b=await f.coupon(c,{activity:{discount_amount:101}});
+  await f.db.exec('reset role');await f.query('update course_discount_coupons set promotion_ids=$1 where id=$2',[[a.activity,b.activity],a.id]);
+  await f.as(p);const quote=await f.scalar('select quote_course_coupon($1,1,$2) value',[c.id,a.code]);
+  assert.equal(quote.total_twd,899);assert.deepEqual(quote.adjustments.map(x=>x.discount_twd),[200,101]);
+  await assert.rejects(f.scalar('select quote_course_coupon($1,1,$2) value',[other.id,a.code]),/不適用/);
+  await f.db.exec('reset role');await f.query("update course_discount_coupons set start_at=now()+interval '1 hour' where id=$1",[a.id]);
+  await f.as(p);await assert.rejects(f.scalar('select quote_course_coupon($1,1,$2) value',[c.id,a.code]),/目前無法使用/);
+  await f.db.exec('reset role');await f.query('update course_discount_coupons set start_at=null where id=$1',[a.id]);
+  await f.register(p,c,a.code,899);
+  await assert.rejects(f.rpc('quote_invited_course_coupon',{p_code:c.code,p_coupon_code:a.code,p_email:'  SHARED-COUPON@example.test  '}),/有效的 Email/);
+  await assert.rejects(f.rpc('quote_invited_course_coupon',{p_code:c.code,p_coupon_code:a.code,p_email:'SHARED-COUPON@example.test'}),/使用上限/);
+ }finally{await f.db.close();}
+});
+
+test('course coupon migrations preserve existing non-coupon price, notices and shopping credit',{skip:!process.env.PGLITE_MODULE},async()=>{
+ const f=await fixture();try{
+  const c=await f.course(),p=await f.member('legacy-price@example.test','pro');
+  await f.as(p);const o=await f.scalar('select create_course_registration($1,$2,true,$3,1200) value',[c.id,randomUUID(),[]]);
+  assert.equal(o.total_twd,1200);assert.equal(o.discount_twd,0);assert.equal(o.coupon,null);
+  await f.db.exec('reset role');await f.query("update course_orders set status='paid',paid_at=now() where id=$1",[o.id]);
+  await f.query("update course_registrations set status='active',confirmed_at=now() where order_id=$1",[o.id]);
+  assert.equal((await f.query('select credit_amount from pending_course_shopping_credit where order_id=$1',[o.id]))[0].credit_amount,1200);
+  assert.equal((await f.query('select count(*) n from course_notice_recipients where course_id=$1',[c.id]))[0].n,1);
+  assert.equal((await f.query('select count(*) n from course_coupon_redemptions'))[0].n,0);
+ }finally{await f.db.close();}
+});
+
+test('course coupon: member payment validates net amount and redeems once, zero order cannot claim bank payment',{skip:!process.env.PGLITE_MODULE},async()=>{
+ const f=await fixture();try{
+  const c=await f.course(),p=await f.member('bank-net@example.test','pro'),q=await f.coupon(c),o=await f.register(p,c,q.code,1000);
+  const claim=await f.rpc('claim_course_payment',{p_order_id:o.id,p_payer_id:p,p_create:true,p_method:'card'});
+  assert.equal(claim.create_attempt,true);assert.equal(claim.summary.total_twd,1000);
+  await assert.rejects(f.rpc('confirm_course_payment',{p_provider_order_no:claim.provider_order_no,p_amount_cents:120000,p_transaction_no:'coupon-bank'}),/evidence mismatch/);
+  const paid=await f.rpc('confirm_course_payment',{p_provider_order_no:claim.provider_order_no,p_amount_cents:100000,p_transaction_no:'coupon-bank'});
+  assert.equal(paid.status,'paid');assert.equal(paid.registrations[0].status,'active');
+  assert.equal((await f.rpc('confirm_course_payment',{p_provider_order_no:claim.provider_order_no,p_amount_cents:100000,p_transaction_no:'coupon-bank'})).id,o.id);
+  await f.db.exec('reset role');assert.equal((await f.query('select state from course_coupon_redemptions where order_id=$1',[o.id]))[0].state,'redeemed');
+  assert.equal((await f.query('select credit_amount from pending_course_shopping_credit where order_id=$1',[o.id]))[0].credit_amount,1000);
+  const c2=await f.course(),q2=await f.coupon(c2,{activity:{discount_amount:1200}}),zero=await f.register(p,c2,q2.code,0);
+  const blocked=await f.rpc('claim_course_payment',{p_order_id:zero.id,p_payer_id:p,p_create:true,p_method:'card'});
+  assert.equal(blocked.create_attempt,false);assert.equal(blocked.eligible,false);
+ }finally{await f.db.close();}
+});

@@ -39,7 +39,8 @@ export async function uploadCourseImage(file) {
   return path;
 }
 
-export const createCourseRegistration = args => courseRpc('create_course_registration', args);
+export const createCourseRegistration = args => courseRpc(args.p_coupon_code ? 'create_course_registration_with_coupon' : 'create_course_registration', args);
+export const quoteCourseCoupon = args => courseRpc('quote_course_coupon', args);
 export const getMyCourseStudents = id => courseRpc('get_my_course_students', { p_course_id: id });
 export const getMyCourseOrders = id => courseRpc('get_my_course_orders', { p_course_id: id });
 export const getAdminCourseRoster = id => courseRpc('get_admin_course_roster', { p_course_id: id });

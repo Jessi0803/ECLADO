@@ -1,5 +1,8 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { getPublishedCourses, getMyCourseOrders, createCourseRegistration, getMyCourseStudents } from '../services/courses.js';
+import { getPublishedCourses, getMyCourseOrders, createCourseRegistration, getMyCourseStudents, quoteCourseCoupon } from '../services/courses.js';
+import { COURSE_COUPONS_ENABLED } from '../config/runtime.js';
+import useCourseCoupon from '../hooks/useCourseCoupon.js';
+import CourseCouponFields, { CourseDiscountSummary } from '../components/courses/CourseCouponFields.jsx';
 import { coursePayment } from '../services/coursePaymentApi.js';
 import { isCourseRegistrationOpen, courseRegistrationNotice, formatCoursePrice, getCoursePaymentDeadline, COURSE_PAYMENT_LABELS, COURSE_REGISTRATION_LABELS } from '../domain/courses.js';
 import { formatShoppingCreditDate } from '../domain/shoppingCredit.js';
@@ -160,12 +163,17 @@ function MemberRegistration({ courseId, role, userId }) {
   const ended = Date.parse(account?.ends_at || course?.ends_at) <= Date.now();
   const mayRegister = course && isCourseRegistrationOpen(course, now)
     && (instructor || (role === 'pro' && !hasSelf));
-  const total = (instructor ? rows.filter(row => !(row.mode === 'binding' && row.binding && row.benefitFree)).length : 1) * (course?.price_twd || 0);
+  const paidSeats = instructor ? rows.filter(row => !(row.mode === 'binding' && row.binding && row.benefitFree)).length : 1;
+  const baseTotal = paidSeats * (course?.price_twd || 0);
+  const coupon = useCourseCoupon({ enabled: COURSE_COUPONS_ENABLED, baseTotal, scopeKey: `${userId}:${courseId}:${paidSeats}`,
+    requestQuote: code => quoteCourseCoupon({ p_course_id: courseId, p_paid_seats: paidSeats, p_coupon_code: code }) });
+  const total = coupon.total;
   const paymentCutoffPassed = course && getCoursePaymentDeadline(course) <= now;
   const selectedMethod = paymentChoice === 'atm' && total > 30000 ? 'card' : paymentChoice;
 
   function submit(event) {
     event.preventDefault();
+    if (coupon.loading || coupon.hasUnapplied) { setError('請先套用優惠碼，或清除後繼續報名。'); return; }
     if (invalidStudent) { setError('選取的學生已報名，或暫時無法確認報名狀態，請重新選擇後再試。'); return; }
     const payload = {
       p_course_id: courseId,
@@ -174,6 +182,7 @@ function MemberRegistration({ courseId, role, userId }) {
         ? { binding_id: row.binding, ...(row.benefitFree ? { benefit_free: true } : {}) }
         : { full_name: row.name.trim() }),
       p_expected_price: course.price_twd,
+      ...(coupon.code ? { p_coupon_code: coupon.code, p_expected_total: total } : {}),
     };
     const fingerprint = JSON.stringify(payload);
     if (lastRequest.current?.fingerprint !== fingerprint) {
@@ -194,7 +203,7 @@ function MemberRegistration({ courseId, role, userId }) {
           if (mounted.current) { setStudents(updatedStudents.filter(student => student.student_name?.trim())); setStudentError(false); }
         } catch { if (mounted.current) setStudentError(true); }
       }
-      setNotice(order.status === 'free' ? '您的免費報名已成立。' :
+      setNotice(order.full_discount ? '您的報名已成立，本次使用優惠碼全額折抵。' : order.status === 'free' ? '您的免費報名已成立。' :
         payload.p_self && instructor ? '您的免費報名已成立。請為其他參加者完成付款。' : '報名已受理，請於開課前 30 分鐘完成付款。');
       if (order.status === 'pending') {
         setPaymentChoices(previous => ({ ...previous, [order.id]: selectedMethod }));
@@ -324,9 +333,11 @@ function MemberRegistration({ courseId, role, userId }) {
               </>
             ) : <p>美容師本人付費報名</p>}
             {paymentCutoffPassed && total > 0 && <p role="status">付費報名與付款已於開課前 30 分鐘截止，如需協助請聯繫客服。</p>}
-            <p className="course-registration-total">應付金額 <strong>{formatCoursePrice(total)}</strong></p>
+            <CourseCouponFields coupon={coupon} disabled={busy} />
+            <CourseDiscountSummary original={baseTotal} discount={coupon.quote?.discount_twd} total={total} />
+            {!instructor && coupon.quote && <p className="course-credit-note">{total===0?'本次全額折抵，無購物金回饋。':`預計回饋 ${formatCoursePrice(total)} 購物金，課程結束後依有效報名發放。`}</p>}
             {instructor && (
-              <p className="course-credit-note">預計回饋 {formatCoursePrice(total)} 購物金。課程結束後，依已付款且報名有效的付費代報名額發給付款會員；師資本人與使用師資權益的免費名額不計入。</p>
+              <p className="course-credit-note">{coupon.quote&&total===0?'本次全額折抵，無購物金回饋。':`預計回饋 ${formatCoursePrice(total)} 購物金。課程結束後，依已付款且報名有效的付費代報名額發給付款會員；師資本人與使用師資權益的免費名額不計入。`}</p>
             )}
             {total > 0 && course.shopping_credit_expires_on && (
               <p className="course-credit-note">課程購物金可用至 {formatShoppingCreditDate(course.shopping_credit_expires_on)} 當天（台灣時間）。</p>
@@ -337,7 +348,7 @@ function MemberRegistration({ courseId, role, userId }) {
                 <PaymentMethodOptions value={selectedMethod} unavailableMethod={total > 30000 ? 'atm' : undefined} onChange={setPaymentChoice} />
               </div>
             )}
-            <button className="course-action-primary" type="submit" disabled={invalidStudent || (total > 0 && paymentCutoffPassed) || (instructor && !rows.length && (!self || hasSelf))}>
+            <button className="course-action-primary" type="submit" disabled={coupon.loading || invalidStudent || (baseTotal > 0 && paymentCutoffPassed) || (instructor && !rows.length && (!self || hasSelf))}>
               {busy ? '處理中…' : total > 0 ? (selectedMethod === 'atm' ? '取得虛擬帳號' : '前往付款') : '確認報名'}
             </button>
           </fieldset>
@@ -363,7 +374,8 @@ function MemberRegistration({ courseId, role, userId }) {
             aria-label={order.id === paymentOrderId ? '接續付款' : undefined}>
             {order.id === paymentOrderId && order.status === 'pending' && <p role="status">{notice}</p>}
             <h3>{order.course_name}</h3>
-            <p>{COURSE_PAYMENT_LABELS[order.status]} · {order.status === 'pending' && '應付金額 '}{formatCoursePrice(order.total_twd)}</p>
+            <p>{order.full_discount ? '全額折抵' : COURSE_PAYMENT_LABELS[order.status]} · {order.status === 'pending' && '應付金額 '}{formatCoursePrice(order.total_twd)}</p>
+            {order.discount_twd > 0 && <p className="course-credit-note">原價 {formatCoursePrice(order.original_twd)} · 優惠折抵 {formatCoursePrice(order.discount_twd)} · 優惠碼 {order.coupon?.code}</p>}
             {order.status === 'pending' && order.payment_link_expires_at && Date.parse(order.payment_link_expires_at) <= now && <p>原付款連結或帳號已到期，訂單仍保留。點選下方按鈕確認付款狀態並繼續付款。</p>}
             {order.status === 'pending' && <p>您已報名，請於開課前 30 分鐘完成付款。付款完成後可取得上課連結。</p>}
             {order.status === 'pending' && <p>付款期限 {new Date(order.payment_due_at).toLocaleString('zh-TW', { timeZone: 'Asia/Taipei' })}（台北時間）</p>}

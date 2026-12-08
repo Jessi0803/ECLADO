@@ -35,6 +35,24 @@ test('exports pure helpers without starting the server', () => {
   }
 });
 
+test('RPC transport preserves structured course validation without changing existing diagnostic errors', async () => {
+  const originalFetch = global.fetch;
+  try {
+    global.fetch = async () => new Response(JSON.stringify({ code: '22023', message: '優惠碼無效或目前無法使用', details: 'private diagnostic' }), { status: 400 });
+    await assert.rejects(server.callSupabaseRpc('quote_invited_course_coupon', {}), error => {
+      assert.equal(error.rpcCode, '22023');
+      assert.equal(error.rpcMessage, '優惠碼無效或目前無法使用');
+      assert.equal(error.code, undefined, 'Existing consumers retain their original error handling');
+      assert.match(error.message, /Supabase quote_invited_course_coupon failed: 400/);
+      return true;
+    });
+    global.fetch = async () => new Response('Gateway unavailable', { status: 503 });
+    await assert.rejects(server.callSupabaseRpc('quote_invited_course_coupon', {}), error => {
+      assert.equal(error.rpcCode, undefined); assert.equal(error.rpcMessage, undefined); return true;
+    });
+  } finally { global.fetch = originalFetch; }
+});
+
 test('ORDER_CLEANUP_KEY 必須設定，且清理金鑰需完全一致', () => {
   const originalKey = process.env.ORDER_CLEANUP_KEY;
   delete process.env.ORDER_CLEANUP_KEY;

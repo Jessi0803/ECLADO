@@ -29,3 +29,19 @@ test('duplicate response does not expose the existing order or profile',async()=
 test('new passwordless guest receives first-password setup return, existing member keeps direct course login',async()=>{for(const existingMember of [false,true]){const f=fixture({existingMember});f.queue();assert.deepEqual(await f.service.dispatchActivation(),{state:'sent'});assert.equal(f.sent(),1);}});
 
 test('new guest marker is server-owned app metadata and creation never assigns a password or verified email',async()=>{let body;const clients=invitationAuthClients({url:'https://test.example',key:'test',fetchImpl:async(_url,init)=>{body=JSON.parse(init.body);return {ok:true,json:async()=>({id:uid})};}});await clients.authAdmin('create',{email:'student@example.test',name:'學生'});assert.deepEqual(body,{email:'student@example.test',email_confirm:false,app_metadata:{course_invitation_signup:true},user_metadata:{name:'學生'}});});
+
+test('coupon validation displays only the business message; database and gateway diagnostics remain private',async()=>{
+ for(const failure of [
+  {rpcCode:'22023',rpcMessage:'優惠碼無效或目前無法使用',message:'Supabase quote failed: private diagnostics'},
+  {rpcCode:'42501',rpcMessage:'private permission details',message:'internal error'},
+  {message:'Gateway network failure with private details'},
+ ]){
+  const routes={};createCourseInvitations({courseCouponsEnabled:true,rateLimit:async()=>true,
+   rpc:async()=>{throw failure;},authenticate:async()=>null}).mount({post:(path,handler)=>routes[path]=handler});
+  let status=200,result;const res={set(){},status(n){status=n;return this;},json(v){result=v;return this;}};
+  await routes['/api/courses/invitations/quote']({body:{code,couponCode:'LACAL200',email:'student@example.test'},headers:{}},res);
+  assert.equal(status,failure.rpcCode==='22023'?400:503);
+  assert.equal(result.error,failure.rpcCode==='22023'?'優惠碼無效或目前無法使用':'暫時無法確認優惠碼，請稍後再試。');
+  assert.doesNotMatch(JSON.stringify(result),/private|Supabase|Gateway/);
+ }
+});

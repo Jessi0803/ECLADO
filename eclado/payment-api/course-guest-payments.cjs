@@ -11,13 +11,20 @@ function createCourseGuestPayments(deps) {
   const origin=new URL(storefrontOrigin).origin;
   async function prepare(body,user=null) {
     if(!TOKEN.test(body.guestToken||''))throw Error('Invalid guest capability');
-    const result=await rpc('prepare_course_guest_payment',{
+    const coupon=typeof body.couponCode==='string'&&body.couponCode.trim();
+    if(coupon&&!deps.courseCouponsEnabled)throw Error('課程優惠碼尚未開放');
+    const result=await rpc(coupon?'prepare_course_guest_payment_with_coupon':'prepare_course_guest_payment',{
       p_code:body.code,p_name:body.name.trim(),p_email:user?.email||String(body.email||'').trim().toLowerCase(),
       p_session_hash:hash(body.guestToken),p_member_id:user?.id||null,
+      ...(coupon?{p_coupon_code:coupon,p_expected_total:body.expectedTotal}:{}),
     });
     if(result?.recovery_required){
       // Queue is durable. A failed delivery must not create a user or a second payment draft.
       try{await dispatchResume();}catch{/* Worker continues the durable job. */}
+    }
+    if(result?.draft?.full_discount&&result.draft.total_twd===0){
+      await fulfill(result.draft.id);
+      result.draft=await rpc('get_course_guest_draft',{p_id:result.draft.id,p_session_hash:hash(body.guestToken)});
     }
     return result;
   }
@@ -107,6 +114,10 @@ function createCourseGuestPayments(deps) {
       if(!await rateLimit(req,res,'course-guest-payment:'+action,action==='start'?20:45))return;
       try{
         const access=await authorized(req,req.body.draftId);if(!access)return res.status(401).json({error:'付款存取已到期，請透過 Email 索取續付連結。'});
+        if(access.draft.full_discount&&access.draft.total_twd===0){
+          await fulfill(access.draft.id);
+          return res.json({draft:await rpc('get_course_guest_draft',{p_id:access.draft.id,p_session_hash:access.sessionHash})});
+        }
         let claim=await rpc('claim_course_guest_payment',{p_id:access.draft.id,p_session_hash:access.sessionHash,p_create:action==='start'});
         if(!claim)return res.status(404).json({error:'找不到付款申請'});
         if(['paid','processing'].includes(claim.summary.status)){
@@ -191,6 +202,7 @@ function createCourseGuestPayments(deps) {
       if(result==='accepted')counts.admin_alert_sent++;else counts.admin_alert_failed++;
     }
     await rpc('cleanup_course_guest_payment_drafts',{});
+    if(deps.courseCouponsEnabled)await rpc('release_expired_course_coupon_redemptions',{});
     return {status:'complete',...counts};
   }
   return {mount,prepare,fulfill,reconcile,reconcileIfKnown,dispatchResume,maintenance};

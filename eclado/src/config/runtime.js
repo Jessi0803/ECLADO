@@ -32,6 +32,7 @@ export const PAYMENT_ENABLED = paymentMode !== 'disabled';
 export const PAYMENT_API_URL = String(import.meta.env.VITE_PAYMENT_API_URL || DEFAULT_PAYMENT_API_URL).trim().replace(/\/$/, '');
 export const PAYMENT_NOTIFY_URL = String(import.meta.env.VITE_PAYMENT_NOTIFY_URL || DEFAULT_PAYMENT_NOTIFY_URL).trim();
 export const LINE_LOGIN_ENABLED = String(import.meta.env.VITE_LINE_LOGIN_ENABLED ?? (isProduction ? 'true' : 'false')).trim().toLowerCase() === 'true';
+export const COURSE_COUPONS_ENABLED = String(import.meta.env.VITE_COURSE_COUPONS_ENABLED || 'false').trim().toLowerCase() === 'true';
 
 export function assertPaymentEnabled() {
   if (!PAYMENT_ENABLED) {

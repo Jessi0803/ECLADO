@@ -373,7 +373,17 @@ async function callSupabaseRpc(name, body) {
   });
   const text = await response.text();
   if (!response.ok) {
-    throw new Error(`Supabase ${name} failed: ${response.status} ${text}`);
+    const error = new Error(`Supabase ${name} failed: ${response.status} ${text}`);
+    // Preserve diagnostics for existing callers, with separate structured
+    // fields so course forms can distinguish business validation from outages.
+    try {
+      const detail = JSON.parse(text);
+      if (typeof detail?.code === 'string' && typeof detail?.message === 'string') {
+        error.rpcCode = detail.code;
+        error.rpcMessage = detail.message;
+      }
+    } catch { /* Non-JSON gateway failures remain generic. */ }
+    throw error;
   }
   return text ? JSON.parse(text) : null;
 }
@@ -1417,6 +1427,7 @@ let courseInvitations = null;
 const invitationClients = invitationAuthClients({url:supabaseUrl,key:supabaseServiceKey});
 const courseGuestDrafts = process.env.COURSE_INVITATIONS_ENABLED === 'true' && process.env.COURSE_GUEST_DRAFTS_ENABLED === 'true'
  ? createCourseGuestPayments({
+  courseCouponsEnabled:process.env.COURSE_COUPONS_ENABLED==='true',
   rpc:callSupabaseRpc,authenticate:getSupabaseAuthUser,rateLimit:enforceSharedRateLimit,
   authAdmin:invitationClients.authAdmin,storefrontOrigin:courseStorefrontOrigin,
   resumeSecret:process.env.COURSE_GUEST_RESUME_SECRET,sendResume:createGuestCourseMailer(),sendAdminAlert:createGuestCourseAdminMailer(),
@@ -1428,6 +1439,7 @@ const courseGuestDrafts = process.env.COURSE_INVITATIONS_ENABLED === 'true' && p
  }) : null;
 courseGuestDrafts?.mount(app);
 courseInvitations = process.env.COURSE_INVITATIONS_ENABLED === 'true' ? createCourseInvitations({
+  courseCouponsEnabled:process.env.COURSE_COUPONS_ENABLED==='true',
   rpc:callSupabaseRpc,authenticate:getSupabaseAuthUser,rateLimit:enforceSharedRateLimit,
   ...invitationClients,storefrontOrigin:courseStorefrontOrigin,guestDraftPayments:courseGuestDrafts,
 }) : null;
@@ -2007,6 +2019,7 @@ module.exports = {
   isPendingLike,
   getSinopacPaymentError,
   callOrderApi,
+  callSupabaseRpc,
   buildCreateBody,
   buildAuthoritativeCreateBody,
   formatSinopacDeadline,

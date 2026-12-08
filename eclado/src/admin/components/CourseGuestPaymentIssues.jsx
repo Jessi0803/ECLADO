@@ -28,15 +28,16 @@ export default function CourseGuestPaymentIssues({ courseId = null, onOpenCourse
     finally { operation.current = false; if (mounted.current) setBusy(false); }
   }
   if (!rows.length && !error && !selected) return null;
-  return <section className="procurement-section-card admin-course-guest-issues" aria-label="已收款待處理">
-    <h3>已收款待處理（{rows.length} 筆）</h3>
-    <p>這些付款已保留收款紀錄，請勿要求學員再次付款。未付款申請不列入此處或報名名單。</p>
+  const hasZero = rows.some(item => item.amount_twd === 0);
+  return <section className="procurement-section-card admin-course-guest-issues" aria-label={hasZero ? '報名待處理' : '已收款待處理'}>
+    <h3>{hasZero ? '報名待處理' : '已收款待處理'}（{rows.length} 筆）</h3>
+    <p>{hasZero ? '包含全額折抵的報名建立異常，請確認後重新處理；零元報名不需付款。' : '這些付款已保留收款紀錄，請勿要求學員再次付款。未付款申請不列入此處或報名名單。'}</p>
     {error && <p className="procurement-error" role="alert">{error}</p>}
-    <button className="admin-secondary-btn" type="button" disabled={busy} onClick={() => setRequest(n => n + 1)}>重新查詢收款異常</button>
+    <button className="admin-secondary-btn" type="button" disabled={busy} onClick={() => setRequest(n => n + 1)}>{hasZero ? '重新查詢報名異常' : '重新查詢收款異常'}</button>
     <ul className="admin-course-cases">{rows.map(item => <li key={item.id}>
-      <strong>{labels[item.reason] || '收款需要確認'}</strong>
+      <strong>{item.amount_twd === 0 ? '全額折抵，報名建立需要確認' : labels[item.reason] || '收款需要確認'}</strong>
       <p>{item.course_name} · {formatCoursePrice(item.amount_twd)}</p><p>{item.name} · {item.email}</p>
-      <p>付款申請：{item.draft_id} · 收款確認：{new Date(item.paid_at).toLocaleString('zh-TW', { timeZone: 'Asia/Taipei' })}</p>
+      <p>{item.amount_twd === 0 ? '報名申請' : '付款申請'}：{item.draft_id}{item.paid_at && ` · 收款確認：${new Date(item.paid_at).toLocaleString('zh-TW', { timeZone: 'Asia/Taipei' })}`}</p>
       {item.provider_order_no && <p>銀行付款單號：{item.provider_order_no}</p>}
       <div className="admin-course-actions">
         {onOpenCourse && <button className="admin-secondary-btn" type="button" onClick={() => onOpenCourse(item.course_id)}>查看該課程</button>}
