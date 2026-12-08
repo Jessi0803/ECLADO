@@ -614,6 +614,20 @@ test('商品、訂單與會員列表響應式切換，詳情使用抽屜且不�
   await openAdminSection(page, /訂單管理/);
   await expect(page.getByRole('heading', { name: '訂單管理', exact: true })).toBeVisible();
   await assertResponsiveList();
+  const orderViewport = page.viewportSize()!;
+  if (orderViewport.width <= 900) await page.setViewportSize({ ...orderViewport, width: 320 });
+  const search = page.getByRole('searchbox', { name: '搜尋訂單' });
+  for (const label of ['批次編輯', '結束編輯']) {
+    const button = page.getByRole('button', { name: label, exact: true });
+    await expect(button).toBeVisible();
+    const inputBox = (await search.boundingBox())!;
+    const buttonBox = (await button.boundingBox())!;
+    expect(Math.abs(inputBox.y + inputBox.height / 2 - buttonBox.y - buttonBox.height / 2)).toBeLessThan(1);
+    expect(inputBox.x + inputBox.width).toBeLessThan(buttonBox.x);
+    expect(buttonBox.x + buttonBox.width).toBeLessThanOrEqual(page.viewportSize()!.width);
+    await button.click();
+  }
+  if (orderViewport.width <= 900) await page.setViewportSize(orderViewport);
   await page.getByText('E2E-ORDER-001').first().click();
   await assertDrawer('訂單詳情');
   const orderDialog = page.getByRole('dialog', { name: '訂單詳情' });
@@ -746,8 +760,12 @@ test('訂單列表由伺服器分頁與搜尋，啟動不讀明細或完整資�
   await expect(table.locator('tr')).toHaveCount(50);
   await expect(page.getByRole('navigation',{name:'訂單分頁'})).toContainText('共 63 筆 · 第 1 / 2 頁');
   expect(detailReads).toBe(0); expect(fullReads).toBe(0);
+  await page.getByRole('button', { name: '批次編輯', exact: true }).click();
+  await page.getByRole('checkbox', { name: '全選本頁' }).check();
+  await expect(page.getByText('已選 50 筆')).toBeVisible();
   await page.getByRole('button',{name:'下一頁',exact:true}).click();
   await expect(table.locator('tr')).toHaveCount(13);
+  await expect(page.getByText('已選 0 筆')).toBeVisible();
   await expect(page.getByText('PAGE-062',{exact:true})).toBeVisible();
   await expect(page.getByRole('button',{name:'下一頁',exact:true})).toBeDisabled();
   await page.getByLabel('搜尋訂單',{exact:true}).fill('PAGE-001');
@@ -758,6 +776,145 @@ test('訂單列表由伺服器分頁與搜尋，啟動不讀明細或完整資�
   await page.getByText('PAGE-001',{exact:true}).click();
   await expect(page.getByRole('dialog',{name:'訂單詳情'}).getByText('商品明細',{exact:true})).toBeVisible();
   expect(detailReads).toBe(1); expect(fullReads).toBe(0);
+});
+
+test('訂單多選更新前須確認，逐筆寫入並回報部分失敗', async ({ page }) => {
+  const rows = ['BULK-OK', 'BULK-STALE', 'BULK-BLOCKED', 'BULK-CURRENT', 'BULK-HISTORY'].map((id, index) => ({
+    ...adminOrderRows[0], id, status: index === 3 ? 'preparing' : 'paid',
+    order_source: index === 4 ? 'historical_manual' : 'online',
+  }));
+  const writes: string[] = [];
+  await mockAdminApis(page, {
+    orders: rows, onOrderUpdate: (_, url) => writes.push(new URL(url).searchParams.get('id') || ''),
+  });
+  await page.route('**/rest/v1/orders?**', async route => {
+    const query = new URL(route.request().url()).searchParams;
+    if (route.request().method() === 'PATCH' && query.get('id') === 'eq.BULK-BLOCKED') {
+      return route.fulfill({ status: 400, json: { message: '庫存規則阻擋此更新' } });
+    }
+    if (route.request().method() === 'PATCH' && query.get('id') === 'eq.BULK-STALE') {
+      expect(query.get('status')).toBe('eq.paid');
+      return route.fulfill({ json: [] });
+    }
+    await route.fallback();
+  });
+  await page.goto('/admin');
+  await openAdminSection(page, /訂單管理/);
+  const edit = page.getByRole('button', { name: '批次編輯', exact: true });
+  const finish = page.getByRole('button', { name: '結束編輯', exact: true });
+  const firstOrder = page.getByRole('checkbox', { name: '選取訂單 BULK-OK' });
+  const selectPage = page.getByRole('checkbox', { name: '全選本頁' });
+  await expect(edit).toHaveAttribute('aria-expanded', 'false');
+  await expect(firstOrder).toHaveCount(0);
+  await expect(selectPage).toHaveCount(0);
+  await edit.click();
+  await expect(finish).toHaveAttribute('aria-expanded', 'true');
+  await firstOrder.check();
+  await finish.click();
+  await expect(firstOrder).toHaveCount(0);
+  await expect(selectPage).toHaveCount(0);
+  await edit.click();
+  await expect(firstOrder).not.toBeChecked();
+  await firstOrder.check();
+  await expect(page.getByRole('dialog', { name: '訂單詳情' })).toHaveCount(0);
+  await expect(selectPage).toHaveJSProperty('indeterminate', true);
+  await selectPage.check();
+  await expect(page.getByText('已選 4 筆')).toBeVisible();
+  await expect(page.getByRole('checkbox', { name: '選取訂單 BULK-HISTORY' })).toHaveCount(0);
+  await page.getByRole('combobox', { name: '批次目標狀態' }).selectOption('preparing');
+  const update = page.getByRole('button', { name: '批次更新' });
+  const dialog = page.getByRole('dialog', { name: '確認批次更新訂單狀態' });
+  await update.click();
+  await expect(dialog).toContainText('將 3 筆訂單改為「備貨中」');
+  await dialog.getByRole('button', { name: '返回' }).click();
+  await expect(dialog).toBeHidden();
+  expect(writes).toEqual([]);
+
+  await update.click();
+  await dialog.getByRole('button', { name: '確認更新' }).click();
+  await expect(page.getByText(/成功 1 筆，失敗 2 筆/)).toBeVisible();
+  await expect(page.getByText(/BULK-STALE：訂單已變更/)).toBeVisible();
+  await expect(page.getByText('BULK-BLOCKED：庫存規則阻擋此更新')).toBeVisible();
+  await expect(page.getByRole('row').filter({ hasText: 'BULK-OK' }).getByRole('combobox')).toHaveValue('preparing');
+  await expect(page.getByText('已選 2 筆')).toBeVisible();
+  expect(writes).toEqual(['eq.BULK-OK']);
+
+  await page.getByRole('button', { name: '已付款', exact: true }).click();
+  await expect(page.getByRole('checkbox', { name: '選取訂單 BULK-BLOCKED' })).not.toBeChecked();
+  await expect(page.getByText('已選 0 筆')).toBeVisible();
+});
+
+test('訂單批次出貨逐筆使用托運單號，缺少單號時保留原狀態', async ({ page }) => {
+  const orders = ['BULK-SHIP', 'BULK-NO-TRACKING', 'BULK-PICKUP'].map(id => ({
+    ...adminOrderRows[1], id, status: 'preparing', tracking: '',
+    fulfillment_method: id === 'BULK-PICKUP' ? 'onsite_pickup' : 'delivery',
+  }));
+  const notices: Record<string, unknown>[] = [];
+  await mockAdminApis(page, { orders, onLinePush: body => notices.push(body) });
+  await page.goto('/admin');
+  await openAdminSection(page, /訂單管理/);
+  await page.getByRole('button', { name: '批次編輯', exact: true }).click();
+  await page.getByRole('checkbox', { name: '全選本頁' }).check();
+  const target = page.getByRole('combobox', { name: '批次目標狀態' });
+  await expect(target.locator('option[value="shipped"]')).toHaveCount(0);
+  await page.getByRole('checkbox', { name: '選取訂單 BULK-PICKUP' }).uncheck();
+  await target.selectOption('shipped');
+  await page.getByRole('button', { name: '批次更新' }).click();
+  const dialog = page.getByRole('dialog', { name: '確認批次更新訂單狀態' });
+  await dialog.getByLabel('BULK-SHIP', { exact: true }).fill('SF987654321');
+  await dialog.getByRole('button', { name: '確認更新' }).click();
+  await expect(page.getByText(/成功 1 筆，失敗 1 筆/)).toBeVisible();
+  await expect(page.getByText(/BULK-NO-TRACKING：請先輸入順豐托運單號/)).toBeVisible();
+  await expect(page.getByRole('row').filter({ hasText: 'BULK-NO-TRACKING' }).getByRole('combobox')).toHaveValue('preparing');
+  expect(notices).toEqual([expect.objectContaining({ orderId: 'BULK-SHIP', tracking: 'SF987654321', type: 'shipment' })]);
+});
+
+test('訂單批次標記已付款會先按個別訂單確認收款，再嘗試更新狀態', async ({ page }) => {
+  const orders = [
+    { ...adminOrderRows[0], status: 'unpaid' },
+    { ...adminOrderRows[1], status: 'unpaid' },
+  ];
+  const actions: string[] = [];
+  await mockAdminApis(page, {
+    orders,
+    onOrderUpdate: (_, url) => {
+      const query = new URL(url).searchParams;
+      actions.push(`更新:${query.get('id')}:${query.get('status')}`);
+    },
+  });
+  await page.route('**/rest/v1/rpc/get_admin_reward_payment_requirement', route =>
+    route.fulfill({ json: { applicable: true, confirmed: false } }));
+  await page.route('**/rest/v1/rpc/confirm_admin_instructor_reward_payment', route => {
+    const body = route.request().postDataJSON();
+    expect(body.p_confirmed).toBe(true);
+    actions.push(`收款:${body.p_order_id}`);
+    return body.p_order_id === orders[1].id
+      ? route.fulfill({ status: 400, json: { message: '收款確認失敗' } })
+      : route.fulfill({ json: { confirmed: true } });
+  });
+  await page.goto('/admin');
+  await openAdminSection(page, /訂單管理/);
+  await page.getByRole('button', { name: '批次編輯', exact: true }).click();
+  await page.getByRole('checkbox', { name: '全選本頁' }).check();
+  await page.getByRole('combobox', { name: '批次目標狀態' }).selectOption('paid');
+  await page.getByRole('button', { name: '批次更新' }).click();
+  const dialog = page.getByRole('dialog', { name: '確認批次更新訂單狀態' });
+  await expect(dialog).toContainText('請確認每筆訂單均已收到全額應付款項');
+  expect(actions).toEqual([]);
+  await dialog.getByRole('button', { name: '確認更新' }).click();
+  await expect(page.getByText(/成功 1 筆，失敗 1 筆/)).toBeVisible();
+  await expect(page.getByText('E2E-ORDER-002：收款確認失敗', { exact: true })).toBeVisible();
+  expect(actions).toEqual(['收款:E2E-ORDER-001', '更新:eq.E2E-ORDER-001:eq.unpaid', '收款:E2E-ORDER-002']);
+});
+
+test('僅有訂單讀取權限時不顯示訂單多選操作', async ({ page }) => {
+  await mockAdminApis(page, { backofficeAccess: { role: 'order_staff', permissions: ['orders.read'] } });
+  await page.goto('/admin');
+  await openAdminSection(page, /訂單管理/);
+  await expect(page.getByText('E2E-ORDER-001', { exact: true })).toBeVisible();
+  await expect(page.getByRole('button', { name: '批次編輯', exact: true })).toHaveCount(0);
+  await expect(page.getByRole('group', { name: '訂單批次操作' })).toHaveCount(0);
+  await expect(page.getByRole('checkbox', { name: /選取訂單/ })).toHaveCount(0);
 });
 
 test('只有訂單權限時不讀取會員選單或顯示歸戶操作', async ({ page }) => {
@@ -889,7 +1046,7 @@ test('代客訂單退貨須在頁面內確認，取消維持原狀態', async ({
   await expect(confirmation).toBeVisible();
   await expect(confirmation.getByText(order.id, { exact: false })).toBeVisible();
   await expect(confirmation.getByText(/回補此訂單已扣除的庫存/)).toBeVisible();
-  await expect(confirmation.getByText(/已使用的金額會退回會員帳戶/)).toBeVisible();
+  await expect(confirmation.getByText(/仍在原效期內的金額會退回會員帳戶/)).toBeVisible();
   await expect(confirmation.getByText(/代客單標記退貨後，無法直接改回已出貨/)).toBeVisible();
   await expect(listStatus).toHaveValue('shipped');
   expect(updates).toEqual([]);

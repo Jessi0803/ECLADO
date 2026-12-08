@@ -599,6 +599,51 @@ input, select, textarea { font-family: var(--font); }
 .order-return-actions { display: flex; justify-content: flex-end; flex-wrap: wrap; gap: 8px; margin-top: 20px; }
 .order-return-actions button { min-height: 44px; }
 
+.order-search-toolbar, .order-bulk-toolbar, .order-bulk-actions, .order-bulk-select-page {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.order-search-toolbar { justify-content: space-between; flex-wrap: nowrap; gap: 12px; margin-bottom: 16px; }
+.order-search-toolbar input { min-width: 0; }
+.order-search-toolbar button { flex: none; margin-inline-start: auto; }
+.order-bulk-toolbar { margin-bottom: 12px; gap: 8px 16px; font-size: 12px; color: var(--mid); }
+.order-bulk-actions { margin-inline-start: auto; }
+.order-bulk-select-page { min-height: 38px; color: var(--dark); cursor: pointer; }
+.order-bulk-toolbar input[type="checkbox"], .order-bulk-checkbox input { margin: 0; accent-color: var(--dark); }
+.order-bulk-checkbox {
+  display: inline-flex;
+  align-items: center;
+  justify-content: flex-start;
+  width: 26px;
+  min-height: 26px;
+  vertical-align: middle;
+  cursor: pointer;
+}
+.order-bulk-actions select, .order-status-tracking input {
+  min-height: 38px;
+  padding: 8px 10px;
+  border: 1px solid var(--border);
+  background: var(--white);
+  color: var(--dark);
+  font-size: 12px;
+}
+.order-bulk-result { margin-bottom: 12px; overflow-wrap: anywhere; }
+.order-bulk-result ul { margin: 6px 0; padding-inline-start: 1.3em; }
+.order-status-dialog { margin: auto; width: calc(100% - 32px); max-height: calc(100% - 32px); }
+.order-status-dialog::backdrop { background: rgba(0, 0, 0, 0.42); }
+.order-status-dialog p + p { margin-top: 8px; }
+.order-status-tracking { display: grid; gap: 8px; margin-top: 12px; }
+.order-status-tracking label { display: grid; gap: 4px; font-size: 12px; }
+.order-status-tracking input { width: 100%; }
+
+@media (max-width: 700px) {
+  .order-bulk-actions { width: 100%; margin-inline-start: 0; }
+  .order-bulk-actions select { flex: 1; min-width: 0; }
+  .order-bulk-checkbox { width: 34px; min-height: 34px; }
+}
+
 /* 訂單隨貨明細：以獨立 portal 預覽，列印時完全隔離後台介面。 */
 .order-print-overlay {
   position: fixed; inset: 0; z-index: 1000; overflow: auto;

@@ -392,9 +392,16 @@ export default function AdminApp({ adminEmail, adminUserId, backofficeAccess, on
     if (page !== 'orders') setOrdersDefaultFilter('all');
   }, [page]);
 
-  async function persistOrderPatch(id, patch) {
-    const { error } = await supabase.from('orders').update(patch).eq('id', id);
-    if (error) throw error;
+  async function persistOrderPatch(id, patch, { expectedStatus } = {}) {
+    const request = supabase.from('orders').update(patch).eq('id', id);
+    if (expectedStatus) {
+      const { data, error } = await request.eq('status', expectedStatus).select('id').maybeSingle();
+      if (error) throw error;
+      if (!data) throw new Error('訂單已變更或目前無法更新，請核對最新狀態。');
+    } else {
+      const { error } = await request;
+      if (error) throw error;
+    }
     const localPatch = {
       ...patch,
       ...('shipping_carrier' in patch ? { shippingCarrier: patch.shipping_carrier || '' } : {}),
@@ -771,7 +778,7 @@ export default function AdminApp({ adminEmail, adminUserId, backofficeAccess, on
     switch (page) {
       case 'courses': return <AdminCoursesPage canNotify={hasPermission(BACKOFFICE_PERMISSIONS.NOTIFICATIONS_SEND)} />;
       case 'dashboard': return <Dashboard summary={dashboard} loading={dashboardLoading} error={dashboardError} onRetry={fetchDashboard} adminEmail={adminEmail} onGoToPendingMembers={() => { setMembersDefaultFilter('app_pending'); setPage('members'); }} onGoToOrders={() => { setOrdersDefaultFilter('all'); setPage('orders'); }} onGoToAnalytics={canAccessBackofficePage(backofficeAccess, 'analytics') ? () => setPage('analytics') : undefined} />;
-      case 'orders': return <Orders refreshVersion={orderRefreshVersion} persistOrderPatch={persistOrderPatch} onSaveInvoiceNumber={saveOrderInvoiceNumber} onDeleteCancelledOrder={deleteCancelledOrder} onCancelHistoricalOrder={cancelHistoricalOrder} onAssignGuestOrder={canWriteOrders && canWriteMembers && canReadMembers ? assignGuestOrderToMember : null} defaultFilter={ordersDefaultFilter} focusOrderId={crossLink?.orderId || ''} backToMember={crossLink?.backMemberId ? { id: crossLink.backMemberId, name: crossLink.backMemberName } : null} onOpenMember={canReadMembers ? openMemberFromOrder : null} onClearCrossLink={() => setCrossLink(null)} onCreateAssistedOrder={canCreateAssistedOrder ? ()=>openAssistedOrder() : null} canConfirmPayments={canWriteOrders && ['admin','super_admin'].includes(backofficeAccess?.role)} />;
+      case 'orders': return <Orders refreshVersion={orderRefreshVersion} persistOrderPatch={persistOrderPatch} onSaveInvoiceNumber={saveOrderInvoiceNumber} onDeleteCancelledOrder={deleteCancelledOrder} onCancelHistoricalOrder={cancelHistoricalOrder} canWriteOrders={canWriteOrders} onAssignGuestOrder={canWriteOrders && canWriteMembers && canReadMembers ? assignGuestOrderToMember : null} defaultFilter={ordersDefaultFilter} focusOrderId={crossLink?.orderId || ''} backToMember={crossLink?.backMemberId ? { id: crossLink.backMemberId, name: crossLink.backMemberName } : null} onOpenMember={canReadMembers ? openMemberFromOrder : null} onClearCrossLink={() => setCrossLink(null)} onCreateAssistedOrder={canCreateAssistedOrder ? ()=>openAssistedOrder() : null} canConfirmPayments={canWriteOrders && ['admin','super_admin'].includes(backofficeAccess?.role)} />;
       case 'reward_management':
       case 'withdrawals':
       case 'reward_notifications':

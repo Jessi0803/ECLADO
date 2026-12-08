@@ -1788,9 +1788,12 @@ export async function mockEcladoApis(page: Page, options: MockEcladoApiOptions =
       const body = route.request().postDataJSON();
       options.onOrderUpdate?.(body, route.request().url());
       if (options.orderWriteError) return json(route, { message: options.orderWriteError }, 400);
-      const targetId = new URL(route.request().url()).searchParams.get('id')?.replace(/^eq\./,'');
-      const saved = orders.find(row => row.id === targetId);
+      const query = new URL(route.request().url()).searchParams;
+      const targetId = query.get('id')?.replace(/^eq\./, '');
+      const expectedStatus = query.get('status')?.replace(/^eq\./, '');
+      const saved = orders.find(row => row.id === targetId && (!expectedStatus || row.status === expectedStatus));
       if (saved) Object.assign(saved,body);
+      if (query.get('select') === 'id') return json(route, saved ? [{ id: saved.id }] : []);
       return json(route, [{ ...body }]);
     }
     return json(route, []);

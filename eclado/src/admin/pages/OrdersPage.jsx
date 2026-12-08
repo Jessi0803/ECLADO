@@ -4,7 +4,8 @@ import OrderPriceAdjustments from '../../components/OrderPriceAdjustments.jsx';
 import { getPaymentStateLabel, PAYMENT_METHODS } from '../../domain/payments.js';
 import { SF_EXPRESS_TRACKING_URL } from '../../domain/shipping.js';
 import { supabase } from '../../services/supabase.js';
-import { PaymentStateBadge, STATUS_MAP, StatusSelect, TypeBadge } from '../components/StatusIndicators.jsx';
+import { getOrderStatusOptions, PaymentStateBadge, STATUS_MAP, StatusSelect, TypeBadge } from '../components/StatusIndicators.jsx';
+import OrderBulkStatusDialog from '../components/OrderBulkStatusDialog.jsx';
 import OrderMemberAssignmentDialog from '../components/OrderMemberAssignmentDialog.jsx';
 import OrderPrintPreview from '../components/OrderPrintPreview.jsx';
 import PaymentDiagnostics from '../components/PaymentDiagnostics.jsx';
@@ -47,6 +48,14 @@ function matchesStatusFilter(order, filter) {
   if (filter === 'shipped') return ['shipped', 'ready_for_pickup'].includes(order.status);
   if (filter === 'delivered') return ['delivered', 'picked_up'].includes(order.status);
   return order.status === filter;
+}
+
+function canSelectOrder(order) {
+  return order.orderSource !== 'historical_manual' && order.status !== 'cancelled';
+}
+
+function canSetOrderStatus(order, status) {
+  return status === 'cancelled' || getOrderStatusOptions(order).includes(status);
 }
 
 function formatNotificationTime(value) {
@@ -163,7 +172,7 @@ function ReturnConfirmation({ order, trigger, onCancel, onConfirm }) {
   );
 }
 
-export default function Orders({ refreshVersion = 0, persistOrderPatch: persistOrderPatchRemote, onSaveInvoiceNumber, onDeleteCancelledOrder, onCancelHistoricalOrder, onAssignGuestOrder, defaultFilter = 'all', focusOrderId = '', backToMember = null, onOpenMember, onClearCrossLink, onCreateAssistedOrder, canConfirmPayments = false }) {
+export default function Orders({ refreshVersion = 0, persistOrderPatch: persistOrderPatchRemote, onSaveInvoiceNumber, onDeleteCancelledOrder, onCancelHistoricalOrder, onAssignGuestOrder, defaultFilter = 'all', focusOrderId = '', backToMember = null, onOpenMember, onClearCrossLink, onCreateAssistedOrder, canWriteOrders = false, canConfirmPayments = false }) {
   const [assistedUrl,setAssistedUrl] = useState('');
   const [assistedRecord,setAssistedRecord] = useState(null);
   const [assistedError,setAssistedError] = useState('');
@@ -181,6 +190,13 @@ export default function Orders({ refreshVersion = 0, persistOrderPatch: persistO
   const [loadingMembers, setLoadingMembers] = useState(false);
   const [actionOrderId, setActionOrderId] = useState('');
   const [pendingReturn, setPendingReturn] = useState(null);
+  const [editingBulk, setEditingBulk] = useState(false);
+  const [checkedOrderIds, setCheckedOrderIds] = useState([]);
+  const [bulkTarget, setBulkTarget] = useState('');
+  const [bulkConfirmation, setBulkConfirmation] = useState(null);
+  const [bulkProgress, setBulkProgress] = useState(null);
+  const [bulkResult, setBulkResult] = useState(null);
+  const selectPageCheckbox = useRef(null);
   const detailRequest = useRef(0);
   const actionLock = useRef(false);
   const invalidateOrders = () => setRevision(value => value + 1);
@@ -210,6 +226,8 @@ export default function Orders({ refreshVersion = 0, persistOrderPatch: persistO
   const [assignmentOpen, setAssignmentOpen] = useState(false);
   const [assignmentNotice, setAssignmentNotice] = useState('');
   const [printOrder, setPrintOrder] = useState(null);
+  const statusBusy = !!actionOrderId || !!bulkProgress;
+  const bulkDisabled = statusBusy || !!pendingReturn || !!selectedId || searchInput.trim() !== search;
   const focusedOrderRef = useRef('');
   const closeDetails = usePanelHistory(!!selectedId, () => {
     setPendingReturn(null);
@@ -239,6 +257,32 @@ export default function Orders({ refreshVersion = 0, persistOrderPatch: persistO
   const listError = listState.key === queryKey ? listState.error : '';
   const listLoading = !pageData && !listError;
   const orders = pageData?.orders || [];
+  const selectableOrders = canWriteOrders ? orders.filter(canSelectOrder) : [];
+  const showBulkControls = canWriteOrders && editingBulk;
+  const checkedOrders = selectableOrders.filter(order => checkedOrderIds.includes(order.id));
+  const allOrdersChecked = !!selectableOrders.length && checkedOrders.length === selectableOrders.length;
+  const bulkStatuses = checkedOrders.length ? Object.keys(STATUS_MAP).filter(status =>
+    checkedOrders.every(order => canSetOrderStatus(order, status))
+    && checkedOrders.some(order => order.status !== status)) : [];
+
+  useEffect(() => {
+    setCheckedOrderIds([]);
+    setBulkTarget('');
+  }, [pageIndex, filter, stockFilter, searchInput]);
+
+  useEffect(() => {
+    if (!pageData) return;
+    setCheckedOrderIds(ids => {
+      const visible = ids.filter(id => pageData.orders.some(order => order.id === id && canSelectOrder(order)));
+      return visible.length === ids.length ? ids : visible;
+    });
+  }, [pageData]);
+
+  useEffect(() => {
+    if (selectPageCheckbox.current) {
+      selectPageCheckbox.current.indeterminate = checkedOrders.length > 0 && !allOrdersChecked;
+    }
+  }, [checkedOrders.length, allOrdersChecked]);
 
   useEffect(() => {
     if (!selectedId) return undefined;
@@ -331,11 +375,11 @@ export default function Orders({ refreshVersion = 0, persistOrderPatch: persistO
   const inStockCount = pageData?.inventoryCounts.in_stock || 0;
   const selectedHasPaidRecord = hasPaidOrderRecord(selected);
 
-  async function pushLineOrderNotice(order, type, extra = {}) {
+  async function pushLineOrderNotice(order, type, extra = {}, report = setLineNotice) {
     const { data: sessionData } = await supabase.auth.getSession();
     const accessToken = sessionData?.session?.access_token;
     if (!accessToken) {
-      setLineNotice('管理員登入狀態已失效，請重新登入後再試。');
+      report('管理員登入狀態已失效，請重新登入後再試。');
       return { ok: false, channel: '', error: '管理員登入狀態已失效' };
     }
     const authorizedHeaders = {
@@ -345,7 +389,7 @@ export default function Orders({ refreshVersion = 0, persistOrderPatch: persistO
 
     async function pushEmailOrderNotice(fallbackReason = '') {
       if (!order?.email) {
-        setLineNotice(fallbackReason || '此訂單沒有 Email，無法發送通知。');
+        report(fallbackReason || '此訂單沒有 Email，無法發送通知。');
         return { ok: false, channel: '', error: fallbackReason || '此訂單沒有 Email，無法發送通知。' };
       }
       const response = await fetch('/api/order-email', {
@@ -360,16 +404,16 @@ export default function Orders({ refreshVersion = 0, persistOrderPatch: persistO
           ...extra,
         }),
       }).catch(e => {
-        setLineNotice('Email 通知送出失敗：' + (e.message || '網路錯誤'));
+        report('Email 通知送出失敗：' + (e.message || '網路錯誤'));
         return null;
       });
       if (!response) return { ok: false, channel: 'email', error: 'Email 網路錯誤' };
       if (!response.ok) {
         const body = await response.json().catch(() => ({}));
-        setLineNotice('Email 通知送出失敗：' + (body.error || `HTTP ${response.status}`));
+        report('Email 通知送出失敗：' + (body.error || `HTTP ${response.status}`));
         return { ok: false, channel: 'email', error: body.error || `HTTP ${response.status}` };
       }
-      setLineNotice(type === 'payment_paid' ? 'Email 付款完成通知已送出。' : 'Email 出貨通知已送出。');
+      report(type === 'payment_paid' ? 'Email 付款完成通知已送出。' : 'Email 出貨通知已送出。');
       return { ok: true, channel: 'email', error: '' };
     }
 
@@ -399,7 +443,7 @@ export default function Orders({ refreshVersion = 0, persistOrderPatch: persistO
         ...extra,
       }),
     }).catch(e => {
-      setLineNotice('LINE 通知送出失敗，正在改寄 Email。');
+      report('LINE 通知送出失敗，正在改寄 Email。');
       return null;
     });
     if (!response) {
@@ -409,17 +453,17 @@ export default function Orders({ refreshVersion = 0, persistOrderPatch: persistO
       const body = await response.json().catch(() => ({}));
       return pushEmailOrderNotice(`LINE 通知送出失敗（${body.error || `HTTP ${response.status}`}），且訂單沒有 Email，無法發送備援通知。`);
     }
-    setLineNotice(type === 'payment_paid' ? 'LINE 付款完成通知已送出。' : 'LINE 出貨通知已送出。');
+    report(type === 'payment_paid' ? 'LINE 付款完成通知已送出。' : 'LINE 出貨通知已送出。');
     return { ok: true, channel: 'line', error: '' };
   }
 
-  async function sendShipmentNotice(order, { force = false } = {}) {
+  async function sendShipmentNotice(order, { force = false, report = setLineNotice, savePatch = persistOrderPatch } = {}) {
     if (!force && order.shipmentNotificationSentAt) {
-      setLineNotice(`出貨通知已於 ${formatNotificationTime(order.shipmentNotificationSentAt)} 發送；如需再次通知，請使用「重新發送」。`);
-      return false;
+      report(`出貨通知已於 ${formatNotificationTime(order.shipmentNotificationSentAt)} 發送；如需再次通知，請使用「重新發送」。`);
+      return { ok: true };
     }
 
-    const result = await pushLineOrderNotice(order, 'shipment', { tracking: order.tracking });
+    const result = await pushLineOrderNotice(order, 'shipment', { tracking: order.tracking }, report);
     const patch = result.ok
       ? {
           shipment_notification_sent_at: new Date().toISOString(),
@@ -431,7 +475,7 @@ export default function Orders({ refreshVersion = 0, persistOrderPatch: persistO
         };
 
     try {
-      await persistOrderPatch(order.id, patch);
+      await savePatch(order.id, patch);
       if (selected?.id === order.id) {
         setSelected(current => current?.id === order.id ? ({
           ...current,
@@ -445,13 +489,13 @@ export default function Orders({ refreshVersion = 0, persistOrderPatch: persistO
         }) : current);
       }
     } catch (error) {
-      setLineNotice(
-        result.ok
-          ? `通知已送出，但通知紀錄儲存失敗：${error?.message || '請稍後再試'}`
-          : `通知失敗，且錯誤紀錄無法儲存：${error?.message || '請稍後再試'}`,
-      );
+      const message = result.ok
+        ? `通知已送出，但通知紀錄儲存失敗：${error?.message || '請稍後再試'}`
+        : `通知失敗，且錯誤紀錄無法儲存：${error?.message || '請稍後再試'}`;
+      report(message);
+      return { ok: false, error: message };
     }
-    return result.ok;
+    return result;
   }
 
   async function resendShipmentNotice() {
@@ -471,54 +515,123 @@ export default function Orders({ refreshVersion = 0, persistOrderPatch: persistO
     updateStatus(order.id, status);
   }
 
+  async function saveStatusChange(order, status, { tracking = '', bulk = false } = {}) {
+    const isNewShipment = status === 'shipped' && order.status !== 'shipped';
+    if (isNewShipment && !(tracking || order.tracking?.trim())) {
+      throw new Error('請先輸入順豐托運單號，再確認出貨。');
+    }
+    const patch = {
+      status,
+      ...(status === 'shipped' && tracking ? { tracking } : {}),
+      ...(isNewShipment && bulk ? { shipping_carrier: 'sf_express', shipped_at: new Date().toISOString() } : {}),
+    };
+
+    if (canConfirmPayments && status === 'paid' && order.orderSource !== 'historical_manual') {
+      const requirement = await rewardPaymentRequirement(order.id);
+      if (requirement?.applicable && !requirement.confirmed) {
+        if (!bulk && !window.confirm('請確認已實際收到此訂單的全額應付款項。確認後將保留收款金額、操作者及時間，是否確認收款？')) return null;
+        await confirmRewardPayment(order.id);
+      }
+    }
+    if (order.orderSource === 'historical_manual' && status === 'cancelled') {
+      if (!onCancelHistoricalOrder) throw new Error('歷史訂單取消功能尚未啟用');
+      await onCancelHistoricalOrder(order.id);
+      invalidateOrders();
+    } else if (bulk) {
+      await persistOrderPatchRemote(order.id, patch, { expectedStatus: order.storedStatus });
+    } else {
+      await persistOrderPatch(order.id, patch);
+    }
+    return patch;
+  }
+
+  async function notifyStatusChange(order, patch, bulk = false) {
+    const updated = { ...order, ...patch };
+    const report = bulk ? () => {} : setLineNotice;
+    if (patch.status === 'paid' && order.status !== 'paid') {
+      return pushLineOrderNotice(updated, 'payment_paid', {}, report);
+    }
+    if (patch.status === 'shipped' && order.status !== 'shipped') {
+      return sendShipmentNotice(updated, { report, savePatch: bulk ? persistOrderPatchRemote : persistOrderPatch });
+    }
+    return { ok: true };
+  }
+
   async function updateStatus(id, status) {
     setLineNotice('');
     if (actionLock.current) return;
     actionLock.current = true;
     setActionOrderId(id);
     try {
-    const order = selected?.id === id ? selected : await fetchAdminOrderDetail(id);
-    const shouldNotifyPaid = order && order.status !== 'paid' && status === 'paid';
-    const typedTracking = selected?.id === id ? trackingInput.trim() : '';
-    const shipmentTracking = typedTracking || order?.tracking;
-    const shouldNotifyShipment = order && order.status !== 'shipped' && status === 'shipped';
-    const patch = status === 'shipped' && typedTracking ? { status, tracking: typedTracking } : { status };
-    if (shouldNotifyShipment && !shipmentTracking) {
-      setLineNotice('請先輸入順豐托運單號，再確認出貨。');
-      return;
-    }
-    try {
-      if(canConfirmPayments && status==='paid' && order?.orderSource!=='historical_manual'){
-        const requirement=await rewardPaymentRequirement(id);
-        if(requirement?.applicable && !requirement.confirmed){
-          if(!window.confirm('請確認已實際收到此訂單的全額應付款項。確認後將保留收款金額、操作者及時間，是否確認收款？'))return;
-          await confirmRewardPayment(id);
-        }
+      const order = selected?.id === id ? selected : await fetchAdminOrderDetail(id);
+      const tracking = selected?.id === id ? trackingInput.trim() : '';
+      let patch;
+      try {
+        patch = await saveStatusChange(order, status, { tracking });
+      } catch (error) {
+        setLineNotice('訂單狀態更新失敗：' + (error?.message || '請稍後再試'));
+        return;
       }
-      if (order?.orderSource === 'historical_manual' && status === 'cancelled') {
-        if (!onCancelHistoricalOrder) throw new Error('歷史訂單取消功能尚未啟用');
-        await onCancelHistoricalOrder(id);
-        invalidateOrders();
-      } else {
-        await persistOrderPatch(id, patch);
-      }
+      if (!patch) return;
       if (selected?.id === id) setSelected(s => s?.id === id ? { ...s, ...patch } : s);
       setStockFilter('all');
       setFilter(getStatusFilter(status));
       setPageIndex(1);
+      await notifyStatusChange(order, patch);
+      invalidateOrders();
     } catch (error) {
-      setLineNotice('訂單狀態更新失敗：' + (error?.message || '請稍後再試'));
-      return;
+      setLineNotice('無法讀取訂單資料：' + (error?.message || '請稍後再試'));
+    } finally {
+      actionLock.current = false;
+      setActionOrderId('');
     }
-    if (shouldNotifyPaid) {
-      await pushLineOrderNotice({ ...order, status }, 'payment_paid');
+  }
+
+  async function updateCheckedOrders(trackingNumbers) {
+    if (!showBulkControls || !bulkConfirmation || actionLock.current) return;
+    const { orders: targets, status } = bulkConfirmation;
+    actionLock.current = true;
+    setBulkConfirmation(null);
+    setBulkResult(null);
+    setCheckedOrderIds(targets.map(order => order.id));
+    const completedIds = new Set();
+    const result = { status, updated: 0, skipped: 0, failures: [], notificationIssues: [] };
+    try {
+      for (const [index, target] of targets.entries()) {
+        setBulkProgress({ current: index + 1, total: targets.length });
+        let order;
+        let patch;
+        try {
+          order = await fetchAdminOrderDetail(target.id, undefined, { includeDiagnostics: false });
+          if (order.status === status && order.orderSource !== 'historical_manual') {
+            result.skipped += 1;
+            completedIds.add(order.id);
+            continue;
+          }
+          if (order.status !== target.status || !canSelectOrder(order) || !canSetOrderStatus(order, status)) {
+            throw new Error('訂單目前狀態或可用操作已變更，請核對最新資料。');
+          }
+          patch = await saveStatusChange(order, status, { bulk: true, tracking: String(trackingNumbers.get(order.id) || '').trim() });
+        } catch (error) {
+          result.failures.push({ id: target.id, message: error?.message || '請核對最新狀態後再試。' });
+          continue;
+        }
+        result.updated += 1;
+        completedIds.add(order.id);
+        try {
+          const notice = await notifyStatusChange(order, patch, true);
+          if (!notice.ok) result.notificationIssues.push({ id: order.id, message: notice.error });
+        } catch (error) {
+          result.notificationIssues.push({ id: order.id, message: error?.message || '請檢查通知紀錄。' });
+        }
+      }
+    } finally {
+      setCheckedOrderIds(ids => ids.filter(id => !completedIds.has(id)));
+      setBulkProgress(null);
+      setBulkResult(result);
+      invalidateOrders();
+      actionLock.current = false;
     }
-    if (shouldNotifyShipment) {
-      await sendShipmentNotice({ ...order, status, tracking: shipmentTracking });
-    }
-    invalidateOrders();
-    } catch (error) { setLineNotice('無法讀取訂單資料：' + (error?.message || '請稍後再試')); }
-    finally { actionLock.current = false; setActionOrderId(''); }
   }
 
   async function permanentlyDeleteCancelledOrder() {
@@ -662,7 +775,7 @@ export default function Orders({ refreshVersion = 0, persistOrderPatch: persistO
         </div>
           <div aria-label="訂單狀態篩選" style={{ display: 'flex', gap: 0, border: '1px solid var(--border)', background: 'var(--white)', flexWrap: 'wrap', width:'fit-content', marginBottom:16 }}>
             {[['all','全部'], ['awaiting_confirm','等待匯款'], ['unpaid','未付款'], ['paid','已付款'], ['preparing','備貨中'], ['shipped','已出貨'], ['delivered','已到貨'], ['returned','退貨'], ['cancelled','已取消']].map(([val, label]) => (
-              <button key={val} aria-pressed={filter === val} onClick={() => { setFilter(val); setStockFilter('all'); setPageIndex(1); }} style={{
+              <button key={val} aria-pressed={filter === val} disabled={!!bulkProgress} onClick={() => { setFilter(val); setStockFilter('all'); setPageIndex(1); }} style={{
                 padding: '8px 16px', border: 'none', fontSize: 12, letterSpacing: '0.04em',
                 background: filter === val ? 'var(--dark)' : 'transparent',
                 color: filter === val ? '#fff' : 'var(--mid)',
@@ -683,10 +796,22 @@ export default function Orders({ refreshVersion = 0, persistOrderPatch: persistO
               </button>
             ))}
           </div>
-        <div style={{ marginBottom: 16 }}>
-          <input aria-label="搜尋訂單" type="search" maxLength={200} value={searchInput}
+        <div className="order-search-toolbar">
+          <input aria-label="搜尋訂單" type="search" maxLength={200} value={searchInput} disabled={!!bulkProgress}
             onChange={event => setSearchInput(event.target.value)} placeholder="搜尋訂單編號、訂購人、Email、電話或托運單號"
             style={{ width: '100%', maxWidth: 520, padding: '10px 12px', border: '1px solid var(--border)', fontSize: 13, background: 'var(--white)' }} />
+          {(showBulkControls || selectableOrders.length > 0) && (
+            <button type="button" className="admin-secondary-btn" aria-expanded={showBulkControls} disabled={bulkDisabled}
+              onClick={() => {
+                if (editingBulk) {
+                  setCheckedOrderIds([]);
+                  setBulkTarget('');
+                }
+                setEditingBulk(!editingBulk);
+              }}>
+              {showBulkControls ? '結束編輯' : '批次編輯'}
+            </button>
+          )}
         </div>
         {listLoading && <div className="admin-message" role="status" style={{ marginBottom: 12 }}>載入訂單列表中…</div>}
         {listError && <div className="admin-message admin-message--error" role="alert" style={{ marginBottom: 12 }}>{listError} <button type="button" style={ORDER_ACTION_STYLE} onClick={invalidateOrders}>重新載入列表</button></div>}
@@ -698,7 +823,7 @@ export default function Orders({ refreshVersion = 0, persistOrderPatch: persistO
             const count = val === 'in_stock' ? inStockCount
               : val === 'backordered' ? preorderCount : null;
             return (
-              <button key={val} onClick={() => { setStockFilter(val); setPageIndex(1); }} style={{
+              <button key={val} disabled={!!bulkProgress} onClick={() => { setStockFilter(val); setPageIndex(1); }} style={{
                 padding: '6px 14px', border: '1px solid var(--border)', borderRight: 'none', fontSize: 11,
                 background: stockFilter === val ? 'var(--dark)' : 'var(--white)',
                 color: stockFilter === val ? '#fff' : 'var(--mid)',
@@ -718,6 +843,40 @@ export default function Orders({ refreshVersion = 0, persistOrderPatch: persistO
           })}
         </div>}
 
+        {bulkResult && <div className="admin-message order-bulk-result" role="status">
+          <p>更新為「{STATUS_MAP[bulkResult.status].label}」：成功 {bulkResult.updated} 筆，失敗 {bulkResult.failures.length} 筆
+            {bulkResult.skipped > 0 && `，${bulkResult.skipped} 筆已是目標狀態`}。</p>
+          {bulkResult.failures.length > 0 && <ul>
+            {bulkResult.failures.map(({ id, message }) => <li key={id}>{id}：{message}</li>)}
+          </ul>}
+          {bulkResult.notificationIssues.length > 0 && <>
+            <p>以下訂單已更新，通知需查核：</p>
+            <ul>{bulkResult.notificationIssues.map(({ id, message }) => <li key={id}>{id}：{message}</li>)}</ul>
+          </>}
+        </div>}
+        {!!bulkProgress && <div className="admin-message order-bulk-result" role="status">
+          正在處理第 {bulkProgress.current} / {bulkProgress.total} 筆訂單…
+        </div>}
+        {showBulkControls && selectableOrders.length > 0 && <div className="order-bulk-toolbar" role="group" aria-label="訂單批次操作">
+          <label className="order-bulk-select-page">
+            <input type="checkbox" ref={selectPageCheckbox} checked={allOrdersChecked} disabled={bulkDisabled}
+              onChange={event => setCheckedOrderIds(event.target.checked ? selectableOrders.map(order => order.id) : [])} />
+            全選本頁
+          </label>
+          <span>已選 {checkedOrders.length} 筆</span>
+          <div className="order-bulk-actions">
+            <select aria-label="批次目標狀態" value={bulkStatuses.includes(bulkTarget) ? bulkTarget : ''}
+              disabled={bulkDisabled || !bulkStatuses.length} onChange={event => setBulkTarget(event.target.value)}>
+              <option value="">選擇訂單狀態</option>
+              {bulkStatuses.map(status => <option key={status} value={status}>{STATUS_MAP[status].label}</option>)}
+            </select>
+            <button type="button" className="admin-primary-btn" disabled={bulkDisabled || !bulkStatuses.includes(bulkTarget)}
+              onClick={() => setBulkConfirmation({ status: bulkTarget, orders: checkedOrders.filter(order => order.status !== bulkTarget) })}>
+              批次更新
+            </button>
+          </div>
+        </div>}
+
         <div className="table-scroll" style={{ background: 'var(--white)', border: '1px solid var(--border)' }}>
           <table className="responsive-admin-table admin-orders-table" style={{ width: '100%', borderCollapse: 'collapse' }}>
             <thead>
@@ -734,10 +893,19 @@ export default function Orders({ refreshVersion = 0, persistOrderPatch: persistO
                 </tr>
               )}
               {filtered.map(o => (
-                <tr key={o.id} onClick={() => openDetail(o.id)} style={{ borderBottom: '1px solid var(--border)', cursor: 'pointer', background: selectedId === o.id ? 'var(--off)' : 'transparent', transition: 'background 0.1s' }}
+                <tr key={o.id} onClick={() => { if (!bulkProgress) openDetail(o.id); }} style={{ borderBottom: '1px solid var(--border)', cursor: 'pointer', background: selectedId === o.id ? 'var(--off)' : 'transparent', transition: 'background 0.1s' }}
                 onMouseEnter={e => { if (selectedId !== o.id) e.currentTarget.style.background = 'var(--off)'; }}
                 onMouseLeave={e => { if (selectedId !== o.id) e.currentTarget.style.background = 'transparent'; }}>
-                  <td data-label="訂單編號" style={{ padding: '13px 14px', fontSize: 12, fontWeight: 500, color: 'var(--dark)', whiteSpace: 'nowrap' }}>{o.id}</td>
+                  <td data-label="訂單編號" style={{ padding: '13px 14px', fontSize: 12, fontWeight: 500, color: 'var(--dark)', whiteSpace: 'nowrap' }}>
+                    {showBulkControls && canSelectOrder(o) && <label className="order-bulk-checkbox" onClick={event => event.stopPropagation()}>
+                      <input type="checkbox" aria-label={`選取訂單 ${o.id}`} checked={checkedOrderIds.includes(o.id)} disabled={bulkDisabled}
+                        onChange={event => {
+                          const checked = event.target.checked;
+                          setCheckedOrderIds(ids => checked ? [...ids, o.id] : ids.filter(id => id !== o.id));
+                        }} />
+                    </label>}
+                    {o.id}
+                  </td>
                   <td data-label="訂購人" style={{ padding: '13px 14px', fontSize: 13 }}>
                     {o.member}
                     {o.user_id && o.memberNote && (
@@ -764,7 +932,7 @@ export default function Orders({ refreshVersion = 0, persistOrderPatch: persistO
                   <td data-label="訂單狀態" style={{ padding: '13px 14px' }}>
                     {o.orderSource === 'historical_manual'
                       ? <span style={{ fontSize:11, color:o.status === 'cancelled' ? 'var(--mid)' : 'var(--green)', fontWeight:500 }}>{o.status === 'cancelled' ? '已取消' : '已完成'}</span>
-                      : <StatusSelect disabled={!!actionOrderId || listLoading} status={o.status} paymentMethod={o.paymentMethod} fulfillmentMethod={o.fulfillmentMethod} onChange={(status, trigger) => requestStatusChange(o, status, trigger)} />}
+                      : <StatusSelect disabled={statusBusy || listLoading} status={o.status} paymentMethod={o.paymentMethod} fulfillmentMethod={o.fulfillmentMethod} onChange={(status, trigger) => requestStatusChange(o, status, trigger)} />}
                   </td>
                   <td data-label="日期" style={{ padding: '13px 14px', fontSize: 12, color: 'var(--mid)', whiteSpace: 'nowrap' }}>{o.date}</td>
                 </tr>
@@ -775,8 +943,8 @@ export default function Orders({ refreshVersion = 0, persistOrderPatch: persistO
         {pageData && <nav aria-label="訂單分頁" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 12, flexWrap: 'wrap', marginTop: 16, fontSize: 12 }}>
           <span>共 {pageData.total} 筆 · 第 {pageData.page} / {Math.max(1, Math.ceil(pageData.total / ADMIN_ORDER_PAGE_SIZE))} 頁</span>
           <div style={{ display: 'flex', gap: 8 }}>
-            <button type="button" disabled={pageData.page <= 1} style={{ ...ORDER_ACTION_STYLE, opacity: pageData.page <= 1 ? 0.45 : 1 }} onClick={() => setPageIndex(pageData.page - 1)}>上一頁</button>
-            <button type="button" disabled={pageData.page * ADMIN_ORDER_PAGE_SIZE >= pageData.total} style={{ ...ORDER_ACTION_STYLE, opacity: pageData.page * ADMIN_ORDER_PAGE_SIZE >= pageData.total ? 0.45 : 1 }} onClick={() => setPageIndex(pageData.page + 1)}>下一頁</button>
+            <button type="button" disabled={!!bulkProgress || pageData.page <= 1} style={{ ...ORDER_ACTION_STYLE, opacity: pageData.page <= 1 ? 0.45 : 1 }} onClick={() => setPageIndex(pageData.page - 1)}>上一頁</button>
+            <button type="button" disabled={!!bulkProgress || pageData.page * ADMIN_ORDER_PAGE_SIZE >= pageData.total} style={{ ...ORDER_ACTION_STYLE, opacity: pageData.page * ADMIN_ORDER_PAGE_SIZE >= pageData.total ? 0.45 : 1 }} onClick={() => setPageIndex(pageData.page + 1)}>下一頁</button>
           </div>
         </nav>}
       </div>
@@ -792,7 +960,7 @@ export default function Orders({ refreshVersion = 0, persistOrderPatch: persistO
           </div>
           {(!selected || detailLoading) && !detailError && <div className="admin-message" role="status">{selected ? '更新訂單詳情中…' : '載入訂單詳情中…'}</div>}
           {detailError && <div className="admin-message admin-message--error" role="alert">{detailError} <button type="button" style={ORDER_ACTION_STYLE} onClick={invalidateOrders}>重新載入詳情</button></div>}
-          {selected && <fieldset disabled={detailLoading || !!detailError || !!actionOrderId} style={{ border: 0, padding: 0, margin: 0, minWidth: 0 }}>
+          {selected && <fieldset disabled={detailLoading || !!detailError || statusBusy} style={{ border: 0, padding: 0, margin: 0, minWidth: 0 }}>
           {backToMember && selected.user_id === backToMember.id && (
             <button type="button" onClick={() => onOpenMember?.(backToMember.id, '')} style={{ background: 'none', border: 'none', padding: 0, marginBottom: 14, fontSize: 12, color: 'var(--blue)', cursor: 'pointer' }}>← 回到會員 {backToMember.name || ''}</button>
           )}
@@ -1182,6 +1350,8 @@ export default function Orders({ refreshVersion = 0, persistOrderPatch: persistO
         </>
       )}
       {printOrder && <OrderPrintPreview order={printOrder} onClose={() => setPrintOrder(null)} />}
+      {bulkConfirmation && <OrderBulkStatusDialog {...bulkConfirmation}
+        onCancel={() => setBulkConfirmation(null)} onConfirm={updateCheckedOrders} />}
       {pendingReturn && <ReturnConfirmation {...pendingReturn}
         onCancel={() => setPendingReturn(null)}
         onConfirm={() => {

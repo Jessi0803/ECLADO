@@ -45,12 +45,7 @@ export function PaymentStateBadge({ state }) {
   return <span style={{ display:'inline-block', padding:'3px 8px', fontSize:10, fontWeight:500, letterSpacing:'0.05em', background:color + '18', color, borderRadius:2, whiteSpace:'nowrap' }}>{getPaymentStateLabel(state)}</span>;
 }
 
-export function StatusSelect({ status, onChange, size = 'sm', fulfillmentMethod = 'delivery', paymentMethod = '', disabled = false }) {
-  const item = STATUS_MAP[status] || { label:status, color:'var(--mid)' };
-  if (status === 'cancelled') {
-    return <Badge status="cancelled" />;
-  }
-  const padding = size === 'lg' ? '8px 32px 8px 12px' : '4px 24px 4px 10px';
+export function getOrderStatusOptions({ status, fulfillmentMethod = 'delivery', paymentMethod = '' }) {
   const pendingStatus = paymentMethod === 'atm'
     ? 'awaiting_confirm'
     : ['card', 'apple', 'google'].includes(paymentMethod)
@@ -59,7 +54,16 @@ export function StatusSelect({ status, onChange, size = 'sm', fulfillmentMethod 
   const workflowOptions = fulfillmentMethod === 'onsite_pickup'
     ? PICKUP_STATUS_OPTIONS
     : DELIVERY_STATUS_OPTIONS;
-  const statusOptions = [pendingStatus, ...workflowOptions];
+  return [pendingStatus, ...workflowOptions];
+}
+
+export function StatusSelect({ status, onChange, size = 'sm', fulfillmentMethod = 'delivery', paymentMethod = '', disabled = false }) {
+  const item = STATUS_MAP[status] || { label:status, color:'var(--mid)' };
+  if (status === 'cancelled') {
+    return <Badge status="cancelled" />;
+  }
+  const padding = size === 'lg' ? '8px 32px 8px 12px' : '4px 24px 4px 10px';
+  const statusOptions = getOrderStatusOptions({ status, paymentMethod, fulfillmentMethod });
   return (
     <div style={{ position:'relative', display:'inline-block' }}>
       <select disabled={disabled} value={status} onChange={event => onChange(event.currentTarget.value, event.currentTarget)} onClick={event => event.stopPropagation()} style={{ appearance:'none', WebkitAppearance:'none', MozAppearance:'none', padding, fontSize:size === 'lg' ? 13 : 11, fontWeight:500, letterSpacing:'0.06em', background:'transparent', color:item.color, border:'none', outline:'none', boxShadow:'none', borderRadius:0, cursor:'pointer', fontFamily:'inherit', minWidth:size === 'lg' ? 160 : 110 }}>
