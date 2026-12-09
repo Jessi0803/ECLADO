@@ -67,7 +67,8 @@ export default function CoursesPage({ courseId = null, canRegister, memberId, on
     description: !courseId ? education.description : course?.overview?.trim().slice(0, 160) || '探索 ECLADO 專業課程、上課時間與費用。',
     image: !courseId ? education.image : course?.image_path ? `/api/course-share-image?id=${encodeURIComponent(course.id)}` : '/assets/images/hero-cover.jpg',
     canonicalPath: course ? coursePath(course) : courseId ? `/courses/${encodeURIComponent(courseId)}` : '/courses',
-    robots: courseId && !course ? 'noindex,follow' : 'index,follow',
+    // Preserve the server's robots directive while the public course lookup is pending or unavailable.
+    robots: !courseId || course ? 'index,follow' : current?.courses ? 'noindex,follow' : null,
   });
 
   useEffect(() => {

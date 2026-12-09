@@ -2,6 +2,43 @@ import { expect, test } from '@playwright/test';
 import sharp from 'sharp';
 import { mockEcladoApis } from './support/eclado-mocks';
 
+test('公開課程載入期間保留伺服器的索引設定，確認查無課程後才設為 noindex', async ({ page }) => {
+  await page.route('https://**/*', route => route.abort());
+  await mockEcladoApis(page);
+  const id = 'b66cb7cf-80e9-44fb-a6a3-62dd785f4c53';
+  const course = {
+    id, name: '公開課程索引測試', description: '課程介紹',
+    starts_at: '2030-11-11T02:00:00Z', ends_at: '2030-11-11T04:00:00Z', price_twd: 0,
+  };
+  await page.route(`**/courses/${id}`, async route => {
+    const response = await route.fetch();
+    const body = (await response.text()).replace('</head>', '<meta name="robots" content="index,follow"></head>');
+    await route.fulfill({ response, body });
+  });
+
+  let resolveLookup!: (courses: typeof course[]) => void;
+  let lookup = new Promise<typeof course[]>(resolve => { resolveLookup = resolve; });
+  await page.route('**/rest/v1/rpc/get_published_courses', async route => {
+    await route.fulfill({ json: await lookup });
+  });
+
+  const robots = page.locator('meta[name="robots"]');
+  await page.goto(`/courses/${id}`);
+  try {
+    await expect(page.getByText('載入課程中…')).toBeVisible();
+    await expect(robots).toHaveAttribute('content', 'index,follow');
+  } finally {
+    resolveLookup([course]);
+  }
+  await expect(page.getByRole('heading', { name: course.name })).toBeVisible();
+  await expect(robots).toHaveAttribute('content', 'index,follow');
+
+  lookup = Promise.resolve([]);
+  await page.reload();
+  await expect(page.getByText('找不到此課程，或課程已下架。')).toBeVisible();
+  await expect(robots).toHaveAttribute('content', 'noindex,follow');
+});
+
 for (const jpegFallback of [false, true]) {
 test(`管理員可以新增、編輯、上下架課程，公開頁面可直接開啟詳情（${jpegFallback ? 'JPG 備援' : 'WebP'}）`, async ({ page }) => {
   if (jpegFallback) await page.addInitScript(() => {

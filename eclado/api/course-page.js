@@ -1,5 +1,5 @@
 const { injectSeoDocument, escapeHtml } = require('./_seo.js');
-const { publicCourse, courseShare, loadCourseTemplate } = require('./_course-share.js');
+const { publicCourse, publicCoursePath, courseShare, loadCourseTemplate } = require('./_course-share.js');
 
 module.exports = async function handler(req, res) {
   res.setHeader('Content-Type', 'text/html; charset=utf-8');
@@ -15,7 +15,7 @@ module.exports = async function handler(req, res) {
       return res.status(404).send(req.method === 'HEAD' ? '' : '<!doctype html><html lang="zh-TW"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>找不到課程 | ECLADO</title></head><body><h1>找不到此課程，或課程尚未上架。</h1><a href="/courses">返回專業教育</a></body></html>');
     }
     if (course.slug && req.query.id !== course.slug) {
-      res.setHeader('Location', `/courses/${encodeURIComponent(course.slug)}`);
+      res.setHeader('Location', publicCoursePath(course));
       return res.status(302).end();
     }
     // Use only the configured site origin, never request host/proxy headers.

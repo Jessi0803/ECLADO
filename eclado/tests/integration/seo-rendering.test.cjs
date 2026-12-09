@@ -47,6 +47,9 @@ test('legacy slugs and Vercel routing preserve real redirect and 404 handling', 
   assert.equal(LEGACY_PRODUCT_SLUGS['平衡爽膚水'], 'rebalancing-toner');
 
   const config = JSON.parse(readFileSync(path.join(process.cwd(), 'vercel.json'), 'utf8'));
+  assert.deepEqual(config.redirects.find(rule => rule.source === '/products'), {
+    source: '/products', destination: '/shop', statusCode: 301,
+  });
   assert.deepEqual(config.rewrites.find(rule => rule.source === '/products/:slug'), {
     source: '/products/:slug', destination: '/api/product-page?slug=:slug',
   });

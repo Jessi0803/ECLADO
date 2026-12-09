@@ -12,6 +12,19 @@ function siteOrigin() {
   return url.origin;
 }
 
+async function fetchPublishedCourses(id = null) {
+  const response = await fetch(`${resolveSupabaseUrl({ allowVite: true })}/rest/v1/rpc/get_published_courses`, {
+    method: 'POST',
+    headers: { apikey: resolveSupabaseAnonKey({ allowVite: true }), 'Content-Type': 'application/json' },
+    body: JSON.stringify({ p_id: id }), redirect: 'error', signal: AbortSignal.timeout(5000),
+  });
+  if (!response.ok) throw new Error('Public course lookup unavailable');
+  const rows = await response.json();
+  if (!Array.isArray(rows)) throw new Error('Invalid public course response');
+  // The public RPC enforces publication and its scheduled time, without an admin key.
+  return rows;
+}
+
 async function publicCourse(id) {
   if (typeof id !== 'string') return null;
   if (!COURSE_ID.test(id)) {
@@ -25,15 +38,7 @@ async function publicCourse(id) {
     if (!id) return null;
     if (typeof id !== 'string' || !COURSE_ID.test(id)) throw new Error('Invalid course URL response');
   }
-  const response = await fetch(`${resolveSupabaseUrl({ allowVite: true })}/rest/v1/rpc/get_published_courses`, {
-    method: 'POST',
-    headers: { apikey: resolveSupabaseAnonKey({ allowVite: true }), 'Content-Type': 'application/json' },
-    body: JSON.stringify({ p_id: id }), redirect: 'error', signal: AbortSignal.timeout(5000),
-  });
-  if (!response.ok) throw new Error('Public course lookup unavailable');
-  const rows = await response.json();
-  if (!Array.isArray(rows)) throw new Error('Invalid public course response');
-  // The public RPC enforces publication and its scheduled time, without an admin key.
+  const rows = await fetchPublishedCourses(id);
   return rows.find(course => course.id?.toLowerCase() === id.toLowerCase()) || null;
 }
 
@@ -65,14 +70,17 @@ async function loadCourseTemplate() {
   return response.text();
 }
 
+function publicCoursePath(course) {
+  return `/courses/${encodeURIComponent(course.slug || course.id)}`;
+}
+
 function courseShare(course) {
-  const path = `/courses/${course.slug || course.id}`;
   return {
     title: `${course.name} | ECLADO`,
     description: String(course.overview || '').trim().slice(0, 160) || '探索 ECLADO 專業課程、上課時間與費用。',
-    path: siteOrigin() + path,
+    path: siteOrigin() + publicCoursePath(course),
     image: course.image_path ? `${siteOrigin()}/api/course-share-image?id=${encodeURIComponent(course.id)}` : `${siteOrigin()}/assets/images/hero-cover.jpg`,
   };
 }
 
-module.exports = { publicCourse, publicInvitedCourse, courseShare, siteOrigin, loadCourseTemplate };
+module.exports = { fetchPublishedCourses, publicCourse, publicInvitedCourse, publicCoursePath, courseShare, siteOrigin, loadCourseTemplate };

@@ -1,10 +1,12 @@
 const SITE_ORIGIN = 'https://ecladotaiwan.com';
 const { resolveSupabaseAnonKey, resolveSupabaseUrl } = require('./_supabase-env.js');
 const { isPublicCatalogProduct } = require('./_seo.js');
+const { fetchPublishedCourses, publicCoursePath } = require('./_course-share.js');
 
 const STATIC_PATHS = [
   { path: '/', changefreq: 'weekly', priority: '1.0' },
   { path: '/shop', changefreq: 'daily', priority: '0.9' },
+  { path: '/courses', changefreq: 'weekly', priority: '0.7' },
   { path: '/journal', changefreq: 'monthly', priority: '0.7' },
   { path: '/journal/peptide-hyaluronic-centella-order', changefreq: 'monthly', priority: '0.6' },
   { path: '/journal/sensitive-skin-routine', changefreq: 'monthly', priority: '0.6' },
@@ -85,7 +87,7 @@ function renderUrl({ path, lastmod, changefreq, priority }) {
   ].filter(Boolean).join('\n');
 }
 
-function buildSitemap(products = []) {
+function buildSitemap(products = [], courses = []) {
   const productEntries = products
     .filter(isPublicCatalogProduct)
     .map(product => {
@@ -100,7 +102,10 @@ function buildSitemap(products = []) {
       };
     })
     .filter(Boolean);
-  const entries = [...STATIC_PATHS, ...SHOP_FILTER_PATHS, ...productEntries];
+  const courseEntries = courses.map(course => ({
+    path: publicCoursePath(course), changefreq: 'weekly', priority: '0.7',
+  }));
+  const entries = [...STATIC_PATHS, ...SHOP_FILTER_PATHS, ...productEntries, ...courseEntries];
   return [
     '<?xml version="1.0" encoding="UTF-8"?>',
     '<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">',
@@ -116,16 +121,19 @@ module.exports = async function handler(req, res) {
     return res.status(405).end('Method Not Allowed');
   }
 
-  let products = [];
-  try {
-    products = await fetchActiveProducts();
-  } catch (error) {
-    console.error('[sitemap] unable to load active products:', error.message);
+  const [products, courses] = await Promise.allSettled([
+    fetchActiveProducts(), fetchPublishedCourses(),
+  ]);
+  if (products.status === 'rejected') {
+    console.error('[sitemap] unable to load active products:', products.reason.message);
+  }
+  if (courses.status === 'rejected') {
+    console.error('[sitemap] unable to load published courses:', courses.reason.message);
   }
 
   res.setHeader('Content-Type', 'application/xml; charset=utf-8');
   res.setHeader('Cache-Control', 'no-store');
-  return res.status(200).send(buildSitemap(products));
+  return res.status(200).send(buildSitemap(products.value, courses.value));
 };
 
 module.exports.buildSitemap = buildSitemap;

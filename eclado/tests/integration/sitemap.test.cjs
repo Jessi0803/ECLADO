@@ -1,16 +1,25 @@
 const assert = require('node:assert/strict');
 const { afterEach, test } = require('node:test');
 
-const {
-  buildSitemap,
-  fetchActiveProducts,
-} = require('../../api/sitemap.js');
+const sitemapHandler = require('../../api/sitemap.js');
+const { buildSitemap, fetchActiveProducts } = sitemapHandler;
 
 const originalFetch = global.fetch;
 
 afterEach(() => {
   global.fetch = originalFetch;
 });
+
+async function readSitemap() {
+  let sitemap;
+  const response = {
+    setHeader() {},
+    status(code) { assert.equal(code, 200); return this; },
+    send(body) { sitemap = body; },
+  };
+  await sitemapHandler({ method: 'GET' }, response);
+  return sitemap;
+}
 
 test('sitemap reads products through the public storefront RPC', async () => {
   let request;
@@ -60,4 +69,40 @@ test('sitemap rejects malformed storefront responses', async () => {
   });
 
   await assert.rejects(fetchActiveProducts(), /invalid product payload/);
+});
+
+test('sitemap lists canonical public course URLs from the published courses RPC', async () => {
+  const firstId = '006110e8-f670-43fb-9886-b5b1410c00f4';
+  const secondId = '916dbd8c-1cfa-43c2-9f70-a2edd45dc089';
+  global.fetch = async (url, options) => {
+    if (url.endsWith('/rest/v1/rpc/get_storefront_catalog')) {
+      return Response.json({ products: [{ slug: 'test-toner' }] });
+    }
+    assert.ok(url.endsWith('/rest/v1/rpc/get_published_courses'));
+    assert.equal(options.method, 'POST');
+    assert.deepEqual(JSON.parse(options.body), { p_id: null });
+    return Response.json([
+      { id: firstId, slug: 'sensitive-skin-care' },
+      { id: secondId, slug: null },
+    ]);
+  };
+
+  const sitemap = await readSitemap();
+
+  assert.ok(sitemap.includes('<loc>https://ecladotaiwan.com/courses</loc>'));
+  assert.ok(sitemap.includes('<loc>https://ecladotaiwan.com/courses/sensitive-skin-care</loc>'));
+  assert.ok(sitemap.includes(`<loc>https://ecladotaiwan.com/courses/${secondId}</loc>`));
+  assert.ok(sitemap.includes('<loc>https://ecladotaiwan.com/products/test-toner</loc>'));
+  assert.doesNotMatch(sitemap, new RegExp(`${firstId}|course-invitation|/register`));
+});
+
+test('a malformed course response is rejected without affecting storefront URLs', async () => {
+  global.fetch = async url => url.endsWith('/get_storefront_catalog')
+    ? Response.json({ products: [{ slug: 'test-toner' }] })
+    : Response.json({ courses: [] });
+
+  const sitemap = await readSitemap();
+  assert.ok(sitemap.includes('<loc>https://ecladotaiwan.com/products/test-toner</loc>'));
+  assert.ok(sitemap.includes('<loc>https://ecladotaiwan.com/courses</loc>'));
+  assert.doesNotMatch(sitemap, /<loc>[^<]+\/courses\//);
 });

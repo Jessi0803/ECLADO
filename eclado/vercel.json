@@ -39,6 +39,7 @@
     }
   ],
   "redirects": [
+    { "source": "/products", "destination": "/shop", "statusCode": 301 },
     { "source": "/products/平衡爽膚水", "destination": "/products/rebalancing-toner", "statusCode": 301 },
     { "source": "/products/完美潔面卸妝膏", "destination": "/products/perfect-cleansing-smoothie-balm", "statusCode": 301 },
     { "source": "/products/乳酸菌亮白面膜", "destination": "/products/alphabiome-brightening-mask", "statusCode": 301 },
