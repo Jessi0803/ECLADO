@@ -25,6 +25,14 @@ export function getMemberTier(user) {
   return MEMBER_TIERS[getMemberRole(user)] || MEMBER_TIERS.consumer;
 }
 
+function effectiveMemberMultiplier(product, user) {
+  const role = getMemberRole(user);
+  if (role === 'distributor' && user?.distributorContract?.plan && product.pricingOverrides?.distributor == null) {
+    return Number(user.distributorContract.multiplier);
+  }
+  return getProductMultiplier(product, role);
+}
+
 export function getMemberPrice(product, user) {
   const tier = getMemberTier(user);
   if (getMemberRole(user) === 'pro' && user?.uid && product.studentPriceUserId === user.uid) {
@@ -33,7 +41,7 @@ export function getMemberPrice(product, user) {
     if (Number.isFinite(price)) return price;
   }
   if (!tier.multiplier) return product.price;
-  const multiplier = getProductMultiplier(product, getMemberRole(user));
+  const multiplier = effectiveMemberMultiplier(product, user);
   const base = usesFixedProfessionalPrice(product, getMemberRole(user))
     ? Number(product.proPrice) : (Number(product.proPrice) || Number(product.price) || 0);
   return roundMemberPrice(base, multiplier);
@@ -41,7 +49,7 @@ export function getMemberPrice(product, user) {
 
 export function getProductPriceLabel(product, user) {
   if (getMemberRole(user) === 'pro' && user?.uid && product.studentPriceUserId === user.uid) return '學生專屬價';
-  const multiplier = getProductMultiplier(product, getMemberRole(user));
+  const multiplier = effectiveMemberMultiplier(product, user);
   if (multiplier === null) return '一般價';
   if (multiplier === 1) return getMemberRole(user) === 'pro' ? '專業價' : '固定專業價';
   return `${getMemberTier(user).priceLabel}・專業價${formatFold(multiplier)}折`;

@@ -4,6 +4,7 @@ import { calculateShipping,areAllCustomOrderItems } from '../../domain/shipping.
 import { PAYMENT_METHODS } from '../../domain/payments.js';
 import { createAssistedOrder,quoteAssistedOrder,getAssistedRequest,assistedApi,assistedLink } from '../../services/assistedOrders.js';
 import { getMemberShoppingCredit } from '../../services/shoppingCredit.js';
+import { getAdminDistributorContract } from '../../services/distributorContracts.js';
 import SearchableOrderProduct from './SearchableOrderProduct.jsx';
 
 const REQUEST_KEY='eclado.assisted-order.request';
@@ -28,6 +29,7 @@ export default function AssistedOrderDialog({members=[],products=[],initialMembe
   const [recovering,setRecovering]=useState(Boolean(readKey()));
   const [locked,setLocked]=useState(false);
   const [error,setError]=useState(''); const [notice,setNotice]=useState('');
+  const [memberContract,setMemberContract]=useState(null);
   const [quote,setQuote]=useState(null);const [balance,setBalance]=useState(null);const [creditError,setCreditError]=useState('');
   const request=useRef({key:readKey()||crypto.randomUUID(),payload:null});
   const submitting=useRef(false);
@@ -35,7 +37,8 @@ export default function AssistedOrderDialog({members=[],products=[],initialMembe
   const role=customerType==='member' ? member?.type||'consumer' : 'consumer';
   const availableProducts=products.filter(product=>product.active!==false && (product.publicationStatus||'active')==='active'
     && (!product.isProOnly || ['pro','instructor','distributor','staff'].includes(role)));
-  const user={role};
+  const loadedContract=role==='distributor'&&memberContract?.memberId===memberId ? memberContract.data : null;
+  const user={role,distributorContract:loadedContract};
   const chosen=items.map(item=>{
     const product=products.find(product=>String(product.id)===item.productId);
     const variant=product?.variants?.find(variant=>String(variant.id)===item.variantId);
@@ -54,7 +57,15 @@ export default function AssistedOrderDialog({members=[],products=[],initialMembe
   const currentQuote=quote?.key===payloadKey?quote.data:null;
   const defaultShipping=currentQuote?.default_shipping??calculateShipping(chosen,user,subtotal,form.fulfillment_method);
   const shipping=form.shipping_mode==='default'?defaultShipping:form.shipping_mode==='free'?0:Number(form.shipping_amount||0);
-  const needsMinimum=['pro','instructor','distributor','staff'].includes(role) && Number(currentQuote?.subtotal??subtotal)-Number(currentQuote?.discount||0)<5000;
+  const distributorContract=currentQuote?.distributor_contract || (loadedContract?.plan ? loadedContract : null);
+  const needsMinimum=!distributorContract && ['pro','instructor','distributor','staff'].includes(role) && Number(currentQuote?.subtotal??subtotal)-Number(currentQuote?.discount||0)<5000;
+  useEffect(()=>{
+    let active=true;
+    if(role==='distributor'&&memberId) getAdminDistributorContract(memberId).then(({data,error})=>{
+      if(active&&!error)setMemberContract({memberId,data});
+    });
+    return()=>{active=false;};
+  },[role,memberId]);
   useEffect(()=>{
     let active=true;setBalance(null);setCreditError('');
     if(customerType==='member'&&memberId)getMemberShoppingCredit(memberId).then(({data,error})=>{
@@ -66,7 +77,7 @@ export default function AssistedOrderDialog({members=[],products=[],initialMembe
     let active=true;
     const refresh=()=>{
       if(locked || busy || items.some(item=>!item.variantId) || (customerType==='member'&&!memberId)) return;
-      quoteAssistedOrder(payload).then(data=>{assertModeSupport(data);if(active)setQuote({key:payloadKey,data});})
+      quoteAssistedOrder(payload).then(data=>{assertModeSupport(data);if(active){setQuote({key:payloadKey,data});setError(current=>/^(批發首單|小額混發首單|經銷首單)/.test(current)?'':current);}})
         .catch(err=>{if(active){setQuote(null);setError(err.message);}});
     };
     const timer=setTimeout(refresh,250);
@@ -170,13 +181,14 @@ export default function AssistedOrderDialog({members=[],products=[],initialMembe
           <label>客戶類型<select aria-label="客戶類型" value={customerType} onChange={event=>{setCustomerType(event.target.value);fillMember('');}} style={style}><option value="guest">訪客</option><option value="member">現有會員</option></select></label>
           {customerType==='member'&&<div style={{display:'grid',gap:10,marginBottom:14}}><input aria-label="搜尋會員" placeholder="搜尋姓名／Email／手機" value={search} onChange={event=>setSearch(event.target.value)} style={style}/><select aria-label="選擇會員" required value={memberId} onChange={event=>fillMember(event.target.value)} style={style}><option value="">請選擇會員</option>{members.filter(member=>!String(member.id).startsWith('app:')&&`${member.name} ${member.email} ${member.phone}`.toLowerCase().includes(search.toLowerCase())).map(member=><option key={member.id} value={member.id}>{member.name} · {MEMBER_TIERS[member.type]?.label||'一般會員'} · {member.email}</option>)}</select></div>}
           <h3 style={{margin:'20px 0 12px'}}>商品明細</h3>
-          {items.map((item,index)=>{const product=availableProducts.find(product=>String(product.id)===item.productId);const serverLine=currentQuote?.items?.find(line=>String(line.variant_id)===item.variantId && line.line_type!=='gift');const shownUnitPrice=item.priceMode==='AUTO'&&serverLine?serverLine.unit_price:item.unitPrice;return <div key={index} className="assisted-order-product" style={{border:'1px solid var(--border)',background:'var(--off)',padding:12,marginBottom:10}}>
+          {distributorContract && <p style={{ fontSize:12, marginBottom:10 }}>經銷簽約方案 {distributorContract.plan === 'wholesale' ? '批發' : '小額混發'} · {Number(distributorContract.multiplier)*10} 折</p>}
+          {items.map((item,index)=>{const product=availableProducts.find(product=>String(product.id)===item.productId);const serverLine=currentQuote?.items?.find(line=>String(line.variant_id)===item.variantId && line.line_type!=='gift');const contractPrice=Boolean(distributorContract&&product?.pricingOverrides?.distributor==null);const shownUnitPrice=(item.priceMode==='AUTO'||contractPrice)&&serverLine?serverLine.unit_price:item.unitPrice;return <div key={index} className="assisted-order-product" style={{border:'1px solid var(--border)',background:'var(--off)',padding:12,marginBottom:10}}>
             <SearchableOrderProduct products={availableProducts} value={item.productId} onChange={value=>selectProduct(index,value)} label={`商品 ${index+1}`} style={style} required>{selector=><div className="historical-order-product-grid">
             <label>商品{selector}</label>
             <label>規格／SKU<select aria-label={`規格 ${index+1}`} required value={item.variantId} onChange={event=>selectVariant(index,event.target.value)} style={style}><option value="">請選擇規格</option>{product?.variants?.filter(variant=>variant.active!==false).map(variant=><option key={variant.id} value={variant.id}>{variant.size} · {variant.sku} · 現貨 {variant.stock}{variant.isCustomOrder?'（可預購）':''}</option>)}</select></label>
             </div>}</SearchableOrderProduct>
-            <label>單價模式<select aria-label={`單價模式 ${index+1}`} value={item.priceMode} onChange={event=>updateItem(index,{priceMode:event.target.value})} style={style}><option value="AUTO">AUTO 系統計價</option><option value="MANUAL">MANUAL 指定單價</option></select></label>
-            <div className="historical-order-price-grid"><label>數量<input aria-label={`數量 ${index+1}`} type="number" min="1" max="9999" step="1" required value={item.qty} onChange={event=>updateItem(index,{qty:event.target.value})} style={style}/></label><label>成交單價<input aria-label={`成交單價 ${index+1}`} type="number" min="0" max="9999999" step="1" required value={shownUnitPrice} onChange={event=>updateItem(index,{unitPrice:event.target.value,priceMode:'MANUAL'})} style={style}/></label><div style={{paddingBottom:10}}><div style={{fontSize:10,color:'var(--mid)',marginBottom:5}}>小計</div><div style={{fontSize:13}}>NT$ {(Number(item.qty)*Number(shownUnitPrice)).toLocaleString()}</div></div><button type="button" disabled={items.length===1} style={{padding:'10px 12px',border:'1px solid var(--border)',background:'var(--white)',color:'var(--red)',fontSize:11,cursor:'pointer'}} onClick={()=>setItems(items.filter((_,i)=>i!==index))}>移除</button></div>
+            <label>單價模式<select aria-label={`單價模式 ${index+1}`} value={contractPrice?'AUTO':item.priceMode} disabled={contractPrice} onChange={event=>updateItem(index,{priceMode:event.target.value})} style={style}><option value="AUTO">AUTO 系統計價</option><option value="MANUAL">MANUAL 指定單價</option></select></label>
+            <div className="historical-order-price-grid"><label>數量<input aria-label={`數量 ${index+1}`} type="number" min="1" max="9999" step="1" required value={item.qty} onChange={event=>updateItem(index,{qty:event.target.value})} style={style}/></label><label>成交單價<input aria-label={`成交單價 ${index+1}`} type="number" min="0" max="9999999" step="1" required value={shownUnitPrice} readOnly={contractPrice} onChange={event=>updateItem(index,{unitPrice:event.target.value,priceMode:'MANUAL'})} style={style}/></label><div style={{paddingBottom:10}}><div style={{fontSize:10,color:'var(--mid)',marginBottom:5}}>小計</div><div style={{fontSize:13}}>NT$ {(Number(item.qty)*Number(shownUnitPrice)).toLocaleString()}</div></div><button type="button" disabled={items.length===1} style={{padding:'10px 12px',border:'1px solid var(--border)',background:'var(--white)',color:'var(--red)',fontSize:11,cursor:'pointer'}} onClick={()=>setItems(items.filter((_,i)=>i!==index))}>移除</button></div>
           </div>;})}
           <button type="button" style={secondaryButton} disabled={items.length>=100} onClick={()=>setItems([...items,emptyItem()])}>＋新增商品</button>
           {currentQuote?.items?.filter(line=>line.line_type!=='gift').map((line,index)=><p key={line.variant_id} style={{fontSize:12}}>商品 {index+1} 後端單價：NT$ {Number(line.unit_price).toLocaleString()}</p>)}

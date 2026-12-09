@@ -56,12 +56,13 @@ export default function MemberPricingPage({ onSaved, canManageMemberPricing = tr
     {canManageMemberPricing && <form onSubmit={save} style={{ maxWidth:720, padding:24, background:'var(--white)', border:'1px solid var(--border)' }}>
       <h2 style={{ fontSize:18, marginBottom:18 }}>會員定價</h2>
       {PRICING_ROLES.map(role => <label key={role} style={{ display:'block', marginBottom:16, fontSize:13 }}>
-        {PRICING_LABELS[role]}預設折數
+        {role === 'distributor' ? '經銷商備援折數' : `${PRICING_LABELS[role]}預設折數`}
         <div style={{ display:'flex', alignItems:'center', gap:8, marginTop:6 }}>
-          <input aria-label={`${PRICING_LABELS[role]}預設折數`} type="number" min="0.01" max="10" step="0.01" required value={draft[role] ?? ''} disabled={busy || !snapshot} onChange={e => setDraft(previous => ({ ...previous, [role]:e.target.value }))} style={{ width:150, padding:10, border:'1px solid var(--border)' }}/><span>折</span>
+          <input aria-label={role === 'distributor' ? '經銷商備援折數' : `${PRICING_LABELS[role]}預設折數`} type="number" min="0.01" max="10" step="0.01" required value={draft[role] ?? ''} disabled={busy || !snapshot} onChange={e => setDraft(previous => ({ ...previous, [role]:e.target.value }))} style={{ width:150, padding:10, border:'1px solid var(--border)' }}/><span>折</span>
           {draft[role] && <span style={{ color:'var(--mid)' }}>專業價 × {Number(draft[role]) * 10}%</span>}
         </div>
       </label>)}
+      <p style={{ fontSize:12, color:'var(--mid)', lineHeight:1.8, marginBottom:10 }}>已登記簽約方案的經銷商以會員詳情的方案計價。備援折數適用於尚未登記方案的經銷商。商品個別經銷折數適用於另議商品。</p>
       <p style={{ fontSize:12, color:'var(--mid)', lineHeight:1.8, marginBottom:18 }}>適用於未設定個別折數的商品。10 折代表不打折；修改不影響已成立訂單及付款單。一般會員、美容師及免運等身份待遇不變。</p>
       <div style={{ display:'flex', gap:12, flexWrap:'wrap' }}><button type="submit" disabled={busy || !snapshot} style={{ padding:'10px 20px', background:'var(--dark)', color:'#fff', border:0 }}>儲存全域折數</button><button type="button" disabled={busy} onClick={load} style={{ padding:'10px 20px', border:'1px solid var(--dark)', background:'var(--white)', color:'var(--dark)', fontSize:12, cursor:busy?'not-allowed':'pointer', opacity:busy?0.45:1 }}>重新載入</button></div>
       {error && <p className="admin-message admin-message--error" role="alert" style={{ color:'var(--red)', marginTop:16 }}>{error}</p>}

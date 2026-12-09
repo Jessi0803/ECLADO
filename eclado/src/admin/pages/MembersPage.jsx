@@ -8,6 +8,7 @@ import MemberNoteSection from '../components/MemberNoteSection.jsx';
 import MemberShoppingCreditSection from '../components/MemberShoppingCreditSection.jsx';
 import InstructorStudentSection from '../components/InstructorStudentSection.jsx';
 import ProfessionalQuarterSection from '../components/ProfessionalQuarterSection.jsx';
+import DistributorContractSection from '../components/DistributorContractSection.jsx';
 import { supabase } from '../../services/supabase.js';
 import { PROFESSIONAL_CERTIFICATE_BUCKET } from '../../services/professionalApplications.js';
 
@@ -449,6 +450,9 @@ export default function Members({
               onSaveAdjustment={onSaveSalesAdjustment}
             />
           )}
+          {selected.type === 'distributor' && <DistributorContractSection key={selected.id}
+            memberId={selected.id} startedOn={selected.professionalSales?.currentMembership?.started_on}
+            canWrite={Boolean(onChangeMembershipStart)} />}
           {selected.cert && (
             <div style={{ marginTop: 16, padding: '12px', background: 'var(--off)', border: '1px solid var(--border)' }}>
               <div style={{ fontSize: 11, color: 'var(--mid)', marginBottom: 4, letterSpacing: '0.08em' }}>證書資料</div>

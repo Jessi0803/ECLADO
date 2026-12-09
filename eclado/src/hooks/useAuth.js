@@ -23,6 +23,7 @@ import {
   fetchMemberProfile,
   hasProfessionalApplication,
 } from '../services/membership.js';
+import { getMyDistributorContract } from '../services/distributorContracts.js';
 
 export default function useAuth(setPageState) {
   const [user, setUser] = useState(null);
@@ -46,7 +47,8 @@ export default function useAuth(setPageState) {
       || 'LINE 用戶';
     const role = data?.role || 'consumer';
 
-    setUser({
+    setUser(previous => ({
+      distributorContract: role === 'distributor' && previous?.uid === supabaseUser.id ? previous.distributorContract : null,
       name: displayName,
       email: supabaseUser.email || '',
       role,
@@ -58,11 +60,19 @@ export default function useAuth(setPageState) {
       studioAddress: data?.studio_address || '',
       defaultInvoiceCompanyName: data?.default_invoice_company_name || '',
       defaultInvoiceTaxId: data?.default_invoice_tax_id || '',
-    });
+    }));
     // Reconcile stored products only after this session's member role is known.
     resolvedProfileUserId.current = supabaseUser.id;
     profileLoading.current = false;
     setAuthReady(true);
+
+    if (role === 'distributor') {
+      const { data: contract, error } = await getMyDistributorContract();
+      if (!error && sequence === profileLoadSequence.current) {
+        setUser(previous => previous?.uid === supabaseUser.id && previous.role === 'distributor'
+          ? { ...previous, distributorContract: contract } : previous);
+      }
+    }
 
     if (role === 'consumer') {
       const seenKey = `eclado_pro_banner_${supabaseUser.id}`;

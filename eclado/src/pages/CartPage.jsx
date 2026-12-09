@@ -98,6 +98,7 @@ export default function CartPage({ cart, setCart, setPage, user, promotions = []
   const minimumRejected = quoteState.key === quoteKey && quoteState.minimumRejected;
   const displayQuote = currentQuote || minimumPreview;
   const quoteError = quoteState.key === quoteKey ? quoteState.error : '';
+  const quantityError = /^(批發首單同一規格|小額混發首單)/.test(quoteError) ? quoteError : '';
   const quoteLoading = pricedCart.length > 0 && quoteState.key !== quoteKey;
   const estimate = calculateDiscount(pricedCart, promotions, user);
   const subtotal = displayQuote?.subtotal ?? estimate.subtotal;
@@ -110,7 +111,7 @@ export default function CartPage({ cart, setCart, setPage, user, promotions = []
   const discount = displayQuote?.discount ?? estimate.discount;
   const finalSubtotal = subtotal - discount;
   const promotion = currentQuote?.promotion ?? estimate.promotion;
-  const professionalProgress = minimumRejected ? { eligible:false, freeShipping:false, remaining:minimumPreview?.remaining,
+  const professionalProgress = quantityError ? { eligible:false, freeShipping:false, message:quantityError } : minimumRejected ? { eligible:false, freeShipping:false, remaining:minimumPreview?.remaining,
     message:'優惠後尚未達最低訂購金額 NT$ 5,000；暫時無法取得完整優惠試算，請稍後重試。' }
     : getProfessionalOrderProgress(finalSubtotal, user, shippingGroup);
   const showMinimumBreakdown = Boolean(minimumPreview && (minimumPreview.hasActivity || minimumPreview.discount > 0));
@@ -188,6 +189,10 @@ export default function CartPage({ cart, setCart, setPage, user, promotions = []
             <div className={drawer ? `cart-drawer-items${itemsScrolling ? ' is-scrolling' : ''}` : ''} onScroll={drawer ? handleItemsScroll : undefined}>
               {cart.map(item => {
                 const fulfillment = getFulfillmentInfo(item);
+                const quotedItem = user?.role === 'distributor' && displayQuote?.items?.find(line =>
+                  line.line_type !== 'gift' && String(line.product_id ?? line.id) === String(item.id)
+                  && String(line.variant_id) === String(item.variantId ?? item.variant_id));
+                const unitPrice = quotedItem?.unit_price ?? getMemberPrice(item, user);
                 return (
                   <div key={getCartKey(item)} style={{ display:'grid', gridTemplateColumns:'72px 1fr auto', gap:16, alignItems:'center', padding:'20px 0', borderBottom:'1px solid var(--light)' }}>
                     <img src={item.img} alt={item.nameZh} style={{ width:72, height:72, objectFit:'contain', background:'var(--off-white)', display:'block' }} />
@@ -202,7 +207,7 @@ export default function CartPage({ cart, setCart, setPage, user, promotions = []
                       </div>
                     </div>
                     <div style={{ textAlign:'right' }}>
-                      <p style={{ fontSize:14, fontWeight:500, fontFamily:'var(--font-display)' }}>NT$ {(getMemberPrice(item, user)*item.qty).toLocaleString()}</p>
+                      <p style={{ fontSize:14, fontWeight:500, fontFamily:'var(--font-display)' }}>NT$ {(unitPrice*item.qty).toLocaleString()}</p>
                       <button onClick={() => updateQty(getCartKey(item),-item.qty)} style={{ background:'none', border:'none', cursor:'pointer', fontSize:11, color:'var(--dark)', marginTop:6 }}>移除</button>
                     </div>
                   </div>
@@ -215,8 +220,9 @@ export default function CartPage({ cart, setCart, setPage, user, promotions = []
                 {compactProgress && professionalProgressNotice}
               </div>
               {(!drawer || !compactProgress) && professionalProgressNotice}
+              {user?.distributorContract?.plan && <p style={{ fontSize:12, marginBottom:10 }}>經銷簽約方案 {user.distributorContract.plan === 'wholesale' ? '批發' : '小額混發'}</p>}
               {quoteLoading && <p role="status" style={{ fontSize:12, marginBottom:10 }}>正在確認活動優惠…</p>}
-              {quoteError && <p role="status" style={{ fontSize:12, marginBottom:10 }}>優惠金額暫時無法確認，將於結帳時重新計算。</p>}
+              {quoteError && !quantityError && <p role="status" style={{ fontSize:12, marginBottom:10 }}>優惠金額暫時無法確認，將於結帳時重新計算。</p>}
               {shippingGroupError && (
                 <div role="alert" style={{ border:'1px solid #b87855', color:'#8a4c2d', padding:drawer ? '7px 9px' : '10px 12px', marginBottom:drawer ? 10 : 18, fontSize:drawer ? 10 : 12, lineHeight:1.6 }}>
                   暫時無法確認是否可合併出貨，請稍後再試。
