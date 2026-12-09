@@ -6,6 +6,9 @@ const profiles = [
   { id:'teacher-a', name:'老師A', role:'instructor', email:'a@example.test', created_at:'2026-05-01T00:00:00Z' },
   { id:'teacher-b', name:'老師B', role:'instructor', email:'b@example.test', created_at:'2026-05-01T00:00:00Z' },
   { id:'student-a', name:'學生A', role:'pro', email:'s@example.test', created_at:'2026-05-01T00:00:00Z' },
+  { id:'dealer-a', name:'經銷測試會員', role:'distributor', email:'dealer@example.test', created_at:'2026-05-01T00:00:00Z' },
+  { id:'staff-a', name:'內部測試會員', role:'staff', email:'staff@example.test', created_at:'2026-05-01T00:00:00Z' },
+  { id:'consumer-a', name:'一般測試會員', role:'consumer', email:'consumer@example.test', created_at:'2026-05-01T00:00:00Z' },
 ];
 async function setup(page: Page, manage = true) {
   await mockEcladoApis(page, { authUser:user, profiles, products:adminProductRows, backofficeAccess:{ role:'admin',
@@ -125,4 +128,23 @@ test('只有會員讀權限時可讀關係但無管理操作或設定入口', as
   await expect(section.getByText('目前老師：未綁定')).toBeVisible();
   await expect(section.getByLabel('選擇綁定老師')).toHaveCount(0);
   await expect(section.getByRole('button',{name:'建立師生綁定'})).toHaveCount(0);
+});
+
+test('經銷商、內部人員與一般會員的詳情隱藏師生設定', async ({ page }) => {
+  await setup(page);
+  const lookups: string[] = [];
+  await page.route('**/rest/v1/rpc/get_admin_instructor_student_member', route => {
+    lookups.push(route.request().url());
+    return route.fulfill({ json:empty() });
+  });
+  await page.goto('/admin');
+  await open(page, '會員管理');
+  for (const name of ['經銷測試會員', '內部測試會員', '一般測試會員']) {
+    await page.locator('tr').filter({ hasText:name }).click();
+    const panel = page.getByRole('dialog', { name:'會員詳情' });
+    await expect(panel.getByText(name, { exact:true })).toBeVisible();
+    await expect(panel.getByRole('region', { name:'師生綁定設定' })).toHaveCount(0);
+    await panel.getByRole('button', { name:'關閉會員詳情' }).click();
+  }
+  expect(lookups).toHaveLength(0);
 });

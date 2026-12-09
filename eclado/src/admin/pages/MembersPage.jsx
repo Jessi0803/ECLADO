@@ -439,7 +439,9 @@ export default function Members({
           {!(typeof selected.id === 'string' && selected.id.startsWith('app:')) && (
             <>
               <MemberShoppingCreditSection memberId={selected.id} canManage={canManageShoppingCredit} />
-              <InstructorStudentSection key={selected.id} member={selected} members={members} canManage={canManageInstructorStudents} />
+              {(selected.type === 'instructor' || selected.type === 'pro') && (
+                <InstructorStudentSection key={selected.id} member={selected} members={members} canManage={canManageInstructorStudents} />
+              )}
               <MemberNoteSection memberId={selected.id} note={memberNotes[String(selected.id)]} onSave={onSaveMemberNote} />
             </>
           )}
