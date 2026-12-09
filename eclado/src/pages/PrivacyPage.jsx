@@ -1,6 +1,7 @@
 import React from 'react';
 import useIsMobile from '../hooks/useIsMobile.js';
 import useDocumentMeta from '../hooks/useDocumentMeta.js';
+import { isStorefrontAnalyticsEnabled } from '../services/storefrontAnalytics.js';
 
 // ─── PRIVACY PAGE ────────────────────────────────────────────────────────────
 export default function PrivacyPage() {
@@ -10,6 +11,7 @@ export default function PrivacyPage() {
     canonicalPath: '/privacy',
   });
   const isMobile = useIsMobile();
+  const analyticsEnabled = isStorefrontAnalyticsEnabled();
   const sections = [
     {
       title: '一、蒐集主體',
@@ -44,7 +46,7 @@ export default function PrivacyPage() {
 • LINE Taiwan：用於 LINE 帳號登入驗證、Email 取得及訊息推播，適用 LINE 隱私權政策
 • 永豐商業銀行（豐收款）：用於處理線上付款，適用永豐銀行隱私權政策
 • Supabase Inc.：本公司使用之雲端資料庫服務，資料儲存於其安全環境中
-• 順豐物流：提供配送服務，需提供收件人姓名、地址、電話
+• 順豐物流：提供配送服務，需提供收件人姓名、地址、電話${analyticsEnabled ? '\n• Google Analytics：用於統計公開頁面瀏覽與流量來源，協助改善網站服務' : ''}
 
 上述業者均受本公司契約約束，僅得在提供服務所必要範圍內使用您的資料。`,
     },
@@ -79,7 +81,7 @@ export default function PrivacyPage() {
     },
     {
       title: '八、Cookie 政策',
-      content: `本網站使用瀏覽器本機儲存空間（localStorage、sessionStorage）維持登入狀態、購物車及必要流程資訊。未登入購物車儲存於本機；登入後，商品、規格及數量會與會員帳號同步至伺服器，以便跨裝置使用，並於本機保留備份與待同步操作。基礎設施服務亦可能使用必要性 Cookie 提供安全與流量管理。上述資料不用於跨網站追蹤或廣告投放。清除網站資料會移除未登入購物車、本機備份與尚未同步的變更；已同步的會員購物車可在重新登入後恢復。`,
+      content: `本網站使用瀏覽器本機儲存空間（localStorage、sessionStorage）維持登入狀態、購物車及必要流程資訊。未登入購物車儲存於本機；登入後，商品、規格及數量會與會員帳號同步至伺服器，以便跨裝置使用，並於本機保留備份與待同步操作。基礎設施服務亦可能使用必要性 Cookie 提供安全與流量管理。上述資料不用於跨網站追蹤或廣告投放。清除網站資料會移除未登入購物車、本機備份與尚未同步的變更；已同步的會員購物車可在重新登入後恢復。${analyticsEnabled ? '\n\n本網站使用 Google Analytics 的分析 Cookie 區分瀏覽及工作階段，以統計公開頁面的瀏覽量與流量來源。此分析用途不包含廣告個人化。' : ''}`,
     },
     {
       title: '九、政策修訂',
@@ -91,7 +93,7 @@ export default function PrivacyPage() {
 
 • LINE 官方帳號：@ecladotw
 • 電子郵件：service@ecladotaiwan.com
-• 本政策最後更新日期：2026 年 5 月`,
+• 本政策最後更新日期：${analyticsEnabled ? '2026 年 12 月' : '2026 年 5 月'}`,
     },
   ];
 

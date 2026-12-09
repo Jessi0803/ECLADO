@@ -1,4 +1,5 @@
 import { useEffect } from 'react';
+import { reportStorefrontPageView } from '../services/storefrontAnalytics.js';
 
 const SITE_ORIGIN = 'https://ecladotaiwan.com';
 
@@ -37,6 +38,7 @@ export default function useDocumentMeta(titleOrOptions, legacyDescription) {
   const jsonLdText = JSON.stringify(jsonLd);
 
   useEffect(() => {
+    reportStorefrontPageView(canonicalPath, title, robots);
     if (title) document.title = title;
     if (description) upsertMeta('meta[name="description"]', { name: 'description', content: description });
     if (robots != null) upsertMeta('meta[name="robots"]', { name: 'robots', content: robots });

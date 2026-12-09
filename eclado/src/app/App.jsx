@@ -53,6 +53,7 @@ import {
 } from '../services/auth.js';
 import useMemberCart from '../hooks/useMemberCart.js';
 import { goProfessionalApply } from '../services/membership.js';
+import { pauseStorefrontAnalytics } from '../services/storefrontAnalytics.js';
 import useNoIndex from '../hooks/useNoIndex.js';
 
 export default function App() {
@@ -72,7 +73,11 @@ function StorefrontApp() {
     }
     return pageFromPath(window.location.pathname);
   });
-  useNoIndex(['cart', 'checkout', 'login', 'pro-login', 'reset-password', 'professional-apply', 'account', 'line-callback', 'payment-result', 'order-lookup','order-payment'].includes(page));
+  const privatePage = ['cart', 'checkout', 'login', 'pro-login', 'reset-password', 'professional-apply', 'account', 'line-callback', 'payment-result', 'order-lookup','order-payment'].includes(page);
+  useNoIndex(privatePage);
+  useEffect(() => {
+    if (privatePage) pauseStorefrontAnalytics();
+  }, [privatePage]);
 
   function setPage(newPage) {
     setCartOpen(false);
