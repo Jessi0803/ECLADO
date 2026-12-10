@@ -19,6 +19,12 @@ const caseLabels = {
   cancelled_paid_registration: '取消後待確認退款', payment_exception: '銀行收款待確認', after_course: '課後人工處理', cancelled_unpaid_registration: '未付款報名取消待確認',
 };
 
+const registrationDate = new Intl.DateTimeFormat('zh-TW', { timeZone: 'Asia/Taipei', dateStyle: 'short', timeStyle: 'short' });
+function formatRegistrationTime(value) {
+  const date = new Date(value);
+  return value && !Number.isNaN(date.getTime()) ? registrationDate.format(date) : '—';
+}
+
 function CancelRegistrationDialog({ registration, note, setNote, busy, error, onClose, onSubmit }) {
   const dialog = useRef(null);
 
@@ -198,11 +204,13 @@ export default function CourseRoster({ course, destination, canNotify, onClose }
           </div>
           {visibleRegistrations.length > 0 ? <div className="table-scroll procurement-list-wrap admin-course-table">
             <table className="responsive-admin-table procurement-items-table">
-              <thead><tr>{['參加者', '報名方式', '報名者', '訂單', '付款狀態', '報名狀態', '操作'].map(label => <th scope="col" key={label}>{label}</th>)}</tr></thead>
+              <thead><tr>{['參加者', '報名時間', '報名者', '訂單', '付款狀態', '報名狀態', '操作'].map(label => <th scope="col" key={label}>{label}</th>)}</tr></thead>
               <tbody>
                 {visibleRegistrations.map(item => (
                   <tr key={item.id}>
-                    <td data-label="參加者"><strong>{item.name}</strong></td><td data-label="報名方式">{COURSE_PARTICIPANT_LABELS[item.kind]}{item.benefit_free && <small>師資權益免費報名</small>}</td><td data-label="報名者">{item.payer_name}{item.inviter_name && <small>邀請來源：{item.inviter_name}</small>}</td>
+                    <td data-label="參加者"><strong>{item.name}</strong><small className="admin-course-participant-kind">{COURSE_PARTICIPANT_LABELS[item.kind]}</small></td>
+                    <td data-label="報名時間">{formatRegistrationTime(item.created_at)}</td>
+                    <td data-label="報名者">{item.payer_name}{item.inviter_name && <small>邀請來源：{item.inviter_name}</small>}</td>
                     <td data-label="訂單"><span title={item.order_id}>{item.order_id.slice(0, 8)}</span><br />{formatCoursePrice(item.order_total_twd)}
                       {item.coupon && <small>訂單原價 {formatCoursePrice(item.original_twd)} · 折抵 {formatCoursePrice(item.discount_twd)}<br />優惠碼 {item.coupon.code}<br />此名額實付 {formatCoursePrice(item.net_amount_twd)}</small>}
                     </td>

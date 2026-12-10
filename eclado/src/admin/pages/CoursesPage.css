@@ -29,6 +29,7 @@
 .admin-course-table th { background: var(--off); }
 .admin-course-table .procurement-items-table { min-width: 650px; }
 .admin-course-table strong { font-weight: 600; overflow-wrap: anywhere; }
+.admin-course-table .admin-course-participant-kind { margin-top: 3px; color: var(--gold); font-size: 9px; }
 .admin-course-feedback { margin: 0 0 16px; padding: 10px 14px; border: 1px solid var(--border); background: var(--off); color: var(--green); font-size: 12px; }
 .admin-course-cases { list-style: none; padding: 0; margin: 0; color: var(--dark); font-size: 12px; line-height: 1.6; }
 .admin-course-cases li { padding: 12px 0; border-top: 1px solid var(--border); overflow-wrap: anywhere; }
