@@ -7,12 +7,13 @@ export const withdrawalStatus=(value,teacher=false)=>(teacher?teacherLabels:labe
 const money=value=>`NT$ ${Number(value).toLocaleString('zh-TW')}`;
 function WithdrawalConfirmation({quote,busy,onClose,onConfirm,returnFocus}){
  const dialog=useRef(null);
+ const bankFeeByReceipt=quote.deduction_policy_version==='tw_withdrawal_v3';
  useEffect(()=>{const node=dialog.current;const overflow=document.body.style.overflow;node.showModal();document.body.style.overflow='hidden';return()=>{node.close();document.body.style.overflow=overflow;returnFocus.current?.focus();};},[]);
  return <dialog ref={dialog} className="reward-withdrawal-dialog reward-view" aria-labelledby="reward-withdrawal-confirm-title" aria-describedby="reward-withdrawal-confirm-note" onCancel={event=>{event.preventDefault();if(!busy)onClose();}}>
  <h3 id="reward-withdrawal-confirm-title">確認提領</h3>
  <p id="reward-withdrawal-confirm-note">請核對金額與收款資料，申請成立後無法自行取消。</p>
- <dl className="reward-confirm-fields">{[['申請金額',money(quote.amount)],['手續費',money(quote.fee)],['預扣所得稅（10%）',money(quote.income_tax)],['二代健保補充保費（2.11%）',money(quote.supplementary_premium)],['實際匯款金額',money(quote.net_amount)],['預計匯款日期',quote.scheduled_date],['銀行代碼',quote.bank.bank_code],['銀行名稱',quote.bank.bank_name],['分行名稱',quote.bank.branch],['收款戶名',quote.bank.holder],['收款帳號（末四碼）',quote.bank.account]].map(([label,value])=><div key={label}><dt>{label}</dt><dd>{value}</dd></div>)}</dl>
- <p className="reward-note">帳號與戶名已遮蔽。遇假日由管理員順延匯款；申請後修改銀行資料，不會變更這筆申請的收款帳戶。</p>
+ <dl className="reward-confirm-fields">{[['申請金額',money(quote.amount)],...(bankFeeByReceipt?[]:[['手續費',money(quote.fee)]]),['預扣所得稅（10%）',money(quote.income_tax)],['二代健保補充保費（2.11%）',money(quote.supplementary_premium)],[bankFeeByReceipt?'匯款本金':'預計實匯',money(quote.net_amount)],['預計匯款日期',quote.scheduled_date],['銀行代碼',quote.bank.bank_code],['銀行名稱',quote.bank.bank_name],['分行名稱',quote.bank.branch],['收款戶名',quote.bank.holder],['收款帳號（末四碼）',quote.bank.account]].map(([label,value])=><div key={label}><dt>{label}</dt><dd>{value}</dd></div>)}</dl>
+ <p className="reward-note">{bankFeeByReceipt&&'如銀行收取內扣手續費，將由收款方負擔，實收以銀行入帳為準。'}帳號與戶名已遮蔽。遇假日由管理員順延匯款；申請後修改銀行資料，不會變更這筆申請的收款帳戶。</p>
  <div className="reward-actions"><button autoFocus className="reward-button" type="button" disabled={busy} onClick={onClose}>返回修改</button><button className="reward-button reward-button--primary" type="button" disabled={busy} onClick={onConfirm}>確認申請提領</button></div>
  </dialog>;
 }
@@ -32,6 +33,7 @@ export default function RewardWithdrawalsPanel({userId,onWithdrawalChanged}){
  const selected=amount??String(data?.available_balance??'');
  const validAmount=/^[0-9]+$/.test(selected)&&Number.isSafeInteger(Number(selected))&&Number(selected)>15&&Number(selected)<=Number(data?.available_balance);
  const previewKey=`${selected}:${data?.bank?.version}:${data?.available_balance}:${revision}`;
+ const bankFeeByReceipt=data?.withdrawal_estimate?.deduction_policy_version==='tw_withdrawal_v3';
  const fullAmount=Number(selected)===Number(data?.available_balance);
  const estimate=validAmount?(fullAmount?data?.withdrawal_estimate:preview?.key===previewKey?preview.quote:null):null;
  const previewError=preview?.key===previewKey?preview.error:null;
@@ -46,7 +48,7 @@ export default function RewardWithdrawalsPanel({userId,onWithdrawalChanged}){
  const disabledReasons=data&&!retry.current?[
   ...(data.selection_policy!=='single_per_batch_v1'?['提領金額與批次規則更新尚未安裝，請聯繫管理員。']:[]),
   ...(!data.bank?['請先設定收款銀行，才能申請提領。']:[]),
-  ...(data.available_balance<=15?['可用返饋金須超過 NT$15，才能申請提領（每次手續費 NT$15）。']:[]),
+  ...(data.available_balance<=15?['可用返饋金須超過 NT$15，才能申請提領。']:[]),
   ...(data.withdrawal_batch?.blocked?[`本批次（${data.withdrawal_batch.batch_date}）已有提領申請，請於下一批次再申請。明確失敗並退回後可重新申請。`]:[]),
   ...(!validAmount?['請輸入至少 NT$16，且不超過可用餘額的整數金額。']:[]),
   ...(validAmount&&!fullAmount&&!estimate&&!data.withdrawal_batch?.blocked&&data.bank?[previewError||(previewPending?'試算中…':'等待試算。')]:[])
@@ -64,17 +66,25 @@ export default function RewardWithdrawalsPanel({userId,onWithdrawalChanged}){
  <div className="reward-form-grid">{Object.entries(fields).map(([key,label])=><label className={`reward-field ${key==='account'?'reward-field--wide':''}`} key={key}><span>{label}</span><input required aria-label={label} autoComplete="off" inputMode={['bank_code','account'].includes(key)?'numeric':undefined} value={bank[key]} maxLength={key==='bank_code'?3:key==='account'?20:80} onChange={e=>setBank({...bank,[key]:e.target.value})}/></label>)}</div>
  <button className="reward-button reward-button--primary" disabled={busy} type="submit">儲存收款銀行</button></form>}
  <div className="reward-subsection"><h4>申請提領</h4>
- <div className="reward-form-grid"><label className="reward-field"><span>提領金額（含手續費及稅費）</span><input aria-label="提領金額" inputMode="numeric" value={selected} disabled={busy||!!retry.current||data.withdrawal_batch?.blocked} onChange={e=>{setAmount(e.target.value);setPreview(null);}}/></label><div className="reward-actions"><button className="reward-button" type="button" disabled={busy||!!retry.current||data.withdrawal_batch?.blocked} onClick={()=>{setAmount(String(data.available_balance));setPreview(null);}}>全額帶入</button></div></div>
- <div className="reward-withdrawal-summary">{[['本次申請金額',enteredAmount],['手續費',estimate?.fee],['預扣所得稅（10%）',estimate?.income_tax],['二代健保補充保費（2.11%）',estimate?.supplementary_premium],['預計實際匯款',estimate?.net_amount]].map(([label,value])=><div key={label}><span>{label}</span><strong>{value==null?(previewPending?'試算中…':'—'):`NT$ ${Number(value).toLocaleString('zh-TW')}`}</strong></div>)}</div>
- <p className="reward-note">提領總額超過 NT$20,000 時，全額預扣 10% 所得稅（元以下捨去）；達 NT$20,000 時，全額扣取 2.11% 二代健保補充保費（四捨五入至元）。兩項以扣手續費前的總額計算。實匯金額＝提領總額－手續費 NT$15－所得稅－補充保費。</p>
- <p className="reward-note">可自行選擇提領金額，最低 NT$16，每筆手續費 NT$15。同一位師資每個匯款批次限一筆有效申請，已匯款也計入；明確失敗並退回後可重新申請。申請成立後不可自行取消或修改金額，剩餘餘額可用於購物或下一批次提領。</p>
+ <div className="reward-form-grid"><label className="reward-field"><span>提領金額</span><input aria-label="提領金額" inputMode="numeric" value={selected} disabled={busy||!!retry.current||data.withdrawal_batch?.blocked} onChange={e=>{setAmount(e.target.value);setPreview(null);}}/></label><div className="reward-actions"><button className="reward-button" type="button" disabled={busy||!!retry.current||data.withdrawal_batch?.blocked} onClick={()=>{setAmount(String(data.available_balance));setPreview(null);}}>全額帶入</button></div></div>
+ <div className="reward-withdrawal-summary">{[['本次申請金額',enteredAmount],...(bankFeeByReceipt?[]:[['手續費',estimate?.fee]]),['預扣所得稅（10%）',estimate?.income_tax],['二代健保補充保費（2.11%）',estimate?.supplementary_premium],[bankFeeByReceipt?'匯款本金':'預計實匯',estimate?.net_amount]].map(([label,value])=><div key={label}><span>{label}</span><strong>{value==null?(previewPending?'試算中…':'—'):`NT$ ${Number(value).toLocaleString('zh-TW')}`}</strong></div>)}</div>
+ <p className="reward-note">提領總額超過 NT$20,000 時，全額預扣 10% 所得稅（元以下捨去）；達 NT$20,000 時，全額扣取 2.11% 二代健保補充保費（四捨五入至元）。兩項以提領總額計算。{bankFeeByReceipt?'匯款本金為提領總額扣除兩項稅費後的金額。如銀行收取內扣手續費，將由收款方負擔。':'實匯金額＝提領總額－手續費 NT$15－所得稅－補充保費。'}</p>
+ <p className="reward-note">可自行選擇提領金額，最低 NT$16。同一位師資每個匯款批次限一筆有效申請，已匯款也計入；明確失敗並退回後可重新申請。申請成立後不可自行取消或修改金額，剩餘餘額可用於購物或下一批次提領。</p>
  <button className="reward-button reward-button--primary" type="button" ref={withdrawButton} aria-describedby={disabledReasons.length?'reward-withdrawal-disabled':undefined} disabled={busy||disabledReasons.length>0} onClick={()=>{if(retry.current){submitWithdrawal();}else{operation(async()=>setConfirmation(await quoteMyWithdrawal(Number(selected))),false);}}}>{busy?'處理中…':retry.current?'重查提領申請結果':'申請提領'}</button>
  {disabledReasons.length>0&&<div id="reward-withdrawal-disabled" className="reward-note">{disabledReasons.map(reason=><p key={reason}>{reason}</p>)}</div>}
  <p className="reward-note">每月10日00:00（台北時間）起申請列入下月。預計匯款日固定顯示該批次10日；遇假日由管理員人工順延，批次名單不變。</p></div>
  <div className="reward-subsection"><h4>歷史提領</h4>{!data.withdrawals.length&&<p className="reward-empty">尚無提領紀錄。</p>}
  {data.withdrawals.map(w=><article key={w.id} className="reward-entry">
  <div className="reward-heading"><div className="reward-meta">{w.id}</div><span className="reward-status">{withdrawalStatus(w.status,true)}</span></div>
- <p className="reward-meta">預計匯款 {w.scheduled_date}</p><p>申請 NT$ {w.amount} · 手續費 NT$ {w.fee} · 預扣所得稅 NT$ {w.income_tax??0} · 二代健保 NT$ {w.supplementary_premium??0} · 預計實匯 NT$ {w.net_amount} · 已收手續費 NT$ {w.fee_charged}</p><p className="reward-note">{w.deduction_policy_version==='tw_withdrawal_v2'?'金額依申請時的扣款明細保存，不隨後續規則調整。':'舊制提領紀錄，保留原申請金額與實匯金額。'}</p><p>{w.bank.bank_name} {w.bank.branch} {w.bank.holder} {w.bank.account}</p>{w.transfer_date&&<p>實際匯款 {w.transfer_date} · {w.reference}</p>}{w.failure_reason&&<p>{w.failure_reason}</p>}
+ <p className="reward-meta">預計匯款 {w.scheduled_date}</p>
+ <p>申請 {money(w.amount)} · 預扣所得稅 {money(w.income_tax??0)} · 二代健保 {money(w.supplementary_premium??0)}</p>
+ <p>{w.bank.bank_name} {w.bank.branch} {w.bank.holder} {w.bank.account}</p>
+ {w.transfer_date&&<p>實際匯款 {w.transfer_date} · {w.reference}
+ {w.transferred_amount!=null&&` · 實收 ${money(w.transferred_amount)}`}
+ {w.bank_fee_amount!=null&&` · 銀行內扣手續費 ${money(w.bank_fee_amount)}`}
+ {w.fee_charged>0&&` · 舊制扣費 ${money(w.fee_charged)}`}
+ {w.transferred_amount==null&&' · 實收以銀行入帳為準'}
+ </p>}{w.failure_reason&&<p>{w.failure_reason}</p>}
  </article>)}<div className="reward-pager"><button className="reward-button" type="button" disabled={offset===0} onClick={()=>setOffset(Math.max(0,offset-20))}>提領上一頁</button><button className="reward-button" type="button" disabled={offset+20>=data.total} onClick={()=>setOffset(offset+20)}>提領下一頁</button></div></div>
  </>}
  {confirmation&&<WithdrawalConfirmation returnFocus={withdrawButton} quote={confirmation} busy={busy} onClose={()=>setConfirmation(null)} onConfirm={()=>{if(lock.current||retry.current)return;retry.current={key:crypto.randomUUID(),quote:confirmation};setConfirmation(null);submitWithdrawal();}}/>}

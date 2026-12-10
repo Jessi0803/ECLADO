@@ -61,3 +61,28 @@ test('taxed CSV and notification use frozen deductions and actual net amount',()
  assert.match(message.text,/預扣所得稅：NT\$ 3,000/);assert.match(message.text,/補充保費：NT\$ 633/);assert.match(message.text,/實匯金額：NT\$ 26,352/);
  }finally{restore(old);}
 });
+
+test('new settlement CSV uses funding principal and paid notice omits unconfirmed receipt', () => {
+  const old = { ...process.env };
+  try {
+    process.env.REWARD_BANK_ACTIVE_KEY_ID = 'v1';
+    process.env.REWARD_BANK_ENCRYPTION_KEYS = JSON.stringify({ v1: key });
+    const { withdrawalCsv } = require('../../api/_reward-withdrawal-csv.js');
+    const { rewardNoticeMessage } = require('../../api/_reward-notification-delivery.js');
+    const row = { id: 'open', user_id: 'owner', cipher: encryptBank('owner', bank), amount: '17630',
+      fee: '15', net_amount: '17615', planned_bank_debit: '17630', batch_date: '2026-12-10' };
+    const csv = withdrawalCsv({ planned_bank_debit: '17630', rows: [row] });
+    assert.match(csv, /匯款本金/);
+    assert.doesNotMatch(csv, /17615|手續費/);
+    const payload = { at: '2026-10-18T00:00:00Z', withdrawal_id: 'open', event_type: 'paid',
+      transfer_date: '2026-10-18', transferred_amount: null };
+    const unspecified = rewardNoticeMessage(payload, 'teacher').text;
+    assert.match(unspecified, /實收金額以銀行入帳為準/);
+    assert.doesNotMatch(unspecified, /實收金額：/);
+    const confirmed = rewardNoticeMessage({ ...payload, bank_fee_amount: 0, transferred_amount: 17630 }, 'teacher').text;
+    assert.match(confirmed, /銀行內扣手續費：NT\$ 0/);
+    assert.match(confirmed, /實收金額：NT\$ 17,630/);
+  } finally {
+    restore(old);
+  }
+});

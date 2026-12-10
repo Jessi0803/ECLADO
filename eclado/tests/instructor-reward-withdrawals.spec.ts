@@ -26,8 +26,8 @@ test('invalid withdrawal shows entered zero and dashes; only in-flight preview i
 async function setup(page:Page,permissions?:string[]){await mockEcladoApis(page,{authUser:user,products:adminProductRows,profiles:[{...adminProfileRows[0],id:uid,email:user.email,role:'instructor',name:'提領老師'}],...(permissions?{adminAccess:true,backofficeAccess:{role:'admin',permissions}}:{})});}
 async function panel(page:Page){await page.goto('/account');await page.getByRole('tab',{name:'師資返饋金',exact:true}).click();return page.getByRole('region',{name:'返饋金提領',exact:true});}
 test('full withdrawal uses authoritative preview and unique request key; bank remains masked',async({page})=>{
- await setup(page);let args:any;await page.route('**/rest/v1/rpc/get_my_reward_withdrawals',r=>r.fulfill({json:summary}));await page.route('**/rest/v1/rpc/quote_my_reward_withdrawal',r=>r.fulfill({json:quote}));await page.route('**/rest/v1/rpc/request_my_reward_withdrawal',r=>{args=r.request().postDataJSON();return r.fulfill({json:{id:'request',status:'pending'}});});
- const p=await panel(page);await expect(p.getByText(/\*\*\*\*\*\*1234/).first()).toBeVisible();await p.getByRole('button',{name:'申請提領'}).click();await page.getByRole('dialog',{name:'確認提領'}).getByRole('button',{name:'確認申請提領'}).click();await expect.poll(()=>args?.p_expected_quote.amount).toBe(1000);expect(args.p_request_key).toMatch(/^[0-9a-f-]{36}$/);expect(args.p_expected_quote.net_amount).toBe(985);
+ await setup(page);let args:any;const bankQuote={...quote,deduction_policy_version:'tw_withdrawal_v3',fee:0,net_amount:1000};await page.route('**/rest/v1/rpc/get_my_reward_withdrawals',r=>r.fulfill({json:{...summary,withdrawal_estimate:bankQuote}}));await page.route('**/rest/v1/rpc/quote_my_reward_withdrawal',r=>r.fulfill({json:bankQuote}));await page.route('**/rest/v1/rpc/request_my_reward_withdrawal',r=>{args=r.request().postDataJSON();return r.fulfill({json:{id:'request',status:'pending'}});});
+ const p=await panel(page);await expect(p.getByText(/\*\*\*\*\*\*1234/).first()).toBeVisible();await p.getByRole('button',{name:'申請提領'}).click();await page.getByRole('dialog',{name:'確認提領'}).getByRole('button',{name:'確認申請提領'}).click();await expect.poll(()=>args?.p_expected_quote.amount).toBe(1000);expect(args.p_request_key).toMatch(/^[0-9a-f-]{36}$/);expect(args.p_expected_quote.net_amount).toBe(1000);
 });
 for(const balance of [0,15,-1])test(`withdrawal is disabled at available ${balance}`,async({page})=>{await setup(page);await page.route('**/rest/v1/rpc/get_my_reward_withdrawals',r=>r.fulfill({json:{...summary,balance,available_balance:Math.max(0,balance)}}));const p=await panel(page);await expect(p.getByRole('button',{name:'申請提領'})).toBeDisabled();await expect(p.getByText(/可用返饋金須超過 NT\$15/)).toBeVisible();});
 test('bank save avoids persistent browser storage and sends no owner ID',async({page})=>{
@@ -59,9 +59,9 @@ test('manual paid record supplies actual date reference amount; unresolved write
  await admin(page,['orders.read','rewards.withdrawals.read','rewards.withdrawals.manage']);
  await page.route('**/rest/v1/rpc/get_admin_reward_withdrawal_queue',r=>r.fulfill({json:{total:1,withdrawals:[{...w,status:'processing',version:2,processor_id:uid}]}}));await page.getByRole('button',{name:'重新整理',exact:true}).click();
  const args:any[]=[];await page.route('**/rest/v1/rpc/manage_reward_withdrawal',r=>{args.push(r.request().postDataJSON());return args.length===1?r.fulfill({status:503,json:{code:'503',message:'隔離網路結果不明'}}):r.fulfill({json:{id:w.id,status:'paid',version:3}});});
- await page.getByRole('button',{name:'記錄已匯款'}).click();const dialog=page.getByRole('dialog',{name:'記錄匯款結果'});await dialog.getByLabel('實際匯款日期').fill('2026-10-12');await dialog.getByLabel('銀行交易序號').fill('BANK-ISOLATED-001');await dialog.getByRole('button',{name:'確認記錄已匯款'}).click();await expect(page.getByRole('button',{name:'重送原處理結果'})).toBeVisible();
+ await page.getByRole('button',{name:'記錄已匯款'}).click();const dialog=page.getByRole('dialog',{name:'記錄匯款結果'});await dialog.getByLabel('實際匯款日期').fill('2026-10-12');await dialog.getByLabel('銀行交易序號').fill('BANK-ISOLATED-001');await dialog.getByLabel('公司實際扣帳金額').fill('1000');await dialog.getByRole('button',{name:'確認記錄已匯款'}).click();await expect(page.getByRole('button',{name:'重送原處理結果'})).toBeVisible();
  await page.getByRole('button',{name:'重新整理',exact:true}).click();await expect(page.getByRole('button',{name:'重送原處理結果'})).toBeVisible();
- await page.getByRole('button',{name:'重送原處理結果'}).click();await expect.poll(()=>args.length).toBe(2);expect(args[0]).toEqual(args[1]);expect(args[0].p_details).toEqual({transfer_date:'2026-10-12',reference:'BANK-ISOLATED-001',amount:985});
+ await page.getByRole('button',{name:'重送原處理結果'}).click();await expect.poll(()=>args.length).toBe(2);expect(args[0]).toEqual(args[1]);expect(args[0].p_details).toEqual({transfer_date:'2026-10-12',reference:'BANK-ISOLATED-001',bank_debit_amount:1000,bank_fee_amount:null,received_amount:null});
 });
 test('manager bank snapshot is temporary and clears on page focus',async({page})=>{
  await admin(page,['orders.read','rewards.withdrawals.read','rewards.withdrawals.manage']);await page.route('**/api/reward-bank',r=>r.fulfill({json:{bank:{...bank,holder:'測試老師',account:'12345678901234'}}}));
@@ -92,15 +92,15 @@ test('teacher statuses are plain language and uncertain submissions retry the sa
 test('admin filters reach backend, batch summary spans all pages and export is explicit',async({page})=>{
  await admin(page,['orders.read','rewards.withdrawals.read','rewards.withdrawals.manage']);const queries:any[]=[];
  await page.route('**/rest/v1/rpc/get_admin_reward_withdrawal_queue',r=>{const args=r.request().postDataJSON();queries.push(args);return r.fulfill({json:{total:args.p_search?1:25,withdrawals:[w],batches:['2026-11-10','2026-12-10'],batch_summary:args.p_batch_date?{batch_date:args.p_batch_date,count:25,amount:25000,fee:375,net_amount:24625}:null}});});await page.getByRole('button',{name:'重新整理',exact:true}).click();
- await expect(page.getByRole('button',{name:'匯出本批次匯款 CSV'})).toBeDisabled();await page.getByLabel('匯款批次',{exact:true}).selectOption('2026-11-10');const summary=page.getByRole('region',{name:'匯款批次合計'});await expect(summary.getByText('25 筆',{exact:true})).toBeVisible();await expect(summary.getByText('NT$ 24,625',{exact:true})).toBeVisible();
+ await expect(page.getByRole('button',{name:'匯出本批次匯款 CSV'})).toBeDisabled();await page.getByLabel('匯款批次',{exact:true}).selectOption('2026-11-10');const summary=page.getByRole('region',{name:'匯款批次合計'});await expect(summary.getByText('25 筆',{exact:true})).toBeVisible();await expect(summary.getByText('匯款本金合計',{exact:true}).locator('..').getByText('NT$ 25,000',{exact:true})).toBeVisible();
  await page.getByRole('button',{name:'管理提領下一頁'}).click();await expect.poll(()=>queries.at(-1)?.p_offset).toBe(20);await page.getByLabel('申請狀態',{exact:true}).selectOption('pending');await expect.poll(()=>queries.at(-1)?.p_offset).toBe(0);await page.getByLabel('老師姓名／申請編號').fill('提領老師');await page.getByRole('button',{name:'搜尋',exact:true}).click();await expect.poll(()=>queries.at(-1)?.p_search).toBe('提領老師');await expect(summary.getByText('25 筆',{exact:true})).toBeVisible();
  let body:any;await page.route('**/api/reward-bank',r=>{body=r.request().postDataJSON();return r.fulfill({contentType:'text/csv; charset=utf-8',body:'申請編號,完整帳號\r\nTEST,0001234'});});const downloaded=page.waitForEvent('download');await page.getByRole('button',{name:'匯出本批次匯款 CSV'}).click();expect((await downloaded).suggestedFilename()).toBe('reward-withdrawals-2026-11-10.csv');expect(body).toEqual({action:'export',batchDate:'2026-11-10'});expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);
 });
 test('read only has no export and paid form preserves draft and validates amount',async({page})=>{
  await admin(page,['orders.read','rewards.withdrawals.read']);await expect(page.getByRole('button',{name:'匯出本批次匯款 CSV'})).toHaveCount(0);
  await admin(page,['orders.read','rewards.withdrawals.read','rewards.withdrawals.manage']);await page.route('**/rest/v1/rpc/get_admin_reward_withdrawal_queue',r=>r.fulfill({json:{total:1,withdrawals:[{...w,status:'processing',processor_id:uid,version:2}]}}));await page.getByRole('button',{name:'重新整理',exact:true}).click();let calls=0;await page.route('**/rest/v1/rpc/manage_reward_withdrawal',r=>{calls++;return r.fulfill({json:{}});});
- await page.getByRole('button',{name:'記錄已匯款',exact:true}).click();let d=page.getByRole('dialog',{name:'記錄匯款結果'});await d.getByLabel('實際匯款日期').fill('2026-10-12');await d.getByLabel('銀行交易序號').fill('DRAFT-123');await d.getByLabel('實際匯款金額').fill('100');await d.getByRole('button',{name:'確認記錄已匯款'}).click();await expect(d.getByRole('alert')).toBeVisible();expect(calls).toBe(0);await page.keyboard.press('Escape');await expect(d).toHaveCount(0);
- await page.getByRole('button',{name:'記錄已匯款',exact:true}).click();d=page.getByRole('dialog',{name:'記錄匯款結果'});await expect(d.getByLabel('銀行交易序號')).toHaveValue('DRAFT-123');await expect(d.getByLabel('實際匯款金額')).toHaveValue('100');await expect(d.getByLabel('實際匯款日期')).toHaveValue('2026-10-12');await d.getByLabel('實際匯款金額').fill('985');await d.getByRole('button',{name:'確認記錄已匯款'}).click();await expect.poll(()=>calls).toBe(1);
+ await page.getByRole('button',{name:'記錄已匯款',exact:true}).click();let d=page.getByRole('dialog',{name:'記錄匯款結果'});await d.getByLabel('實際匯款日期').fill('2026-10-12');await d.getByLabel('銀行交易序號').fill('DRAFT-123');await d.getByLabel('公司實際扣帳金額').fill('100');await d.getByRole('button',{name:'確認記錄已匯款'}).click();await expect(d.getByRole('alert')).toBeVisible();expect(calls).toBe(0);await page.keyboard.press('Escape');await expect(d).toHaveCount(0);
+ await page.getByRole('button',{name:'記錄已匯款',exact:true}).click();d=page.getByRole('dialog',{name:'記錄匯款結果'});await expect(d.getByLabel('銀行交易序號')).toHaveValue('DRAFT-123');await expect(d.getByLabel('公司實際扣帳金額')).toHaveValue('100');await expect(d.getByLabel('實際匯款日期')).toHaveValue('2026-10-12');await d.getByLabel('公司實際扣帳金額').fill('1000');await d.getByRole('button',{name:'確認記錄已匯款'}).click();await expect.poll(()=>calls).toBe(1);
 });
 
 for(const [amount,tax,premium,net] of [[19999,0,0,19984],[20000,0,422,19563],[20001,2000,422,17564],[30000,3000,633,26352]])test(`withdrawal tax preview and frozen confirmation at ${amount}`,async({page})=>{
@@ -122,17 +122,24 @@ test('legacy server cannot silently submit a fee-only withdrawal',async({page})=
  const p=await panel(page);await p.getByRole('button',{name:'申請提領'}).click();await expect(p.getByRole('alert')).toHaveText('提領金額與批次規則更新尚未安裝，請聯繫管理員。');expect(count).toBe(0);
 });
 
-test('taxed admin totals and paid dialog enforce the frozen net transfer',async({page})=>{
+test('paid dialog validates company debit after tax and permits a confirmed zero fee',async({page})=>{
  await admin(page,['orders.read','rewards.withdrawals.read','rewards.withdrawals.manage']);
  const taxed={...w,...deductions,amount:30000,income_tax:3000,supplementary_premium:633,net_amount:26352,status:'processing',version:2,processor_id:uid};
- await page.route('**/rest/v1/rpc/get_admin_reward_withdrawal_queue',r=>r.fulfill({json:{total:1,withdrawals:[taxed],batches:['2026-11-10'],batch_summary:{batch_date:'2026-11-10',count:1,amount:30000,fee:15,income_tax:3000,supplementary_premium:633,net_amount:26352}}}));
+ await page.route('**/rest/v1/rpc/get_admin_reward_withdrawal_queue',r=>r.fulfill({json:{total:1,withdrawals:[taxed],batches:['2026-11-10'],batch_summary:{batch_date:'2026-11-10',count:1,amount:30000,fee:15,income_tax:3000,supplementary_premium:633,net_amount:26352,planned_bank_debit:26367}}}));
  await page.getByRole('button',{name:'重新整理',exact:true}).click();const summary=page.getByRole('region',{name:'匯款批次合計'});
- await expect(summary.getByText('預扣所得稅合計',{exact:true})).toBeVisible();await expect(summary.getByText('NT$ 3,000',{exact:true})).toBeVisible();await expect(summary.getByText('NT$ 26,352',{exact:true})).toBeVisible();
+ await expect(summary.getByText('預扣所得稅合計',{exact:true})).toBeVisible();await expect(summary.getByText('NT$ 3,000',{exact:true})).toBeVisible();await expect(summary.getByText('NT$ 26,367',{exact:true})).toBeVisible();
  let sent:any;await page.route('**/rest/v1/rpc/manage_reward_withdrawal',r=>{sent=r.request().postDataJSON();return r.fulfill({json:{}});});
  await page.getByRole('button',{name:'記錄已匯款',exact:true}).click();const dialog=page.getByRole('dialog',{name:'記錄匯款結果'});
- await dialog.getByLabel('實際匯款日期').fill('2026-10-12');await dialog.getByLabel('銀行交易序號').fill('MOCK-NO-BANK');await dialog.getByLabel('實際匯款金額').fill('29985');
+ await dialog.getByLabel('實際匯款日期').fill('2026-10-12');await dialog.getByLabel('銀行交易序號').fill('MOCK-NO-BANK');await dialog.getByLabel('公司實際扣帳金額').fill('29985');
  await dialog.getByRole('button',{name:'確認記錄已匯款'}).click();await expect(dialog.getByRole('alert')).toBeVisible();expect(sent).toBeUndefined();
- await dialog.getByLabel('實際匯款金額').fill('26352');await dialog.getByRole('button',{name:'確認記錄已匯款'}).click();await expect.poll(()=>sent?.p_details?.amount).toBe(26352);
+ await dialog.getByLabel('公司實際扣帳金額').fill('26367');
+ await dialog.getByText('銀行手續費與老師實收（選填）').click();
+ await dialog.getByLabel('銀行內扣手續費').fill('0');
+ await expect(dialog.getByLabel('老師實收金額')).toBeVisible();
+ await expect(dialog.evaluate(node=>node.scrollWidth<=node.clientWidth)).resolves.toBe(true);
+ await dialog.screenshot({path:test.info().outputPath('withdrawal-paid-dialog.png')});
+ await dialog.getByRole('button',{name:'確認記錄已匯款'}).click();
+ await expect.poll(()=>sent?.p_details).toEqual({transfer_date:'2026-10-12',reference:'MOCK-NO-BANK',bank_debit_amount:26367,bank_fee_amount:0,received_amount:null});
 });
 
 test('custom amount previews on backend, full amount fills and partial submission locks current batch',async({page})=>{
