@@ -1,13 +1,11 @@
 -- Apply after withdrawal deductions and partial withdrawals.
--- Quoted amounts and completed transactions are historical. Bank settlement
--- records the company debit and any confirmed deductions separately.
+-- Preserve quoted amounts and completed transactions. Record the actual outgoing amount for new settlements.
 begin;
 set local lock_timeout = '5s';
 set local statement_timeout = '30s';
 
 alter table public.instructor_reward_withdrawals
- add column if not exists bank_debit_amount bigint,
- add column if not exists bank_fee_amount bigint;
+ add column if not exists bank_debit_amount bigint;
 
 -- The original paid constraint was unnamed in the migration.
 do $$
@@ -37,19 +35,14 @@ alter table public.instructor_reward_withdrawals
  ),
  add constraint reward_withdrawal_settlement_check check (
   case
-   when status <> 'paid' then bank_debit_amount is null and bank_fee_amount is null
+   when status <> 'paid' then bank_debit_amount is null
        and transferred_amount is null and fee_charged = 0
    when transfer_date is null or nullif(btrim(transfer_reference), '') is null then false
-   when bank_debit_amount is null then bank_fee_amount is null and fee = 15
+   when bank_debit_amount is null then fee = 15
        and fee_charged = 15 and transferred_amount is not distinct from net_amount
    else bank_debit_amount > 0
-       and bank_debit_amount = amount - income_tax - supplementary_premium - fee_charged
-       and fee_charged in (0, fee)
-       and (
-        (bank_fee_amount is null and transferred_amount is null)
-        or (bank_fee_amount is not null and bank_fee_amount >= 0 and transferred_amount is not null
-            and transferred_amount > 0 and transferred_amount = bank_debit_amount - bank_fee_amount)
-       )
+       and bank_debit_amount = amount - income_tax - supplementary_premium
+       and fee_charged = 0 and transferred_amount is null
   end
  );
 
@@ -98,13 +91,13 @@ returns jsonb language plpgsql security definer set search_path='' as $$ declare
 create or replace function public.guard_reward_withdrawal_history()
 returns trigger language plpgsql set search_path='' as $$ begin
  if tg_op='DELETE' then raise exception 'Withdrawal history is immutable' using errcode='42501';end if;
- if (to_jsonb(new)-array['status','version','processor_id','processing_key','transfer_date','transfer_reference','transferred_amount','bank_debit_amount','bank_fee_amount','failure_reason','fee_charged','updated_at']) is distinct from
- (to_jsonb(old)-array['status','version','processor_id','processing_key','transfer_date','transfer_reference','transferred_amount','bank_debit_amount','bank_fee_amount','failure_reason','fee_charged','updated_at']) or old.status in('paid','failed') then raise exception 'Withdrawal snapshot/result is immutable' using errcode='42501';end if;
+ if (to_jsonb(new)-array['status','version','processor_id','processing_key','transfer_date','transfer_reference','transferred_amount','bank_debit_amount','failure_reason','fee_charged','updated_at']) is distinct from
+ (to_jsonb(old)-array['status','version','processor_id','processing_key','transfer_date','transfer_reference','transferred_amount','bank_debit_amount','failure_reason','fee_charged','updated_at']) or old.status in('paid','failed') then raise exception 'Withdrawal snapshot/result is immutable' using errcode='42501';end if;
  return new;end $$;
 
 create or replace function public.manage_reward_withdrawal(p_id uuid,p_event_key uuid,p_action text,p_expected_version bigint,p_details jsonb default '{}')
 returns jsonb language plpgsql security definer set search_path='' as $$ declare w public.instructor_reward_withdrawals%rowtype;e public.instructor_reward_withdrawal_events%rowtype;
- debit bigint; bank_fee bigint; received bigint; quoted_debit bigint; withheld_fee bigint;
+ debit bigint;
 begin
  perform public.assert_reward_withdrawal_admin(true);
  if p_event_key is null or jsonb_typeof(p_details) is distinct from 'object' then raise exception 'Invalid management request' using errcode='22023';end if;
@@ -123,36 +116,17 @@ begin
      or (p_details->>'transfer_date') !~ '^\d{4}-\d{2}-\d{2}$'
      or (p_details->>'transfer_date')::date > (statement_timestamp() at time zone 'Asia/Taipei')::date
      or length(btrim(coalesce(p_details->>'reference',''))) < 1 or length(p_details->>'reference') > 120
-     or coalesce(p_details->>'bank_debit_amount','') !~ '^[0-9]{1,16}$'
-     or coalesce(p_details->>'bank_fee_amount','0') !~ '^[0-9]{1,16}$'
-     or coalesce(p_details->>'received_amount','1') !~ '^[0-9]{1,16}$'
-     or (p_details ? 'legacy_fee_withheld' and jsonb_typeof(p_details->'legacy_fee_withheld') <> 'boolean') then
-   raise exception '請核對匯款日期、交易序號、銀行扣帳及入帳金額' using errcode='22023';
+     or coalesce(p_details->>'bank_debit_amount','') !~ '^[0-9]{1,16}$' then
+   raise exception '請核對匯款日期、交易序號及實際匯款金額' using errcode='22023';
   end if;
   debit := (p_details->>'bank_debit_amount')::bigint;
-  bank_fee := (p_details->>'bank_fee_amount')::bigint;
-  received := (p_details->>'received_amount')::bigint;
-  quoted_debit := w.amount - w.income_tax - w.supplementary_premium;
-  withheld_fee := quoted_debit - debit;
-  if p_details->'legacy_fee_withheld' = 'true'::jsonb then
-   if w.fee = 0 or withheld_fee <> w.fee then
-    raise exception '舊制扣費結案金額須與原申請明細一致' using errcode='22023';
-   end if;
-  elsif withheld_fee <> 0 then
-   raise exception '公司扣帳金額須與扣除所得稅及補充保費後的匯款本金一致' using errcode='22023';
-  end if;
-  if received is not null or bank_fee is not null then
-   received := coalesce(received, debit - bank_fee);
-   bank_fee := coalesce(bank_fee, debit - received);
-   if received <= 0 or bank_fee < 0 or received <> debit - bank_fee then
-    raise exception '收款方實收與銀行內扣手續費須符合公司實際扣帳金額' using errcode='22023';
-   end if;
+  if debit <> w.amount - w.income_tax - w.supplementary_premium then
+   raise exception '實際匯款金額須與本筆應匯金額一致' using errcode='22023';
   end if;
   update public.instructor_reward_withdrawals
   set status='paid', transfer_date=(p_details->>'transfer_date')::date,
       transfer_reference=btrim(p_details->>'reference'),
-      bank_debit_amount=debit, bank_fee_amount=bank_fee, transferred_amount=received,
-      fee_charged=withheld_fee, failure_reason=null, version=version+1, updated_at=now()
+      bank_debit_amount=debit, failure_reason=null, version=version+1, updated_at=now()
   where id=w.id returning * into w;
  perform public.post_reward_withdrawal(w.id,'withdraw_complete');
  else
@@ -166,7 +140,7 @@ begin
  -- Whitelist excludes bank accounts, arbitrary PII and unknown client fields.
  if exists (
   select 1 from jsonb_object_keys(p_details) k where not (case p_action
-   when 'paid' then k in ('transfer_date','reference','bank_debit_amount','bank_fee_amount','received_amount','legacy_fee_withheld')
+   when 'paid' then k in ('transfer_date','reference','bank_debit_amount')
    when 'failed' then k in ('reason','confirmed_unpaid')
    when 'unknown' then k = 'reason'
    when 'correction' then k = 'reason'
@@ -180,7 +154,7 @@ create or replace function public.reward_withdrawal_projection(p_id uuid)
 returns jsonb language sql stable security definer set search_path='' as $$
  select jsonb_build_object('id',w.id,'user_id',w.user_id,'name',p.name,'amount',w.amount,'fee',w.fee,'net_amount',w.net_amount,'income_tax',w.income_tax,'supplementary_premium',w.supplementary_premium,'deduction_policy_version',w.deduction_policy_version,'deduction_snapshot',w.deduction_snapshot,'bank',w.bank_masked,
  'created_at',w.created_at,'batch_date',w.batch_date,'scheduled_date',w.scheduled_date,'status',w.status,'version',w.version,'processor_id',w.processor_id,
- 'transfer_date',w.transfer_date,'reference',w.transfer_reference,'transferred_amount',w.transferred_amount,'fee_charged',w.fee_charged,'bank_debit_amount',w.bank_debit_amount,'bank_fee_amount',w.bank_fee_amount,'failure_reason',w.failure_reason,
+ 'transfer_date',w.transfer_date,'reference',w.transfer_reference,'transferred_amount',w.transferred_amount,'fee_charged',w.fee_charged,'bank_debit_amount',w.bank_debit_amount,'failure_reason',w.failure_reason,
  'events',coalesce((select jsonb_agg(jsonb_build_object('type',event_type,'at',created_at,'details',details) order by id) from public.instructor_reward_withdrawal_events where withdrawal_id=w.id),'[]'))
  from public.instructor_reward_withdrawals w left join public.profiles p on p.id=w.user_id where w.id=p_id $$;
 
@@ -222,7 +196,8 @@ begin
  select * into w from public.instructor_reward_withdrawals where id=new.withdrawal_id;
  p:=jsonb_build_object('template_version',1,'withdrawal_id',w.id,'user_id',w.user_id,'event_type',new.event_type,'at',new.created_at,
  'amount',w.amount,'fee',w.fee,'net_amount',w.net_amount,'income_tax',w.income_tax,'supplementary_premium',w.supplementary_premium,'deduction_policy_version',w.deduction_policy_version,'deduction_snapshot',w.deduction_snapshot,'scheduled_date',w.scheduled_date,
- 'status',w.status,'transfer_date',w.transfer_date,'transferred_amount',w.transferred_amount,'bank_fee_amount',w.bank_fee_amount,
+ 'status',w.status,'transfer_date',w.transfer_date,'transferred_amount',coalesce(w.bank_debit_amount,w.transferred_amount),
+ 'bank_debit_amount',w.bank_debit_amount,
  'returned_amount',case when new.event_type='failed' then w.amount else 0 end);
  insert into public.instructor_reward_notification_outbox(source_event_id,withdrawal_id,user_id,event_type,audience,payload)
  values(new.id,w.id,w.user_id,new.event_type,'teacher',p) on conflict do nothing;
@@ -332,23 +307,20 @@ select 'withdrawal_amount',w.id::text,
  jsonb_build_object('gross',w.amount,'quoted_fee',case when w.deduction_policy_version='tw_withdrawal_v3' then 0 else 15 end,
  'income_tax',w.income_tax,'supplementary_premium',w.supplementary_premium,
  'net',w.amount-w.fee-w.income_tax-w.supplementary_premium,
- 'bank_debit_amount',w.amount-w.income_tax-w.supplementary_premium-w.fee_charged),
+ 'bank_debit_amount',w.amount-w.income_tax-w.supplementary_premium),
  jsonb_build_object('quoted_fee',w.fee,'net',w.net_amount,'charged_fee',w.fee_charged,'transferred',w.transferred_amount,
- 'bank_debit_amount',w.bank_debit_amount,'bank_fee_amount',w.bank_fee_amount)
+ 'bank_debit_amount',w.bank_debit_amount)
  from public.instructor_reward_withdrawals w
  where w.amount<=15 or w.fee<>case when w.deduction_policy_version='tw_withdrawal_v3' then 0 else 15 end
  or w.net_amount<>w.amount-w.fee-w.income_tax-w.supplementary_premium
  or case
-  when w.status<>'paid' then w.bank_debit_amount is not null or w.bank_fee_amount is not null
+  when w.status<>'paid' then w.bank_debit_amount is not null
    or w.transferred_amount is not null or w.fee_charged<>0
   when w.transfer_date is null or nullif(btrim(w.transfer_reference),'') is null then true
-  when w.bank_debit_amount is null then w.bank_fee_amount is not null or w.fee<>15
+  when w.bank_debit_amount is null then w.fee<>15
    or w.fee_charged<>15 or w.transferred_amount is distinct from w.net_amount
-  else w.bank_debit_amount<=0 or w.bank_debit_amount<>w.amount-w.income_tax-w.supplementary_premium-w.fee_charged
-   or w.fee_charged not in (0,w.fee)
-   or (w.bank_fee_amount is null)<>(w.transferred_amount is null)
-   or (w.bank_fee_amount is not null and (w.bank_fee_amount<0 or w.transferred_amount<=0
-       or w.transferred_amount<>w.bank_debit_amount-w.bank_fee_amount))
+  else w.bank_debit_amount<=0 or w.bank_debit_amount<>w.amount-w.income_tax-w.supplementary_premium
+   or w.fee_charged<>0 or w.transferred_amount is not null
  end
 union all
 select 'withdrawal_line',w.id::text||':'||l.id::text,jsonb_build_object('gross',w.amount,'instructor',w.user_id),jsonb_build_object('gross',l.amount,'instructor',l.instructor_id)

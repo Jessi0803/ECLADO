@@ -19,10 +19,13 @@ function rewardNoticeMessage(payload, audience) {
   if (payload.event_type === 'requested') {
     const bankFeeByReceipt = payload.deduction_policy_version === 'tw_withdrawal_v3';
     lines.push(`申請金額：${money(payload.amount)}`);
-    if (!bankFeeByReceipt) lines.push(`手續費：${money(payload.fee)}`);
+    if (!bankFeeByReceipt && audience === 'teacher') lines.push(`手續費：${money(payload.fee)}`);
     lines.push(`預扣所得稅：${money(payload.income_tax ?? 0)}`, `二代健保補充保費：${money(payload.supplementary_premium ?? 0)}`);
-    if (bankFeeByReceipt) {
-      lines.push(`匯款本金：${money(payload.net_amount)}`, '如銀行收取內扣手續費，將由收款方負擔。');
+    if (audience === 'admin') {
+      const principal = Number(payload.amount) - Number(payload.income_tax ?? 0) - Number(payload.supplementary_premium ?? 0);
+      lines.push(`應匯金額：${money(principal)}`);
+    } else if (bankFeeByReceipt) {
+      lines.push(`匯款金額：${money(payload.net_amount)}`, '銀行手續費預估 NT$15，由收款方負擔。永豐收款帳戶可能免收，實收以銀行入帳為準。');
     } else {
       lines.push(`預計實匯金額：${money(payload.net_amount)}`);
     }
@@ -31,9 +34,10 @@ function rewardNoticeMessage(payload, audience) {
   if (payload.event_type === 'paid') {
     lines.push(`預扣所得稅：${money(payload.income_tax ?? 0)}`, `二代健保補充保費：${money(payload.supplementary_premium ?? 0)}`,
       `實際匯款日期：${payload.transfer_date}`);
-    if (payload.bank_fee_amount != null) lines.push(`銀行內扣手續費：${money(payload.bank_fee_amount)}`);
-    lines.push(payload.transferred_amount == null ? '實收金額以銀行入帳為準。' : `實收金額：${money(payload.transferred_amount)}`,
-      '提領狀態：已匯款');
+    const transferred = payload.bank_debit_amount ?? payload.transferred_amount;
+    if (transferred != null) lines.push(`實際匯款金額：${money(transferred)}`);
+    if (payload.bank_debit_amount != null || transferred == null) lines.push('實收金額以銀行入帳為準。');
+    lines.push('提領狀態：已匯款');
   }
   if (payload.event_type === 'failed') lines.push('提領狀態：明確未匯款', `已返還返饋金：${money(payload.returned_amount)}`, '本次未收手續費或扣取所得稅、二代健保補充保費。請確認並更新收款銀行資料後重新申請。');
   if (payload.event_type === 'unknown') lines.push('匯款結果待查核，尚未確認成功或失敗。返饋金仍保留，請勿重複申請。查帳完成後將另行通知。');

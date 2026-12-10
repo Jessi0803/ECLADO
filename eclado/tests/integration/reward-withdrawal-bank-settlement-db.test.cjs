@@ -3,7 +3,7 @@ const assert = require('node:assert/strict');
 const { randomUUID } = require('node:crypto');
 const { runRewardCheckoutDatabaseScenario } = require('../fixtures/instructor-reward-checkout-db.cjs');
 
-test('bank settlement keeps historical quotes and records actual debit, optional fee and receipt once',
+test('bank settlement keeps historical quotes and records the actual outgoing amount once without collecting a bank fee',
   { skip: !process.env.PGLITE_MODULE && !process.env.EMBEDDED_POSTGRES_MODULE, timeout: 180000 },
   () => runRewardCheckoutDatabaseScenario(async c => {
     const { db, read, one, actor, teacher, student, admin, account } = c;
@@ -40,8 +40,8 @@ test('bank settlement keeps historical quotes and records actual debit, optional
     const shiftedSchedule = c.fn('supabase-instructor-reward-nominal-batch-schedule.sql', 'reward_withdrawal_schedule');
     const nextBatch = months => db.exec(shiftedSchedule.replace('local_at timestamp:=p_at',
       `local_at timestamp:=(p_at+interval '${months} month')`));
-    const bankResult = (ref, debit, optional = {}) => ({
-      transfer_date: '2026-10-18', reference: ref, bank_debit_amount: debit, ...optional,
+    const bankResult = (ref, debit) => ({
+      transfer_date: '2026-10-18', reference: ref, bank_debit_amount: debit,
     });
 
     await actor(teacher);
@@ -75,48 +75,37 @@ test('bank settlement keeps historical quotes and records actual debit, optional
     assert.equal(exported.rows[0].net_amount, '17615');
     await db.query("select set_config('test.role','authenticated',false)");
 
-    const noFee = bankResult('MOCK-ZERO', 17630, { bank_fee_amount: 0 });
+    const bankTransfer = bankResult('MOCK-TRANSFER', 17630);
     await actor(student, 'none');
-    await assert.rejects(manage(open.id, 'paid', 2, noFee), error => error.code === '42501');
+    await assert.rejects(manage(open.id, 'paid', 2, bankTransfer), error => error.code === '42501');
     await actor(admin);
     await assert.rejects(manage(open.id, 'paid', 2, bankResult('MOCK-SHORT', 17615)), error => error.code === '22023');
-    await assert.rejects(manage(open.id, 'paid', 2, { ...noFee, received_amount: 17615 }), error => error.code === '22023');
+    await assert.rejects(manage(open.id, 'paid', 2, { ...bankTransfer, received_amount: 17615 }), error => error.code === '22023');
     const event = randomUUID();
-    const result = await manage(open.id, 'paid', 2, noFee, event);
-    assert.deepEqual(await manage(open.id, 'paid', 2, noFee, event), result);
+    const result = await manage(open.id, 'paid', 2, bankTransfer, event);
+    assert.deepEqual(await manage(open.id, 'paid', 2, bankTransfer, event), result);
     assert.equal(result.status, 'paid');
     const closed = await row(open.id);
-    assert.deepEqual([closed.bank_debit_amount, closed.bank_fee_amount, closed.transferred_amount, closed.fee_charged].map(Number),
-      [17630, 0, 17630, 0]);
+    assert.equal(Number(closed.bank_debit_amount), 17630);
+    assert.equal(Number(closed.fee_charged), 0);
+    assert.equal(closed.transferred_amount, null);
     assert.equal(Number(closed.net_amount), 17615);
     assert.equal(Number((await account()).withdrawal_reserved_balance), 0);
     assert.equal(Number((await one("select count(*) n from public.instructor_reward_ledger where withdrawal_id=$1 and event_type='withdraw_complete'", [open.id])).n), 1);
     const notice = await one("select payload from public.instructor_reward_notification_outbox where withdrawal_id=$1 and event_type='paid'", [open.id]);
     assert.equal(notice.payload.transferred_amount, 17630);
-    assert.equal(notice.payload.bank_fee_amount, 0);
-    await assert.rejects(db.query('update public.instructor_reward_withdrawals set bank_fee_amount=15 where id=$1', [open.id]),
+    assert.equal(notice.payload.bank_debit_amount, 17630);
+    await assert.rejects(db.query('update public.instructor_reward_withdrawals set bank_debit_amount=17615 where id=$1', [open.id]),
       error => error.code === '42501');
 
     await nextBatch(2);
     await actor(teacher);
     const taxed = await quote(20001);
     assert.deepEqual([taxed.fee, taxed.income_tax, taxed.supplementary_premium, taxed.net_amount], [0, 2000, 422, 17579]);
-    const charged = await request(taxed);
+    const taxedWithdrawal = await request(taxed);
     await actor(admin);
-    await manage(charged.id, 'claim', 1);
-    await manage(charged.id, 'paid', 2, bankResult('MOCK-INNER', 17579, { received_amount: 17564 }));
-    const chargedRow = await row(charged.id);
-    assert.equal(Number(chargedRow.bank_fee_amount), 15);
-    assert.equal(Number(chargedRow.transferred_amount), 17564);
-
-    await nextBatch(3);
-    await actor(teacher);
-    const unspecified = await request(await quote(1000));
-    await actor(admin);
-    await manage(unspecified.id, 'claim', 1);
-    await manage(unspecified.id, 'paid', 2, bankResult('MOCK-DEBIT', 1000));
-    const unspecifiedRow = await row(unspecified.id);
-    assert.equal(unspecifiedRow.transferred_amount, null);
-    assert.equal(unspecifiedRow.bank_fee_amount, null);
+    await manage(taxedWithdrawal.id, 'claim', 1);
+    await manage(taxedWithdrawal.id, 'paid', 2, bankResult('MOCK-TAXED', 17579));
+    assert.equal(Number((await row(taxedWithdrawal.id)).bank_debit_amount), 17579);
     assert.deepEqual(await findings(), baselineFindings);
   }));

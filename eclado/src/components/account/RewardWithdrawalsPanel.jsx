@@ -5,6 +5,7 @@ const labels={pending:'待匯款',processing:'處理中',paid:'已匯款',failed
 const teacherLabels={...labels,failed:'匯款失敗（已全額退回）',unknown:'匯款結果確認中'};
 export const withdrawalStatus=(value,teacher=false)=>(teacher?teacherLabels:labels)[value]||value;
 const money=value=>`NT$ ${Number(value).toLocaleString('zh-TW')}`;
+const bankFeeNote='銀行手續費預估 NT$15，由收款方負擔。永豐收款帳戶可能免收，實收以銀行入帳為準。';
 function WithdrawalConfirmation({quote,busy,onClose,onConfirm,returnFocus}){
  const dialog=useRef(null);
  const bankFeeByReceipt=quote.deduction_policy_version==='tw_withdrawal_v3';
@@ -13,7 +14,8 @@ function WithdrawalConfirmation({quote,busy,onClose,onConfirm,returnFocus}){
  <h3 id="reward-withdrawal-confirm-title">確認提領</h3>
  <p id="reward-withdrawal-confirm-note">請核對金額與收款資料，申請成立後無法自行取消。</p>
  <dl className="reward-confirm-fields">{[['申請金額',money(quote.amount)],...(bankFeeByReceipt?[]:[['手續費',money(quote.fee)]]),['預扣所得稅（10%）',money(quote.income_tax)],['二代健保補充保費（2.11%）',money(quote.supplementary_premium)],[bankFeeByReceipt?'匯款本金':'預計實匯',money(quote.net_amount)],['預計匯款日期',quote.scheduled_date],['銀行代碼',quote.bank.bank_code],['銀行名稱',quote.bank.bank_name],['分行名稱',quote.bank.branch],['收款戶名',quote.bank.holder],['收款帳號（末四碼）',quote.bank.account]].map(([label,value])=><div key={label}><dt>{label}</dt><dd>{value}</dd></div>)}</dl>
- <p className="reward-note">{bankFeeByReceipt&&'如銀行收取內扣手續費，將由收款方負擔，實收以銀行入帳為準。'}帳號與戶名已遮蔽。遇假日由管理員順延匯款；申請後修改銀行資料，不會變更這筆申請的收款帳戶。</p>
+ <p className="reward-note">帳號與戶名已遮蔽。遇假日由管理員順延匯款；申請後修改銀行資料，不會變更這筆申請的收款帳戶。</p>
+ {bankFeeByReceipt&&<p className="reward-note">{bankFeeNote}</p>}
  <div className="reward-actions"><button autoFocus className="reward-button" type="button" disabled={busy} onClick={onClose}>返回修改</button><button className="reward-button reward-button--primary" type="button" disabled={busy} onClick={onConfirm}>確認申請提領</button></div>
  </dialog>;
 }
@@ -68,7 +70,8 @@ export default function RewardWithdrawalsPanel({userId,onWithdrawalChanged}){
  <div className="reward-subsection"><h4>申請提領</h4>
  <div className="reward-form-grid"><label className="reward-field"><span>提領金額</span><input aria-label="提領金額" inputMode="numeric" value={selected} disabled={busy||!!retry.current||data.withdrawal_batch?.blocked} onChange={e=>{setAmount(e.target.value);setPreview(null);}}/></label><div className="reward-actions"><button className="reward-button" type="button" disabled={busy||!!retry.current||data.withdrawal_batch?.blocked} onClick={()=>{setAmount(String(data.available_balance));setPreview(null);}}>全額帶入</button></div></div>
  <div className="reward-withdrawal-summary">{[['本次申請金額',enteredAmount],...(bankFeeByReceipt?[]:[['手續費',estimate?.fee]]),['預扣所得稅（10%）',estimate?.income_tax],['二代健保補充保費（2.11%）',estimate?.supplementary_premium],[bankFeeByReceipt?'匯款本金':'預計實匯',estimate?.net_amount]].map(([label,value])=><div key={label}><span>{label}</span><strong>{value==null?(previewPending?'試算中…':'—'):`NT$ ${Number(value).toLocaleString('zh-TW')}`}</strong></div>)}</div>
- <p className="reward-note">提領總額超過 NT$20,000 時，全額預扣 10% 所得稅（元以下捨去）；達 NT$20,000 時，全額扣取 2.11% 二代健保補充保費（四捨五入至元）。兩項以提領總額計算。{bankFeeByReceipt?'匯款本金為提領總額扣除兩項稅費後的金額。如銀行收取內扣手續費，將由收款方負擔。':'實匯金額＝提領總額－手續費 NT$15－所得稅－補充保費。'}</p>
+ <p className="reward-note">提領總額超過 NT$20,000 時，全額預扣 10% 所得稅（元以下捨去）；達 NT$20,000 時，全額扣取 2.11% 二代健保補充保費（四捨五入至元）。兩項以提領總額計算。{bankFeeByReceipt?'匯款本金為提領總額扣除兩項稅費後的金額。':'實匯金額＝提領總額－手續費 NT$15－所得稅－補充保費。'}</p>
+ {bankFeeByReceipt&&<p className="reward-note">{bankFeeNote}</p>}
  <p className="reward-note">可自行選擇提領金額，最低 NT$16。同一位師資每個匯款批次限一筆有效申請，已匯款也計入；明確失敗並退回後可重新申請。申請成立後不可自行取消或修改金額，剩餘餘額可用於購物或下一批次提領。</p>
  <button className="reward-button reward-button--primary" type="button" ref={withdrawButton} aria-describedby={disabledReasons.length?'reward-withdrawal-disabled':undefined} disabled={busy||disabledReasons.length>0} onClick={()=>{if(retry.current){submitWithdrawal();}else{operation(async()=>setConfirmation(await quoteMyWithdrawal(Number(selected))),false);}}}>{busy?'處理中…':retry.current?'重查提領申請結果':'申請提領'}</button>
  {disabledReasons.length>0&&<div id="reward-withdrawal-disabled" className="reward-note">{disabledReasons.map(reason=><p key={reason}>{reason}</p>)}</div>}
@@ -81,7 +84,6 @@ export default function RewardWithdrawalsPanel({userId,onWithdrawalChanged}){
  <p>{w.bank.bank_name} {w.bank.branch} {w.bank.holder} {w.bank.account}</p>
  {w.transfer_date&&<p>實際匯款 {w.transfer_date} · {w.reference}
  {w.transferred_amount!=null&&` · 實收 ${money(w.transferred_amount)}`}
- {w.bank_fee_amount!=null&&` · 銀行內扣手續費 ${money(w.bank_fee_amount)}`}
  {w.fee_charged>0&&` · 舊制扣費 ${money(w.fee_charged)}`}
  {w.transferred_amount==null&&' · 實收以銀行入帳為準'}
  </p>}{w.failure_reason&&<p>{w.failure_reason}</p>}
