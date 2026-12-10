@@ -81,7 +81,9 @@ test('settlement CSV and notifications distinguish the amount sent from the teac
     assert.match(paid, /實收金額以銀行入帳為準/);
     const requested = { ...row, at: payload.at, withdrawal_id: row.id, event_type: 'requested',
       deduction_policy_version: 'tw_withdrawal_v3', fee: 0, net_amount: 17630 };
-    assert.match(rewardNoticeMessage(requested, 'teacher').text, /預估 NT\$15.*永豐收款帳戶可能免收/);
+    const teacherText = rewardNoticeMessage(requested, 'teacher').text;
+    assert.match(teacherText, /預計匯出金額：NT\$ 17,630/);
+    assert.match(teacherText, /預估 NT\$15.*永豐收款帳戶可能免收/);
     const adminText = rewardNoticeMessage({ ...requested, deduction_policy_version: 'tw_withdrawal_v2', net_amount: 17615 }, 'admin').text;
     assert.match(adminText, /應匯金額：NT\$ 17,630/);
     assert.doesNotMatch(adminText, /手續費|17,615/);

@@ -25,7 +25,7 @@ function rewardNoticeMessage(payload, audience) {
       const principal = Number(payload.amount) - Number(payload.income_tax ?? 0) - Number(payload.supplementary_premium ?? 0);
       lines.push(`應匯金額：${money(principal)}`);
     } else if (bankFeeByReceipt) {
-      lines.push(`匯款金額：${money(payload.net_amount)}`, '銀行手續費預估 NT$15，由收款方負擔。永豐收款帳戶可能免收，實收以銀行入帳為準。');
+      lines.push(`預計匯出金額：${money(payload.net_amount)}`, '銀行手續費預估 NT$15，由收款方負擔。永豐收款帳戶可能免收，實收以銀行入帳為準。');
     } else {
       lines.push(`預計實匯金額：${money(payload.net_amount)}`);
     }
