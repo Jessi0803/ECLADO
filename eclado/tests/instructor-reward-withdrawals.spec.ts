@@ -122,7 +122,7 @@ test('legacy server cannot silently submit a fee-only withdrawal',async({page})=
  const p=await panel(page);await p.getByRole('button',{name:'申請提領'}).click();await expect(p.getByRole('alert')).toHaveText('提領金額與批次規則更新尚未安裝，請聯繫管理員。');expect(count).toBe(0);
 });
 
-test('paid dialog shows gross and planned amount after tax without a fee field',async({page})=>{
+test('paid dialog shows both deductions and the planned amount without a bank fee field',async({page})=>{
  await admin(page,['orders.read','rewards.withdrawals.read','rewards.withdrawals.manage']);
  const taxed={...w,...deductions,amount:30000,income_tax:3000,supplementary_premium:633,net_amount:26352,status:'processing',version:2,processor_id:uid};
  await page.route('**/rest/v1/rpc/get_admin_reward_withdrawal_queue',r=>r.fulfill({json:{total:1,withdrawals:[taxed],batches:['2026-11-10'],batch_summary:{batch_date:'2026-11-10',count:1,amount:30000,fee:15,income_tax:3000,supplementary_premium:633,net_amount:26352,planned_bank_debit:26367}}}));
@@ -134,7 +134,7 @@ test('paid dialog shows gross and planned amount after tax without a fee field',
  await dialog.getByLabel('實際匯款日期').fill('2026-10-12');await dialog.getByLabel('銀行交易序號').fill('MOCK-NO-BANK');await dialog.getByLabel('實際匯款金額').fill('29985');
  await dialog.getByRole('button',{name:'確認記錄已匯款'}).click();await expect(dialog.getByRole('alert')).toBeVisible();expect(sent).toBeUndefined();
  await dialog.getByLabel('實際匯款金額').fill('26367');
- await expect(dialog.getByText(/提領金額 NT\$ 30,000.*應匯金額 NT\$ 26,367/)).toBeVisible();
+ await expect(dialog.getByText(/提領金額 NT\$\s30,000 − 預扣所得稅 NT\$\s3,000 − 二代健保 NT\$\s633 ＝ 應匯金額 NT\$\s26,367/)).toBeVisible();
  await expect(dialog.getByText(/手續費|舊制/)).toHaveCount(0);
  await expect(dialog.getByRole('checkbox')).toHaveCount(0);
  await expect(dialog.evaluate(node=>node.scrollWidth<=node.clientWidth)).resolves.toBe(true);

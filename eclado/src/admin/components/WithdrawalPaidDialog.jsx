@@ -1,6 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 
-const dollars = value => `NT$ ${Number(value).toLocaleString('zh-TW')}`;
+const dollars = value => `NT$\u00a0${Number(value).toLocaleString('zh-TW')}`;
 const isAmount = value => /^[0-9]+$/.test(value) && Number.isSafeInteger(Number(value));
 
 export default function WithdrawalPaidDialog({ draft, setDraft, onClose, onSubmit, returnFocus }) {
@@ -50,7 +50,7 @@ export default function WithdrawalPaidDialog({ draft, setDraft, onClose, onSubmi
       <h3 id="reward-paid-title">記錄匯款結果</h3>
       <p>{w.name || '已刪除會員'} · {w.id}</p>
       <p>請在銀行確認匯款成功後，依交易明細登記。</p>
-      <p>提領金額 {dollars(w.amount)} · 應匯金額 {dollars(principal)}</p>
+      <p>提領金額 {dollars(w.amount)} − 預扣所得稅 {dollars(incomeTax)} − 二代健保 {dollars(premium)} ＝ 應匯金額 {dollars(principal)}</p>
       <form onSubmit={submit}>
         <label className="reward-field">實際匯款日期<input autoFocus type="date" required max={today} value={date}
           onChange={event => updateDraft({ date: event.target.value })} /></label>
