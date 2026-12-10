@@ -124,14 +124,15 @@ test('建單連線中斷後查證並續付，全程沿用已建立的訂單', as
   expect(creates).toBe(1);
 });
 
-test('結帳金額超過三萬元仍保留 ATM 選項並提示上限', async ({ page }) => {
+test('結帳超過三萬元可用虛擬帳號完成送單', async ({ page }, testInfo) => {
   let orderWrites = 0;
   let paymentCreates = 0;
+  let paymentRequest: Record<string, unknown> | undefined;
   await mockEcladoApis(page, {
     products:mockProducts.map(product => product.id === 2 ? {...product,price:40000,stock:20} : product),
     promotions:[],
     onOrderPricingRequest:() => { orderWrites++; },
-    onPaymentRequest:() => { paymentCreates++; },
+    onPaymentRequest:request => { paymentCreates++; paymentRequest = request; },
   });
   await page.goto('/shop');
   await page.getByText('胜肽修護精華液').first().click();
@@ -140,7 +141,7 @@ test('結帳金額超過三萬元仍保留 ATM 選項並提示上限', async ({ 
   await page.getByRole('dialog',{name:'購物車'}).getByRole('button',{name:/前往結帳/}).click();
   const guest = page.getByRole('button',{name:/訪客結帳/});
   if (await guest.isVisible()) await guest.click();
-  await page.getByLabel('收件人姓名（請填寫證件上的姓名）').fill('上限測試');
+  await page.getByLabel('收件人姓名（請填寫證件上的姓名）').fill('虛擬帳號測試');
   await page.getByLabel('手機號碼').fill('0912345678');
   await page.getByLabel('電子信箱').fill('limit@example.test');
   await page.getByPlaceholder('縣市').fill('台北市');
@@ -150,9 +151,12 @@ test('結帳金額超過三萬元仍保留 ATM 選項並提示上限', async ({ 
   const atm = page.getByRole('button',{name:/虛擬帳號匯款/});
   await expect(atm).toBeVisible();
   await expect(atm).toBeEnabled();
+  await expect(page.getByText(/單筆.*上限/)).toHaveCount(0);
   await atm.click();
+  await page.getByRole('group', { name:'付款方式' }).screenshot({ path:testInfo.outputPath('payment-methods.png') });
   await page.getByRole('button',{name:/確認訂單/}).click();
-  await expect(page.getByText('ATM 轉帳單筆上限為 NT$ 30,000，請選擇其他付款方式。',{exact:true})).toBeVisible();
-  expect(orderWrites).toBe(0);
-  expect(paymentCreates).toBe(0);
+  await expect(page.getByText('8071234567890123',{exact:true})).toBeVisible();
+  expect(paymentRequest).toMatchObject({ payType:'A', amount:40120 });
+  expect(orderWrites).toBe(1);
+  expect(paymentCreates).toBe(1);
 });

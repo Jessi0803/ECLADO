@@ -1,5 +1,7 @@
 const {test}=require('node:test'),assert=require('node:assert/strict'),crypto=require('node:crypto');
 const {guestDatabase}=require('../support/course-guest-db.cjs');
+const { readFileSync } = require('node:fs');
+const { resolve } = require('node:path');
 const cap=()=>crypto.randomBytes(32).toString('hex');
 
 test('guest draft lifecycle preserves identity, bank history, recovery privacy, paid fulfillment and credits',{skip:!process.env.PGLITE_MODULE},async()=>{
@@ -52,3 +54,48 @@ test('guest draft lifecycle preserves identity, bank history, recovery privacy, 
     await assert.rejects(query('select prepare_course_guest_payment($1,$2,$3,$4)',[c.code,'x','x@example.test',cap()]),{code:'42501'});
   } finally {await db.close();}
 });
+
+test('course payment migration allows member and guest virtual accounts above NT$30,000',
+  { skip: !process.env.PGLITE_MODULE }, async () => {
+    const f = await guestDatabase();
+    const { db, query, scalar, as, rpc } = f;
+    try {
+      const course = await f.course();
+      await db.exec('reset role');
+      await query('update courses set price_twd=40000 where id=$1', [course.id]);
+      const payer = await f.member('member-atm@example.test', 'pro');
+      await as(payer);
+      const order = await scalar("select public.create_course_registration($1,$2,true,'[]',40000) value",
+        [course.id, crypto.randomUUID()]);
+      const session = cap();
+      const { draft } = await rpc('prepare_course_guest_payment', {
+        p_code: course.code, p_name: '訪客學員', p_email: 'guest-atm@example.test', p_session_hash: session,
+      });
+      const memberAttempt = method => rpc('claim_course_payment', {
+        p_order_id: order.id, p_payer_id: payer, p_create: true, p_method: method,
+      });
+      const guestAttempt = hash => rpc('create_course_guest_payment_attempt', {
+        p_id: draft.id, p_session_hash: hash, p_method: 'atm',
+      });
+      assert.deepEqual(await memberAttempt('atm'), { method_unavailable: true });
+      assert.deepEqual(await guestAttempt(session), { method_unavailable: true });
+
+      const migration = readFileSync(resolve(__dirname, '../../supabase-course-virtual-account-order-limit.sql'), 'utf8');
+      await db.exec('reset role');
+      await db.exec(migration);
+      await db.exec(migration);
+      await as(payer);
+      await assert.rejects(scalar('select public.claim_course_payment($1,$2,true,\'atm\') value', [order.id, payer]), { code: '42501' });
+      assert.deepEqual(await memberAttempt('invalid'), { method_unavailable: true });
+      assert.equal(await guestAttempt(cap()), null);
+      for (const attempt of [await memberAttempt('atm'), await guestAttempt(session)]) {
+        assert.equal(attempt.create_attempt, true);
+        assert.equal(attempt.payment_method, 'atm');
+        assert.equal(attempt.summary.total_twd, 40000);
+      }
+      assert.equal((await memberAttempt('atm')).create_attempt, false);
+      assert.deepEqual(await guestAttempt(session), { blocked: true });
+    } finally {
+      await db.close();
+    }
+  });

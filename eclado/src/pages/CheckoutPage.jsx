@@ -663,7 +663,6 @@ export default function CheckoutPage({ cart, cartReady = true, checkoutPaymentOr
     const submitContext = checkoutContextKey;
     let createdOrderNo = '';
     try {
-      if (method.payType === 'A' && checkoutSummary.paymentTotal > 30000) throw new Error('ATM 轉帳單筆上限為 NT$ 30,000，請選擇其他付款方式。');
       checkoutAttempt.record('quote_requested');
       const latestQuote = await quoteAuthoritativeOrder({
         items:cart, fulfillmentMethod, couponCode:appliedCouponCode, email:form.email,
@@ -750,7 +749,7 @@ export default function CheckoutPage({ cart, cartReady = true, checkoutPaymentOr
         ? '付款服務連線逾時，請稍後再試或聯繫客服。'
         : err?.message === 'Insufficient available shopping credit'
           ? '可用購物金已變動，請重新確認折抵金額。'
-          : /^(?:ATM 轉帳單筆上限|[\u3400-\u9fff])/.test(err?.message || '') ? err.message : '目前無法繼續付款，請稍後再試，或聯繫客服協助。';
+          : /^[\u3400-\u9fff]/.test(err?.message || '') ? err.message : '目前無法繼續付款，請稍後再試，或聯繫客服協助。';
       setWalletRevision(r=>r+1);
       errorAttemptRef.current = { attempt: checkoutAttempt, details: checkoutErrorDetails(err) };
       setPaymentError(message);

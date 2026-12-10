@@ -11,7 +11,9 @@ async function fill(page:any) {
 }
 for(const method of ['atm','card','apple','google'])test(`Email 付款暫存 ${method}：驗證信箱確認、付款前不顯示已報名`,async({page})=>{
  await setup(page);let creates=0;
- await page.route('**/api/courses/invitations/register',r=>{expect(r.request().postDataJSON().guestPaymentFlow).toBe('draft-v1');creates++;return r.fulfill({json:{guest:true,draft}});});
+ const price = method === 'atm' ? 40000 : course.price_twd;
+ await page.route('**/rest/v1/rpc/get_course_invitation',r=>r.fulfill({json:{...course,price_twd:price}}));
+ await page.route('**/api/courses/invitations/register',r=>{expect(r.request().postDataJSON().guestPaymentFlow).toBe('draft-v1');creates++;return r.fulfill({json:{guest:true,draft:{...draft,total_twd:price}}});});
  await page.route('**/api/courses/invitations/draft/start',r=>{
   expect(r.request().headers()['x-course-guest-token']).toMatch(/^[a-f0-9]{64}$/);expect(r.request().postDataJSON()).toEqual({draftId:id,paymentMethod:method});
   return r.fulfill({json:method==='atm'?{paymentMethod:'atm',atmAccount:'12345678901234',atmDueAt:course.payment_due_at}:{paymentMethod:method,paymentLink:'https://sandbox-bank.example.test/guest'}});
@@ -27,6 +29,7 @@ for(const method of ['atm','card','apple','google'])test(`Email 付款暫存 ${m
   await expect(page.getByRole('heading',{name:'您的課程付款申請',exact:true})).toBeVisible();
   await expect(page.getByText('付款申請已保留，完成付款後才成立課程報名。')).toBeVisible();
   await expect(page.getByText('虛擬帳號：12345678901234')).toBeVisible();
+  await expect(page.getByText(/NT\$ 40,000/)).toBeVisible();
   expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);
  }else await expect(page).toHaveURL('https://sandbox-bank.example.test/guest');
  expect(creates).toBe(1);

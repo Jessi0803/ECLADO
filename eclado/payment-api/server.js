@@ -231,15 +231,14 @@ function recordResolvedPaymentDiagnostics(payment, orderId, providerOrderNo, sou
   if (payment?.raw?.orderQuery) void recordBankDiagnostic({ orderId, providerOrderNo, source, apiService:'OrderQuery' }, payment.raw.orderQuery);
 }
 
-function validateBankAmount(amount, payType) {
+function validateBankAmount(amount) {
   if (!Number.isSafeInteger(amount) || amount <= 0 || amount * 100 > 999999999) throw new Error('付款金額超出可受理範圍，請聯繫客服。');
-  if (payType === 'A' && amount > 30000) throw new Error('ATM 轉帳單筆上限為 NT$ 30,000，請選擇其他付款方式。');
 }
 
 function buildCreateBody(input) {
   const shopNo = must(process.env.SINOPAC_SHOP_NO, 'SINOPAC_SHOP_NO');
   const amount = Number(input.amount);
-  validateBankAmount(amount, input.payType || 'A');
+  validateBankAmount(amount);
   if (!input.orderNo || Array.from(String(input.orderNo)).length > 50 || /['"%]/.test(String(input.orderNo))) throw new Error('訂單資料有誤，請聯繫客服。');
 
   const payType = input.payType || 'A';
@@ -708,7 +707,7 @@ function paymentPresentationState(order, instruction) {
 }
 
 function customerPaymentError(error) {
-  return /^(?:ATM 轉帳單筆上限|[\u3400-\u9fff])/.test(String(error?.message || ''))
+  return /^[\u3400-\u9fff]/.test(String(error?.message || ''))
     ? error.message : '暫時無法繼續付款，請稍後再試，或聯繫客服協助。';
 }
 
@@ -1091,7 +1090,7 @@ async function buildAuthoritativeCreateBody(input) {
     throw new Error('Order payment snapshot is inconsistent');
   }
   let expMinutes = Number(input.expMinutes ?? 10);
-  validateBankAmount(gatewayAmount, input.payType || 'A');
+  validateBankAmount(gatewayAmount);
   if (!Number.isInteger(expMinutes) || expMinutes < 1 || expMinutes > 30) throw new Error('付款連結時間設定有誤，請聯繫客服。');
   if (['C', 'M', 'P'].includes(input.payType) && paymentOrder.payment_due_at) {
     const remainingMinutes = Math.floor((Date.parse(paymentOrder.payment_due_at) - Date.now()) / 60000);

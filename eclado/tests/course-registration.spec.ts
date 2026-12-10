@@ -415,10 +415,12 @@ for (const method of ['free', 'atm'] as const) {
   test(`課程一步報名 ${method}`, async ({ page }) => {
     const free = method === 'free';
     await mockMember(page, free ? 'instructor' : 'pro', true);
+    const price = free ? course.price_twd : 40000;
+    await page.route('**/rest/v1/rpc/get_published_courses', route => route.fulfill({ json: [{ ...course, price_twd: price }] }));
     const due = '2035-11-11T01:50:00Z';
     const order = {
       id: orderId, course_name: course.name, payment_due_at: due,
-      status: free ? 'free' : 'pending', total_twd: free ? 0 : 1200,
+      status: free ? 'free' : 'pending', total_twd: free ? 0 : price,
       registrations: [{
         id: 'self', name: '會員甲', kind: free ? 'instructor_self' : 'pro_self',
         status: free ? 'active' : 'pending',
@@ -448,6 +450,7 @@ for (const method of ['free', 'atm'] as const) {
       await page.getByRole('group', { name: '付款方式' }).getByRole('button', { name: /虛擬帳號匯款/ }).click();
       await page.getByRole('button', { name: '取得虛擬帳號' }).click();
       await expect(page.getByLabel('匯款資訊')).toContainText('12345678901234');
+      await expect(page.getByLabel('匯款資訊')).toContainText('40,000');
       await expect(page.getByText('會員甲 · 已報名')).toBeVisible();
     }
     expect(starts).toBe(free ? 0 : 1);

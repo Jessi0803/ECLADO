@@ -70,7 +70,7 @@ function mountCoursePaymentRoutes(app, deps) {
 
         if (claim.summary?.status === 'paid' && deps.onCoursePaid) { try { await deps.onCoursePaid(); } catch { /* Durable pending mail can retry on the next verified status check. */ } }
         if (claim.method_unavailable) {
-          return res.status(409).json({ error: '虛擬帳號匯款單筆上限為 NT$ 30,000，請選擇其他付款方式。' });
+          return res.status(409).json({ error: '請選擇可使用的付款方式。' });
         }
         if (action === 'status') {
           if (claim.provider_order_no && ['pending', 'expired'].includes(claim.summary.status)) {

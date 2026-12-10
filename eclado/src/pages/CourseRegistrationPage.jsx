@@ -177,7 +177,6 @@ function MemberRegistration({ courseId, role, userId }) {
     requestQuote: code => quoteCourseCoupon({ p_course_id: courseId, p_paid_seats: paidSeats, p_coupon_code: code }) });
   const total = coupon.total;
   const paymentCutoffPassed = course && getCoursePaymentDeadline(course) <= now;
-  const selectedMethod = paymentChoice === 'atm' && total > 30000 ? 'card' : paymentChoice;
 
   function submit(event) {
     event.preventDefault();
@@ -214,9 +213,9 @@ function MemberRegistration({ courseId, role, userId }) {
       setNotice(order.full_discount ? '您的報名已成立，本次使用優惠碼全額折抵。' : order.status === 'free' ? '您的免費報名已成立。' :
         payload.p_self && instructor ? '您的免費報名已成立。請為其他參加者完成付款。' : '報名已受理，請於開課前 30 分鐘完成付款。');
       if (order.status === 'pending') {
-        setPaymentChoices(previous => ({ ...previous, [order.id]: selectedMethod }));
+        setPaymentChoices(previous => ({ ...previous, [order.id]: paymentChoice }));
         try {
-          await startPayment(order, selectedMethod);
+          await startPayment(order, paymentChoice);
         } catch (failure) {
           if (mounted.current) setNotice(message => `${message} ${failure.message || '暫時無法啟動付款，請稍後再試。'}`);
         } finally {
@@ -353,11 +352,11 @@ function MemberRegistration({ courseId, role, userId }) {
             {total > 0 && <p className="course-credit-note">付款截止：{new Date(getCoursePaymentDeadline(course)).toLocaleString('zh-TW', { timeZone: 'Asia/Taipei', hour12: false })}（開課前 30 分鐘）。</p>}
             {total > 0 && !paymentCutoffPassed && (
               <div className="course-payment-method">
-                <PaymentMethodOptions value={selectedMethod} unavailableMethod={total > 30000 ? 'atm' : undefined} onChange={setPaymentChoice} />
+                <PaymentMethodOptions value={paymentChoice} onChange={setPaymentChoice} />
               </div>
             )}
             <button className="course-action-primary" type="submit" disabled={coupon.loading || invalidStudent || (baseTotal > 0 && paymentCutoffPassed) || (instructor && !rows.length && (!self || hasSelf))}>
-              {busy ? '處理中…' : total > 0 ? (selectedMethod === 'atm' ? '取得虛擬帳號' : '前往付款') : '確認報名'}
+              {busy ? '處理中…' : total > 0 ? (paymentChoice === 'atm' ? '取得虛擬帳號' : '前往付款') : '確認報名'}
             </button>
           </fieldset>
         </form>
@@ -391,7 +390,7 @@ function MemberRegistration({ courseId, role, userId }) {
             {!ended && order.status === 'pending' && (
               <div className="course-payment-method">
                 {order.payment_method ? <p>付款方式：{PAYMENT_METHODS[order.payment_method]?.label}</p> : (
-                  <PaymentMethodOptions disabled={busy} value={paymentChoices[order.id] || 'card'} unavailableMethod={order.total_twd > 30000 ? 'atm' : undefined}
+                  <PaymentMethodOptions disabled={busy} value={paymentChoices[order.id] || 'card'}
                     onChange={method => setPaymentChoices(previous => ({ ...previous, [order.id]: method }))} />
                 )}
                 {order.atm_account && <div className="course-atm-details" aria-label="匯款資訊">

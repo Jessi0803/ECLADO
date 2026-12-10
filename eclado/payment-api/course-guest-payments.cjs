@@ -141,7 +141,7 @@ function createCourseGuestPayments(deps) {
           }
         }
         claim=await rpc('create_course_guest_payment_attempt',{p_id:access.draft.id,p_session_hash:access.sessionHash,p_method:requested});
-        if(claim?.method_unavailable)return res.status(409).json({error:'虛擬帳號匯款單筆上限為 NT$ 30,000，請選擇其他付款方式。'});
+        if(claim?.method_unavailable)return res.status(409).json({error:'請選擇可使用的付款方式。'});
         if(!claim?.create_attempt)return res.status(409).json({error:'付款處理中，請稍後查詢原付款狀態。'});
         const method=methods[claim.payment_method],publicOrigin=deps.paymentPublicOrigin||'https://pay.ecladotaiwan.com';
         const inner=buildCreateBody({orderNo:claim.provider_order_no,amount:claim.summary.total_twd,payType:method.payType,

@@ -148,7 +148,7 @@ function Invitation({code,user,authReady}){
  <CourseCouponFields coupon={coupon} disabled={busy}/>
  <CourseDiscountSummary original={course.price_twd} discount={coupon.quote?.discount_twd} total={coupon.total} label="課程費用"/>
  <p>{coupon.quote?(coupon.total===0?'本次全額折抵，無購物金回饋。':`預計回饋 ${formatCoursePrice(coupon.total)} 購物金，課程結束後發放至報名會員本人帳戶。`):'課程結束後將發放購物金至報名會員本人帳戶。'}</p>
- {coupon.total>0&&<div className="course-payment-method"><PaymentMethodOptions value={method} unavailableMethod={coupon.total>30000?'atm':undefined} onChange={setMethod}/></div>}
+ {coupon.total>0&&<div className="course-payment-method"><PaymentMethodOptions value={method} onChange={setMethod}/></div>}
  <button className="course-action-primary" type="submit" disabled={busy||coupon.loading}>{busy?'處理中…':coupon.total===0?'確認報名':method==='atm'?'報名並取得虛擬帳號':'報名並前往付款'}</button>
  </fieldset></form></>}
  </>}
