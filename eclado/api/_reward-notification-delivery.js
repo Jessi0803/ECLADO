@@ -28,7 +28,7 @@ function rewardNoticeMessage(payload, audience) {
       const estimatedBankFee = 15;
       const estimatedReceipt = Math.max(0, Number(payload.net_amount) - estimatedBankFee);
       lines.push(`預計收款金額：${money(estimatedReceipt)}`,
-        `預計收款金額以銀行手續費 NT$${estimatedBankFee} 試算。永豐收款帳戶可能免收，免收時會多入帳 NT$${estimatedBankFee}。實收以銀行入帳為準。`);
+        `預計收款金額以銀行手續費 NT$${estimatedBankFee} 試算。實收以銀行入帳為準。`);
     } else {
       lines.push(`預計實匯金額：${money(payload.net_amount)}`);
     }

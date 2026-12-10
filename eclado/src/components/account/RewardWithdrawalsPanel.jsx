@@ -6,7 +6,7 @@ const teacherLabels={...labels,failed:'匯款失敗（已全額退回）',unknow
 export const withdrawalStatus=(value,teacher=false)=>(teacher?teacherLabels:labels)[value]||value;
 const money=value=>`NT$ ${Number(value).toLocaleString('zh-TW')}`;
 const estimatedBankFee=15;
-const bankFeeNote=`預計收款金額以銀行手續費 NT$${estimatedBankFee} 試算。永豐收款帳戶可能免收，免收時會多入帳 NT$${estimatedBankFee}。實收以銀行入帳為準。`;
+const bankFeeNote=`預計收款金額以銀行手續費 NT$${estimatedBankFee} 試算。實收以銀行入帳為準。`;
 function estimatedReceipt(quote) {
  if (quote?.net_amount == null) return null;
  const amount = Number(quote.net_amount);

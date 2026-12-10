@@ -25,9 +25,34 @@ test('invalid withdrawal shows entered zero and dashes; only in-flight preview i
 });
 async function setup(page:Page,permissions?:string[]){await mockEcladoApis(page,{authUser:user,products:adminProductRows,profiles:[{...adminProfileRows[0],id:uid,email:user.email,role:'instructor',name:'提領老師'}],...(permissions?{adminAccess:true,backofficeAccess:{role:'admin',permissions}}:{})});}
 async function panel(page:Page){await page.goto('/account');await page.getByRole('tab',{name:'師資返饋金',exact:true}).click();return page.getByRole('region',{name:'返饋金提領',exact:true});}
-test('full withdrawal uses authoritative preview and unique request key; bank remains masked',async({page})=>{
- await setup(page);let args:any;const bankQuote={...quote,deduction_policy_version:'tw_withdrawal_v3',fee:0,net_amount:1000};await page.route('**/rest/v1/rpc/get_my_reward_withdrawals',r=>r.fulfill({json:{...summary,withdrawal_estimate:bankQuote}}));await page.route('**/rest/v1/rpc/quote_my_reward_withdrawal',r=>r.fulfill({json:bankQuote}));await page.route('**/rest/v1/rpc/request_my_reward_withdrawal',r=>{args=r.request().postDataJSON();return r.fulfill({json:{id:'request',status:'pending'}});});
- const p=await panel(page);await expect(p.getByText(/\*\*\*\*\*\*1234/).first()).toBeVisible();await expect(p.getByText(/銀行手續費 NT\$15 試算.*永豐收款帳戶可能免收/)).toBeVisible();await expect(p.getByText('預計收款金額',{exact:true})).toBeVisible();await expect(p.locator('.reward-withdrawal-summary').getByText('NT$ 985',{exact:true})).toBeVisible();await p.getByRole('button',{name:'申請提領'}).click();const confirmation=page.getByRole('dialog',{name:'確認提領'});await expect(confirmation.getByText(/永豐收款帳戶可能免收，免收時會多入帳 NT\$15/)).toBeVisible();await expect(confirmation.getByText('預計收款金額',{exact:true})).toBeVisible();await expect(confirmation.getByText('NT$ 985',{exact:true})).toBeVisible();await confirmation.getByRole('button',{name:'確認申請提領'}).click();await expect.poll(()=>args?.p_expected_quote.amount).toBe(1000);expect(args.p_request_key).toMatch(/^[0-9a-f-]{36}$/);expect(args.p_expected_quote.net_amount).toBe(1000);
+test('full withdrawal shows the estimated receipt and submits the authoritative quote', async ({ page }) => {
+ await setup(page);
+ let args: any;
+ const bankQuote = { ...quote, deduction_policy_version: 'tw_withdrawal_v3', fee: 0, net_amount: 1000 };
+ const note = '預計收款金額以銀行手續費 NT$15 試算。實收以銀行入帳為準。';
+ await page.route('**/rest/v1/rpc/get_my_reward_withdrawals', route =>
+  route.fulfill({ json: { ...summary, withdrawal_estimate: bankQuote } }));
+ await page.route('**/rest/v1/rpc/quote_my_reward_withdrawal', route => route.fulfill({ json: bankQuote }));
+ await page.route('**/rest/v1/rpc/request_my_reward_withdrawal', route => {
+  args = route.request().postDataJSON();
+  return route.fulfill({ json: { id: 'request', status: 'pending' } });
+ });
+
+ const p = await panel(page);
+ await expect(p.getByText(/\*\*\*\*\*\*1234/).first()).toBeVisible();
+ await expect(p.getByText(note, { exact: true })).toBeVisible();
+ await expect(p.getByText('預計收款金額', { exact: true })).toBeVisible();
+ await expect(p.locator('.reward-withdrawal-summary').getByText('NT$ 985', { exact: true })).toBeVisible();
+
+ await p.getByRole('button', { name: '申請提領' }).click();
+ const confirmation = page.getByRole('dialog', { name: '確認提領' });
+ await expect(confirmation.getByText(note, { exact: true })).toBeVisible();
+ await expect(confirmation.getByText('預計收款金額', { exact: true })).toBeVisible();
+ await expect(confirmation.getByText('NT$ 985', { exact: true })).toBeVisible();
+ await confirmation.getByRole('button', { name: '確認申請提領' }).click();
+ await expect.poll(() => args?.p_expected_quote.amount).toBe(1000);
+ expect(args.p_request_key).toMatch(/^[0-9a-f-]{36}$/);
+ expect(args.p_expected_quote.net_amount).toBe(1000);
 });
 for(const balance of [0,15,-1])test(`withdrawal is disabled at available ${balance}`,async({page})=>{await setup(page);await page.route('**/rest/v1/rpc/get_my_reward_withdrawals',r=>r.fulfill({json:{...summary,balance,available_balance:Math.max(0,balance)}}));const p=await panel(page);await expect(p.getByRole('button',{name:'申請提領'})).toBeDisabled();await expect(p.getByText(/可用返饋金須超過 NT\$15/)).toBeVisible();});
 test('bank save avoids persistent browser storage and sends no owner ID',async({page})=>{

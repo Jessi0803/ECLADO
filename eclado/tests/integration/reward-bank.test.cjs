@@ -83,7 +83,7 @@ test('settlement CSV and notifications distinguish the amount sent from the teac
       deduction_policy_version: 'tw_withdrawal_v3', fee: 0, net_amount: 17630 };
     const teacherText = rewardNoticeMessage(requested, 'teacher').text;
     assert.match(teacherText, /預計收款金額：NT\$ 17,615/);
-    assert.match(teacherText, /銀行手續費 NT\$15 試算.*永豐收款帳戶可能免收，免收時會多入帳 NT\$15/);
+    assert.match(teacherText, /預計收款金額以銀行手續費 NT\$15 試算。實收以銀行入帳為準。/);
     const adminText = rewardNoticeMessage({ ...requested, deduction_policy_version: 'tw_withdrawal_v2', net_amount: 17615 }, 'admin').text;
     assert.match(adminText, /應匯金額：NT\$ 17,630/);
     assert.doesNotMatch(adminText, /手續費|17,615/);
