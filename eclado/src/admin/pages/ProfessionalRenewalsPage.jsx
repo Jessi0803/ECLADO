@@ -1,5 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { getMemberTier } from '../../domain/catalog.jsx';
+import DistributorRenewalProgress from '../components/DistributorRenewalProgress.jsx';
 import {
   EVIDENCE_STATUS_LABELS,
   formatRenewalMoney,
@@ -211,6 +212,7 @@ export default function ProfessionalRenewalsPage({ canWrite = false }) {
       <div style={{ display:'grid', gap:16 }}>
         {visibleRows.map(row => {
           const assessment = row.assessment || {};
+          const isDistributorRenewal = row.role === 'distributor';
           return (
             <article key={row.id} style={{ border:'1px solid var(--border)', background:'#fff', padding:20 }}>
               <div style={{ display:'flex', justifyContent:'space-between', gap:16, flexWrap:'wrap', marginBottom:14 }}>
@@ -220,7 +222,7 @@ export default function ProfessionalRenewalsPage({ canWrite = false }) {
                 <strong>{RENEWAL_STATUS_LABELS[row.status] || row.status}</strong>
               </div>
               {row.assessment && <div style={{ display:'grid', gridTemplateColumns:'repeat(auto-fit,minmax(150px,1fr))', gap:10, fontSize:13, marginBottom:14 }}>
-                <div>年度營業額<br/><strong>{formatRenewalMoney(assessment.annual_sales_amount)}</strong></div>
+                <div>{isDistributorRenewal ? '年度續約採計額' : '年度營業額'}<br/><strong>{formatRenewalMoney(assessment.annual_sales_amount)}</strong></div>
                 <div>年度門檻<br/><strong>{formatRenewalMoney(assessment.annual_threshold)}</strong></div>
                 <div>續約條件（採購）<br/><strong style={{ color:assessment.a_qualified ? '#166534' : '#b91c1c' }}>{assessment.a_qualified ? '符合' : '未符合'}</strong>
                   <div style={{ marginTop:4, fontSize:12, color:'var(--mid)' }}>
@@ -238,14 +240,14 @@ export default function ProfessionalRenewalsPage({ canWrite = false }) {
               {row.decision_reason && <p style={{ fontSize:12, marginBottom:12, color:'var(--mid)' }}>處理原因：{row.decision_reason}{row.reviewed_at ? ` · ${new Date(row.reviewed_at).toLocaleString('zh-TW', { timeZone:'Asia/Taipei' })}` : ''}</p>}
               {row.status === 'qualification_changed' && <p style={{ fontSize:12, color:'var(--mid)', marginBottom:12 }}>資格已另行調整，請先確認會員資格紀錄，不提供未申請降級操作。</p>}
               {row.assessment && <details style={{ borderTop:'1px solid var(--border)', paddingTop:12, marginBottom:14 }}>
-                <summary style={{ fontSize:13, fontWeight:600, cursor:'pointer' }}>各有效季度採購進度</summary>
-                <p style={{ fontSize:12, color:'#777', lineHeight:1.7, marginTop:10, marginBottom:10 }}>每季 NT$30,000、年度 NT$120,000，皆依有效資格天數比例計算。各有效季度達標，或年度累計達標且各有效季度皆有進貨，即符合續約條件。</p>
+                <summary style={{ fontSize:13, fontWeight:600, cursor:'pointer' }}>{isDistributorRenewal ? '各有效季度續約採計' : '各有效季度採購進度'}</summary>
+                <p style={{ fontSize:12, color:'#777', lineHeight:1.7, marginTop:10, marginBottom:10 }}>{isDistributorRenewal && '續約採計商品淨額及線下補登金額。'}每季 NT$30,000、年度 NT$120,000，皆依有效資格天數比例計算。各有效季度達標，或年度累計達標且各有效季度皆有進貨，即符合續約條件。</p>
                 {(assessment.quarters || []).length === 0 ? <p style={{ fontSize:12, color:'var(--mid)' }}>目前尚無有效季度資料。</p> : (
                   <div style={{ display:'grid', gap:8 }}>
                     {assessment.quarters.map(quarter => (
                       <div key={quarter.quarter_start} style={{ display:'flex', alignItems:'baseline', flexWrap:'wrap', gap:'6px 16px', fontSize:12 }}>
                         <strong>{quarter.quarter_start?.slice(0, 4)} 年 Q{quarter.calendar_quarter}</strong>
-                        <span>採購 {formatRenewalMoney(quarter.sales_amount)}</span>
+                        <span>{isDistributorRenewal ? '續約採計' : '採購'} {formatRenewalMoney(quarter.sales_amount)}</span>
                         <span>門檻 {formatRenewalMoney(quarter.threshold_amount)}</span>
                         <span style={{ color:quarter.has_zero_sales ? 'var(--red)' : quarter.meets_quarter_threshold ? '#166534' : 'var(--mid)' }}>{quarter.has_zero_sales ? '零進貨' : quarter.meets_quarter_threshold ? '季度達標' : '季度未達標'}</span>
                       </div>
@@ -253,6 +255,8 @@ export default function ProfessionalRenewalsPage({ canWrite = false }) {
                   </div>
                 )}
               </details>}
+              {isDistributorRenewal && row.member_role === 'distributor' && renewalYear >= currentYear
+                && <DistributorRenewalProgress memberId={row.user_id} roster={roster} />}
               {(row.evidence || []).map(item => (
                 <div key={item.id} style={{ display:'flex', gap:10, alignItems:'center', flexWrap:'wrap', padding:'9px 0', borderTop:'1px solid var(--border)', fontSize:12 }}>
                   <span style={{ flex:1 }}>{item.student_name} · {item.award_number} · {item.completed_on}</span>

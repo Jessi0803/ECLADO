@@ -70,7 +70,11 @@ test('distributor contract: legacy fallback, SKU minimum, shared assisted thresh
   await actor(admin);
   await setPlan('mixed');
   await actor(student);
+  await db.exec(`insert into public.products(id,name_zh,stock,distributor_price_multiplier) values (2,'另議儀器',10,.8);
+    insert into public.product_variants(id,product_id,sku,size,stock,is_default,price,pro_price) values (3,2,'DEVICE','標準',10,true,15000,10000);`);
+  const equipment = { product_id:2, variant_id:3, qty:1 };
   await assert.rejects(ordinaryQuote([line(9)]),/尚差 1 件/);
+  await assert.rejects(ordinaryQuote([line(9),equipment]),/尚差 1 件/);
   assert.equal((await ordinaryQuote([line(5),line(5,2)])).items[0].unit_price,600);
   await db.exec('update public.automatic_price_allocation_settings set enabled=true');
   assert.equal((await ordinaryQuote([line(10)])).items[0].unit_price,600);
@@ -90,10 +94,12 @@ test('distributor contract: legacy fallback, SKU minimum, shared assisted thresh
   const importOld = (id, amount) => one('select public.import_distributor_order_purchase($1,$2,$3)',[student,id,amount]);
   await importOld('OLD-Q',41999);
   await importOld('OLD-Q',41999);
-  const assisted = { ...base, apply_automatic:false, items:[{...line(10),unit_price:1,price_mode:'MANUAL'}] };
+  const assisted = { ...base, apply_automatic:false, items:[{...line(10),unit_price:1,price_mode:'MANUAL'},
+    {...equipment,unit_price:1,price_mode:'AUTO'}] };
   await assert.rejects(quote({...assisted,items:[{...assisted.items[0],qty:1}]}),/須滿 10/);
   const assistedQuote=await quote(assisted);
   assert.equal(assistedQuote.items[0].unit_price,600);
+  assert.equal(assistedQuote.items[1].unit_price,8000);
   const assistedOrder=await create(assistedKey,{...assisted,expected_quote:assistedQuote.confirmation});
   await actor(student);
   assert.equal((await contract()).quarter_total,41999);

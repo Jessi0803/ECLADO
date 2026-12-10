@@ -54,19 +54,32 @@ function fixtures() {
   const common = {renewal_year:2027,assessment_year:2026,role:'instructor',member_role:'instructor',evidence:[],recent_notices:[],assessment:{annual_sales_amount:120000,annual_threshold:120000,a_qualified:true,quarters:[]}};
   return [
     {...common,id:'app-a',application_id:'app-a',user_id:'a',member_name:'測試師資甲',status:'submitted',can_finalize:true},
-    {...common,id:'2027:b',application_id:null,user_id:'b',member_name:'測試經銷乙',role:'distributor',member_role:'distributor',status:'overdue',can_downgrade:true},
+    {...common,id:'2027:b',application_id:null,user_id:'b',member_name:'測試經銷乙',role:'distributor',member_role:'distributor',status:'overdue',can_downgrade:true,
+      assessment:{annual_sales_amount:131797,annual_threshold:26959,a_qualified:true,quarterly_route_qualified:true,annual_route_qualified:true,
+        quarters:[{quarter_start:'2026-10-01',calendar_quarter:4,sales_amount:118675,threshold_amount:22827,meets_quarter_threshold:true}] }},
     {...common,id:'app-c',application_id:'app-c',user_id:'c',member_name:'已通過丙',status:'approved'},
   ];
 }
 
-async function setup(page:Page, options:{readOnly?:boolean; missing?:boolean; fail?:boolean; alreadyProcessed?:boolean}={}) {
-  await page.clock.setFixedTime(new Date('2027-01-05T02:00:00Z'));
+const mixedProgress = {plan:'mixed',quarter_start:'2026-10-01',quarter_total:129125,multiplier:0.65,carryover:false};
+type ContractProgress = { plan:string; quarter_start:string; quarter_total:number; multiplier:number; carryover:boolean };
+
+async function setup(page:Page, options:{readOnly?:boolean; missing?:boolean; fail?:boolean; alreadyProcessed?:boolean;
+  now?:string; contract?:ContractProgress | null; contractError?:boolean}={}) {
+  const today = new Date(options.now ?? '2027-01-05T02:00:00Z');
+  await page.clock.setFixedTime(today);
   // Catch unmatched external data calls: tests cannot write to the real database.
   await page.route('**/*.supabase.co/**', route=>route.abort());
   await mockEcladoApis(page, {authUser:{id:'admin-user-1',email:'baby90522@gmail.com',user_metadata:{name:'管理員'},app_metadata:{provider:'email'},aud:'authenticated',role:'authenticated',created_at:'2026-01-01T00:00:00Z'},
     ...(options.readOnly ? {backofficeAccess:{role:'staff',permissions:['members.read']}} : {})});
   let rows = fixtures();
   const calls:{name:string;body:any}[]=[];
+  await page.route('**/rest/v1/rpc/get_admin_distributor_contract', route => {
+    expect(route.request().postDataJSON()).toEqual({ p_member_id:'b' });
+    return options.contractError
+      ? route.fulfill({ status:500, json:{ message:'Unavailable' } })
+      : route.fulfill({ json:options.contract ?? null });
+  });
   await page.route('**/rest/v1/rpc/*professional*', async route=>{
     const name = new URL(route.request().url()).pathname.split('/').pop()!;
     const body = route.request().postDataJSON();
@@ -77,7 +90,9 @@ async function setup(page:Page, options:{readOnly?:boolean; missing?:boolean; fa
     if (name === 'get_admin_professional_renewal_roster') {
       if(options.missing) return json({code:'PGRST202',message:'missing function'},404);
       const year=body.p_renewal_year;
-      const selected = year===2027 ? rows : rows.map(row=>({...row,renewal_year:year,can_finalize:false,can_downgrade:false}));
+      const selected = (year===2027 ? rows : rows.map(row=>({...row,renewal_year:year,can_finalize:false,can_downgrade:false})))
+        .map(row => options.now && year > getTaipeiYear(today) && row.status === 'overdue'
+          ? {...row,status:'not_applied',can_downgrade:false} : row);
       return json({rows:selected,current_instructors:2,current_distributors:rows[1].member_role==='pro'?0:1,eligible_count:3,submitted_count:2,not_submitted_count:1,unprocessed_count:selected.filter(row=>['submitted','pending_review','overdue'].includes(row.status)).length});
     }
     calls.push({name,body});
@@ -157,11 +172,58 @@ test('僅讀取權限不提供資格異動操作',async({page})=>{
   await expect(page.getByRole('button',{name:'未申請降回美容師'})).toHaveCount(0);
 });
 
+test('經銷續約採計與小額混發折扣各用自己的金額', async ({ page }, testInfo) => {
+  await setup(page,{readOnly:true,now:'2026-12-10T02:00:00Z',contract:mixedProgress});
+  const dealer = page.locator('article').filter({ hasText:'測試經銷乙' });
+  await expect(dealer.getByText('年度續約採計額')).toBeVisible();
+  await expect(dealer.getByText('NT$ 131,797',{exact:true})).toBeVisible();
+  await expect(dealer.getByText('續約條件（採購）')).toBeVisible();
+  await dealer.getByText('各有效季度續約採計').click();
+  await expect(dealer.getByText('續約採計 NT$ 118,675')).toBeVisible();
+  const progress = dealer.getByRole('region',{name:'經銷折扣進度'});
+  await expect(progress.getByRole('heading',{name:'小額混發折扣進度'})).toBeVisible();
+  await expect(progress.getByText('NT$ 129,125',{exact:true})).toBeVisible();
+  await expect(progress.getByText('季末仍達標，次季 6.5 折至 2027/03/31（含）')).toBeVisible();
+  await expect(page.locator('article').filter({hasText:'測試師資甲'}).getByRole('region',{name:'經銷折扣進度'})).toHaveCount(0);
+  expect(await dealer.evaluate(el=>el.scrollWidth <= el.clientWidth + 1)).toBe(true);
+  await dealer.screenshot({path:testInfo.outputPath('distributor-renewal-progress.png')});
+  await page.getByLabel('續約年度',{exact:true}).selectOption('2025');
+  await expect(dealer.getByText('經銷商 · 2025 年度續約')).toBeVisible();
+  await expect(dealer.getByRole('region',{name:'經銷折扣進度'})).toHaveCount(0);
+});
+
+test('享前季延續折數時，本季進度仍依本季金額判定', async ({ page }) => {
+  await setup(page,{contract:{...mixedProgress,quarter_start:'2027-01-01',quarter_total:49999.5,carryover:true}});
+  const progress = page.getByRole('region',{name:'經銷折扣進度'});
+  await expect(progress.getByText('本季沿用上季達標折數')).toBeVisible();
+  await expect(progress.getByText('本季尚差 NT$ 0.5')).toBeVisible();
+});
+
+test('第一季達標顯示次季折扣截止日為六月底', async ({ page }) => {
+  await setup(page,{contract:{...mixedProgress,quarter_start:'2027-01-01',quarter_total:50000,carryover:true}});
+  const progress = page.getByRole('region',{name:'經銷折扣進度'});
+  await expect(progress.getByText('季末仍達標，次季 6.5 折至 2027/06/30（含）')).toBeVisible();
+});
+
+test('經銷折扣讀取失敗時，年度續約仍可照常結算', async ({ page }) => {
+  await setup(page,{contractError:true});
+  await expect(page.getByText('暫時無法讀取經銷折扣資料。')).toBeVisible();
+  await expect(page.locator('article').filter({hasText:'測試經銷乙'}).getByText('NT$ 131,797',{exact:true})).toBeVisible();
+  await expect(page.getByRole('button',{name:'結算此會員'})).toBeEnabled();
+});
+
+test('批發方案顯示固定折數', async ({ page }) => {
+  await setup(page,{contract:{...mixedProgress,plan:'wholesale',quarter_total:0}});
+  const progress = page.getByRole('region',{name:'經銷折扣進度'});
+  await expect(progress.getByText('批發方案 · 固定 6.5 折')).toBeVisible();
+  await expect(progress.getByText('季度折扣門檻')).toHaveCount(0);
+});
+
 test('另一分頁已結算時不當成新成功，重新載入並移除結算按鈕',async({page})=>{
   await setup(page,{alreadyProcessed:true});
   page.once('dialog',dialog=>dialog.accept());
   await page.getByRole('button',{name:'結算此會員'}).click();
-  await expect(page.getByRole('status')).toContainText('此申請已處理');
+  await expect(page.getByRole('status').filter({hasText:'此申請已處理'})).toBeVisible();
   await expect(page.getByRole('button',{name:'結算此會員'})).toHaveCount(0);
 });
 
@@ -190,7 +252,7 @@ test('審核成功但通知斷線，仍更新狀態且不允許重複審核',asy
   page.on('dialog',dialog=>dialog.accept(dialog.type()==='prompt'?'確認採購符合':undefined));
   await page.getByRole('button',{name:'結算此會員'}).click();
   await page.getByRole('button',{name:'核准續約'}).click();
-  await expect(page.getByRole('status')).toContainText('審核完成，但通知失敗');
+  await expect(page.getByRole('status').filter({hasText:'審核完成，但通知失敗'})).toBeVisible();
   await expect(page.getByRole('button',{name:'核准續約'})).toHaveCount(0);
   await expect(page.getByLabel('續約年度',{exact:true})).toBeEnabled();
 });
