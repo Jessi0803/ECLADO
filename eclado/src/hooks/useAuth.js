@@ -132,7 +132,8 @@ export default function useAuth(setPageState) {
         window.location.replace(returnPath);
         return;
       }
-      cleanAuthCallbackFromUrl(PAGE_PATHS[nextPage] || '/account');
+      cleanAuthCallbackFromUrl(PAGE_PATHS[nextPage] || '/account', nextPage === 'checkout'
+        ? { page: 'checkout', checkoutPaymentOrderNo: '' } : undefined);
       setPageState(nextPage);
     }
 

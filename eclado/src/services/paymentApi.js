@@ -77,6 +77,8 @@ export async function querySinopacPayment({ orderNo, paymentToken, guestAccessTo
     return {
       response: data.response || {},
       order: data.order || null,
+      instruction: data.instruction || null,
+      guestLookupCode: data.guestLookupCode || '',
       paymentState: data.paymentState || '',
       linkExpiresAt: data.linkExpiresAt || '',
     };

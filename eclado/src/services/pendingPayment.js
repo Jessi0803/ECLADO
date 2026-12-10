@@ -5,6 +5,12 @@ export function isTerminalPaymentState(state) {
   return TERMINAL_PAYMENT_STATES.has(String(state || '').toLowerCase());
 }
 
+export function isCheckoutPaymentUnconfirmed(payment) {
+  // Older checkouts stored a token before they had received a bank response.
+  return payment?.checkoutIncomplete ?? Boolean(payment?.paymentToken && !payment.resultAccessToken
+    && !payment.response?.Status && !payment.response?.ATMParam?.AtmPayNo && !payment.paymentLink);
+}
+
 function sanitizeResponse(response = {}) {
   return {
     Status: String(response.Status || ''),
@@ -42,6 +48,9 @@ export function savePendingPayment(payment) {
     const record = {
       version: 2,
       orderNo: String(payment.orderNo || ''),
+      checkoutOwner: payment.checkoutOwner,
+      checkoutRequestKey: payment.checkoutRequestKey,
+      checkoutIncomplete: payment.checkoutIncomplete,
       paymentToken: String(payment.paymentToken || ''),
       accessType: String(payment.accessType || (payment.paymentToken ? 'token' : '')),
       guestAccessToken: String(payment.guestAccessToken || ''),
@@ -86,6 +95,8 @@ export function getPendingPayment(orderNo = '') {
   }
 }
 
-export function clearPendingPayment() {
-  sessionStorage.removeItem(PENDING_PAYMENT_KEY);
+export function clearPendingPayment(orderNo) {
+  try {
+    if (!orderNo || getPendingPayment(orderNo)) sessionStorage.removeItem(PENDING_PAYMENT_KEY);
+  } catch { /* The order can still be opened from its details. */ }
 }

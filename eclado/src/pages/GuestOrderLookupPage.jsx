@@ -162,7 +162,7 @@ export default function GuestOrderLookupPage({ setPage }) {
       setError('瀏覽器無法保存付款資訊，請稍後再試。');
       return;
     }
-    setPage('checkout');
+    setPage('checkout', order.id);
   }
 
   async function retryPayment() {

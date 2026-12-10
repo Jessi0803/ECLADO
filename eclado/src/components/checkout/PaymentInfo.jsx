@@ -1,11 +1,16 @@
 import React from 'react';
 
-function formatPaymentDeadline(deadline) {
-  if (!deadline) return '';
-  const date = String(deadline.expireDate || deadline.ExpireDate || '').replace(/\D/g, '');
-  const time = String(deadline.expireTime || deadline.ExpireTime || '').replace(/\D/g, '').padStart(4, '0');
-  if (date.length !== 8 || time.length !== 4) return '';
-  return `${date.slice(0, 4)}/${date.slice(4, 6)}/${date.slice(6, 8)} ${time.slice(0, 2)}:${time.slice(2, 4)}`;
+function formatPaymentDeadline(deadline, paymentDueAt) {
+  const date = String(deadline?.expireDate || deadline?.ExpireDate || '').replace(/\D/g, '');
+  const time = String(deadline?.expireTime || deadline?.ExpireTime || '').replace(/\D/g, '').padStart(4, '0');
+  if (date.length === 8 && time.length === 4) {
+    return `${date.slice(0, 4)}/${date.slice(4, 6)}/${date.slice(6, 8)} ${time.slice(0, 2)}:${time.slice(2, 4)}`;
+  }
+  const dueAt = Date.parse(paymentDueAt);
+  return Number.isFinite(dueAt) ? new Date(dueAt).toLocaleString('zh-TW', {
+    timeZone: 'Asia/Taipei', year: 'numeric', month: '2-digit', day: '2-digit',
+    hour: '2-digit', minute: '2-digit', hourCycle: 'h23',
+  }) : '';
 }
 
 export default function PaymentInfo({
@@ -24,6 +29,7 @@ export default function PaymentInfo({
   const atmNo = response?.ATMParam?.AtmPayNo || '';
   const paymentDeadline = formatPaymentDeadline(
     paymentResult.paymentDeadline || response?.ATMParam,
+    paymentResult.paymentDueAt,
   );
   const paymentLink = paymentResult.paymentLink || '';
   const canPay = paymentState === 'pending';

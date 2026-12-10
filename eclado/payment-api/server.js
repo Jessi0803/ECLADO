@@ -1790,8 +1790,12 @@ app.post('/api/sinopac/query-payment', async (req, res) => {
     } catch (stateError) {
       console.error('[query-payment] payment state save failed', stateError.message);
     }
+    const presentationState = paymentState === 'pending' && paymentPresentationState(order, instruction) === 'link_expired'
+      ? 'link_expired' : paymentState;
     res.json({ ok: true, request: inner, response: result.data, order: toPublicOrderPaymentState(order),
-      paymentState: paymentState === 'pending' && paymentPresentationState(order, instruction) === 'link_expired' ? 'link_expired' : paymentState,
+      instruction: toPublicGuestPaymentInstruction(instruction, presentationState),
+      guestLookupCode: paymentToken && !order.user_id ? normalizeLookupCode(order.public_lookup_code) : '',
+      paymentState: presentationState,
       linkExpiresAt: paymentLinkExpiresAt(instruction) });
   } catch (error) {
     const message = String(error?.message || '付款查詢失敗');

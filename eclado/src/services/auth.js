@@ -97,9 +97,9 @@ export function getAuthCallbackErrorMessage() {
   catch { return String(err); }
 }
 
-export function cleanAuthCallbackFromUrl(path) {
+export function cleanAuthCallbackFromUrl(path, historyState) {
   const pageKey = path === '/reset-password' ? 'reset-password' : path === '/login' ? 'login' : 'home';
-  window.history.replaceState({ page: pageKey }, '', path);
+  window.history.replaceState(historyState || { page: pageKey }, '', path);
 }
 
 export const LINE_LOGIN_ERROR_MESSAGES = {

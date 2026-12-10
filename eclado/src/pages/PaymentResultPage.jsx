@@ -60,7 +60,7 @@ export default function PaymentResultPage({ setPage }) {
       }
       if (cancelled) return;
       setStatus(nextStatus);
-      if (isTerminalPaymentState(nextStatus) && nextStatus !== 'failed') clearPendingPayment();
+      if (isTerminalPaymentState(nextStatus) && nextStatus !== 'failed') clearPendingPayment(orderNo);
     })();
     return () => { cancelled = true; };
   }, [orderNo, hint, resultAccessToken]);

@@ -1612,6 +1612,9 @@ test('付款單訂單明細優先顯示 product_images 的 Storage 首圖', asyn
       is_primary: true, sort_order: 0, active: true,
     }],
   });
+  await page.route(`**/storage/v1/object/public/product-images/${storagePath}`, route => route.fulfill({
+    contentType: 'image/svg+xml', body: '<svg xmlns="http://www.w3.org/2000/svg" width="80" height="80"/>',
+  }));
 
   await createCheckoutPayment(page, /虛擬帳號匯款/);
 
@@ -1667,7 +1670,7 @@ for (const state of ['paid', 'failed'] as const) {
   });
 }
 
-test('舊付款單已付款時清除恢復紀錄，新的購物車可建立新付款單', async ({ page }) => {
+test('購物車的新結帳可建立付款單，並把目前頁面切換到新訂單', async ({ page }) => {
   const paymentRequests: Record<string, unknown>[] = [];
   await mockEcladoApis(page, {
     paymentQueryStatus: 'paid',
@@ -1684,7 +1687,7 @@ test('舊付款單已付款時清除恢復紀錄，新的購物車可建立新�
 
   await expect(page.getByRole('button', { name: /繼續確認付款/ })).toBeVisible();
   await expect(page.getByRole('heading', { name: '請完成付款' })).toHaveCount(0);
-  expect(await page.evaluate(() => sessionStorage.getItem('eclado_pending_payment'))).toBeNull();
+  expect(paymentRequests).toHaveLength(1);
 
   const checkoutInputs = page.locator('form input');
   await checkoutInputs.nth(0).fill('第二筆付款測試');
@@ -1697,6 +1700,7 @@ test('舊付款單已付款時清除恢復紀錄，新的購物車可建立新�
   await page.getByRole('button', { name: /^確認訂單$/ }).click();
   await expect(page.getByRole('heading', { name: '請完成付款' })).toBeVisible();
   expect(paymentRequests).toHaveLength(2);
+  expect(paymentRequests[1].orderNo).not.toEqual(paymentRequests[0].orderNo);
 });
 
 test('逾期付款單重新整理後停用付款入口且不建立第二張付款單', async ({ page }) => {

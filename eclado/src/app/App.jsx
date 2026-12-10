@@ -64,6 +64,7 @@ function StorefrontApp() {
   const [courseId, setCourseId] = useState(() => courseIdFromPath(window.location.pathname));
   const [productPath, setProductPath] = useState(() => window.location.pathname);
   const [journalArticleSlug, setJournalArticleSlug] = useState(() => journalSlugFromPath(window.location.pathname));
+  const [checkoutNavigation, setCheckoutNavigation] = useState(0);
   const [page, setPageState] = useState(() => {
     if (isPasswordRecoveryUrl()) return 'reset-password';
     if (hasAuthCallbackInUrl() && !isPasswordRecoveryUrl()) {
@@ -79,7 +80,7 @@ function StorefrontApp() {
     if (privatePage) pauseStorefrontAnalytics();
   }, [privatePage]);
 
-  function setPage(newPage) {
+  function setPage(newPage, checkoutPaymentOrderNo = '') {
     setCartOpen(false);
     if (newPage === 'about') {
       window.scrollTo({ top: 0, left: 0, behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'instant' : 'smooth' });
@@ -88,9 +89,12 @@ function StorefrontApp() {
     }
     if (newPage === 'courses') window.scrollTo(0, 0);
     const path = PAGE_PATHS[newPage] || '/';
-    const state = newPage === 'order-lookup'
-      ? { page: newPage, from: page }
-      : { page: newPage };
+    const state = { page: newPage };
+    if (newPage === 'order-lookup') state.from = page;
+    if (newPage === 'checkout') {
+      state.checkoutPaymentOrderNo = checkoutPaymentOrderNo;
+      setCheckoutNavigation(current => current + 1);
+    }
     window.history.pushState(state, '', path);
     setPageState(newPage);
   }
@@ -202,7 +206,9 @@ function StorefrontApp() {
       setCourseId(courseIdFromPath(window.location.pathname));
       setJournalArticleSlug(journalSlugFromPath(window.location.pathname));
       setProductPath(window.location.pathname);
-      setPageState(e.state?.page || pageFromPath(window.location.pathname));
+      const nextPage = e.state?.page || pageFromPath(window.location.pathname);
+      if (nextPage === 'checkout') setCheckoutNavigation(current => current + 1);
+      setPageState(nextPage);
     }
     window.addEventListener('popstate', onPopState);
     if (!window.history.state?.page && !hasAuthCallbackInUrl()) {
@@ -237,7 +243,7 @@ function StorefrontApp() {
       case 'event-products': return <EventProductsPage user={user} setCart={setCart} onSelectProduct={openEventProduct} products={eventProducts} productsStatus={eventStatus} productsError={eventErrorText} promotions={promotions} />;
       case 'event-product': return <ProductPage onSelectProduct={openProduct} cart={cart} productSlug={eventProductSlugFromPath(productPath)} products={eventProducts} productsStatus={eventStatus} productsError={eventErrorText} user={user} setCart={setCart} promotions={promotions} onBack={closeEventProduct} onShop={closeEventProduct} routeBase="/events/limited" noIndex />;
       case 'cart':     return <CartPage cart={cart} setCart={setCart} setPage={setPage} user={user} promotions={promotions} onClose={() => setPage('shop')} />;
-      case 'checkout': return <CheckoutPage key={user?.uid || 'guest'} cart={cart} cartReady={cartCatalogReady && cart.every(item => item.nameZh && Number.isFinite(Number(item.price)))} onCartPurchased={consumeCart} setCart={setCart} setPage={setPage} user={user} promotions={promotions} products={products} />;
+      case 'checkout': return <CheckoutPage key={`${user?.uid || 'guest'}:${checkoutNavigation}`} checkoutPaymentOrderNo={window.history.state?.checkoutPaymentOrderNo} cart={cart} cartReady={cartCatalogReady && cart.every(item => item.nameZh && Number.isFinite(Number(item.price)))} onCartPurchased={consumeCart} setCart={setCart} setPage={setPage} user={user} promotions={promotions} products={products} />;
       case 'login':    return <LoginPage setPage={setPage} />;
       case 'pro-login': return <LoginPage setPage={setPage} />;
       case 'reset-password': return <ResetPasswordPage key={courseActivationReturnPath(window.location.search) ? user?.uid || 'guest' : 'reset-password'} setPage={setPage} user={user} authReady={authReady} />;

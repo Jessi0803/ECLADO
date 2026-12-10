@@ -183,6 +183,7 @@ export default function AccountPage({ user, setPage, onSignOut, onUserUpdated })
       }
       const saved = savePendingPayment({
         orderNo: order.id,
+        checkoutOwner: user.uid,
         accessType: 'member',
         amount: paymentAmount,
         method: instruction.payment_method || authoritativeOrder.payment_method || order.payment_method || 'atm',
@@ -213,7 +214,7 @@ export default function AccountPage({ user, setPage, onSignOut, onUserUpdated })
         },
       });
       if (!saved) throw new Error('瀏覽器無法保存付款資訊');
-      setPage('checkout');
+      setPage('checkout', order.id);
     } catch (paymentError) {
       setPaymentErrors(current => ({
         ...current,

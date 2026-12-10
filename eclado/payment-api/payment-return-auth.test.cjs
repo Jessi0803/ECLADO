@@ -72,7 +72,7 @@ async function fixture(run) {
         total: state.total, payment_amount: state.paymentAmount, items: [], payment_due_at: '2099-01-01T00:00:00Z' }]);
     }
     if (target.pathname === '/rest/v1/order_payment_instructions' && !options.method) {
-      return Response.json([{ order_id: state.site, payment_method: 'card', payment_state: 'failed' }]);
+      return Response.json([{ order_id: state.site, payment_method: 'card', payment_state: 'failed', ...state.instruction }]);
     }
     if (['/rest/v1/order_payment_diagnostics', '/rest/v1/order_payment_instructions',
       '/rest/v1/order_payment_attempts'].includes(target.pathname) && options.method === 'POST' ||
@@ -283,5 +283,31 @@ test('authorized result polling accepts verified pending/paid bank states and re
     response = await request('/api/sinopac/query-payment', access);
     assert.equal(response.status, 400);
     assert.equal(state.calls.some(call => call.url.pathname.endsWith('/record_verified_reward_wallet_payment')), false);
+  });
+});
+
+test('querying an existing ATM payment recovers its saved account only for authorized pending payments', async () => {
+  await fixture(async ({ state, request }) => {
+    state.instruction = { payment_method: 'atm', payment_state: 'pending', atm_account: '8079988776655443',
+      provider_transaction_no: 'fixture-transaction', provider_order_no: 'internal-provider-reference' };
+    state.payStatus = '1A200';
+    const access = { orderNo: state.site, resultAccessToken: server.createPaymentResultAccessToken(state.site) };
+    let response = await request('/api/sinopac/query-payment', { ...access, resultAccessToken: 'invalid' });
+    assert.equal(response.status, 400);
+    assert.equal(state.calls.some(call => call.url.pathname === '/rest/v1/order_payment_instructions'), false);
+
+    response = await request('/api/sinopac/query-payment', access);
+    assert.equal(response.status, 200);
+    const pending = await response.json();
+    assert.equal(pending.paymentState, 'pending');
+    assert.equal(pending.instruction.atm_account, state.instruction.atm_account);
+    assert.equal(pending.instruction.provider_order_no, undefined);
+
+    state.payStatus = '1A400';
+    response = await request('/api/sinopac/query-payment', access);
+    assert.equal(response.status, 200);
+    const paid = await response.json();
+    assert.equal(paid.paymentState, 'paid');
+    assert.equal(paid.instruction.atm_account, undefined);
   });
 });

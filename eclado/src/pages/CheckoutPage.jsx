@@ -41,12 +41,21 @@ import { getMyAppendableShippingGroup } from '../services/shippingGroups.js';
 import {
   clearPendingPayment,
   getPendingPayment,
+  isCheckoutPaymentUnconfirmed,
   isTerminalPaymentState,
   savePendingPayment,
 } from '../services/pendingPayment.js';
 
-// ─── CHECKOUT PAGE ────────────────────────────────────────────────────────────
-export default function CheckoutPage({ cart, cartReady = true, onCartPurchased, setCart, setPage, user, promotions = [], products = [] }) {
+function purchasedOrderItems(items = []) {
+  return items.filter(item => item.line_type !== 'gift' && !item.is_gift)
+    .map(item => ({ id: item.product_id || item.id, variantId: String(item.variant_id || item.variantId || ''), qty: Number(item.qty) }));
+}
+
+function rememberCheckoutOrder(orderNo) {
+  window.history.replaceState({ ...window.history.state, checkoutPaymentOrderNo: orderNo }, '');
+}
+
+export default function CheckoutPage({ cart, cartReady = true, checkoutPaymentOrderNo, onCartPurchased, setCart, setPage, user, promotions = [], products = [] }) {
   const isLineEmail = user?.email?.startsWith('line.');
   const [step, setStep] = useState(1);
   const [form, setForm] = useState({
@@ -74,10 +83,17 @@ export default function CheckoutPage({ cart, cartReady = true, onCartPurchased, 
   const [paymentSummary, setPaymentSummary] = useState(null);
   const [paymentError, setPaymentError] = useState('');
   const [paymentState, setPaymentState] = useState('pending');
-  const [storedPayment] = useState(() => getPendingPayment());
-  const [restoringPayment, setRestoringPayment] = useState(!!storedPayment);
+  const checkoutOwner = user?.uid || 'guest';
+  const [storedPayment] = useState(() => {
+    const payment = getPendingPayment(checkoutPaymentOrderNo);
+    if (!payment || (payment.checkoutOwner && payment.checkoutOwner !== checkoutOwner)) return null;
+    if (checkoutPaymentOrderNo === '' && !isCheckoutPaymentUnconfirmed(payment)) return null;
+    return payment;
+  });
+  const activePayment = useRef(storedPayment);
   const [initialOrderRequest] = useState(() => getCheckoutRequest(user?.uid));
-  const [recoveringOrder, setRecoveringOrder] = useState(!!initialOrderRequest && !storedPayment);
+  const [restoringPayment, setRestoringPayment] = useState(!!storedPayment && !initialOrderRequest);
+  const [recoveringOrder, setRecoveringOrder] = useState(!!initialOrderRequest);
   const [orderRecoveryError, setOrderRecoveryError] = useState('');
   const recoveryMounted = useRef(true);
   const orderRecoveryRef = useRef(false);
@@ -112,8 +128,9 @@ export default function CheckoutPage({ cart, cartReady = true, onCartPurchased, 
   useLayoutEffect(() => {
     if (previousStepRef.current === step) return;
     previousStepRef.current = step;
-    if (step !== 1 && step !== 2) return;
-    if (isMobile && checkoutFieldsRef.current) {
+    if (step === 3) {
+      window.scrollTo({ top: 0, left: 0, behavior: 'instant' });
+    } else if (isMobile && checkoutFieldsRef.current) {
       // Align the new step below the fixed navigation, past the order summary.
       const top = window.scrollY + checkoutFieldsRef.current.getBoundingClientRect().top - 84;
       window.scrollTo({ top: Math.max(0, top), behavior: 'instant' });
@@ -205,7 +222,8 @@ export default function CheckoutPage({ cart, cartReady = true, onCartPurchased, 
 
   const STEPS = ['收件資訊', '確認付款', '完成'];
 
-  function hydrateStoredPayment(payment, state, queryResponse = null) {
+  function hydrateStoredPayment(payment, state) {
+    activePayment.current = payment;
     const method = PAYMENT_METHODS[payment.method] || PAYMENT_METHODS.atm;
     const summary = payment.summary || {
       subtotal: payment.amount,
@@ -225,7 +243,7 @@ export default function CheckoutPage({ cart, cartReady = true, onCartPurchased, 
       method: payment.method,
       methodLabel: payment.methodLabel || method.label,
       request: { paymentToken: payment.paymentToken },
-      response: payment.response || queryResponse || {},
+      response: payment.response || {},
       paymentDeadline: payment.paymentDeadline || null,
       paymentLink: payment.paymentLink || '',
       linkExpiresAt: payment.linkExpiresAt || '',
@@ -238,45 +256,79 @@ export default function CheckoutPage({ cart, cartReady = true, onCartPurchased, 
     setStep(3);
   }
 
-  async function restorePayment() {
-    const savedPayment = getPendingPayment() || storedPayment;
+  function finishOrderCheckout(payment, purchasedItems = []) {
+    if (payment.checkoutRequestKey && getCheckoutRequest(user?.uid)?.key === payment.checkoutRequestKey) {
+      clearCheckoutRequest(user?.uid);
+    }
+    if (!purchasedItems.length) return;
+    if (onCartPurchased) onCartPurchased(purchasedItems);
+    else setCart(previous => removePurchasedItems(previous, purchasedItems));
+  }
+
+  async function restorePayment(savedPayment = activePayment.current) {
     if (!savedPayment) return;
     setRestoringPayment(true);
+    setPaymentError('');
     try {
       const result = await querySinopacPayment(savedPayment);
+      if (!recoveryMounted.current) return;
       const gatewayState = getPaymentResultStatus(result.response);
       const deadlineTime = new Date(
-        result.order?.payment_due_at || storedPayment.paymentDueAt || '',
+        result.order?.payment_due_at || savedPayment.paymentDueAt || '',
       ).getTime();
       const deadlineExpired = Number.isFinite(deadlineTime) && deadlineTime <= Date.now();
-      const state = result.paymentState
+      let state = result.paymentState
         || (gatewayState !== 'pending' ? gatewayState : deadlineExpired ? 'expired' : 'pending');
-      if (isTerminalPaymentState(state) && state !== 'failed') {
-        clearPendingPayment();
-        // A non-empty cart means the customer intentionally started a new
-        // checkout. Do not replace it with the completed historical payment.
-        if (cart.length > 0) return;
+      const wasUnconfirmed = isCheckoutPaymentUnconfirmed(savedPayment);
+      const instruction = result.instruction;
+      const payment = {
+        ...savedPayment,
+        linkExpiresAt: result.linkExpiresAt || savedPayment.linkExpiresAt,
+        paymentDueAt: result.order?.payment_due_at || savedPayment.paymentDueAt,
+        paymentLink: instruction?.payment_url || extractPaymentLink(result.response) || savedPayment.paymentLink,
+        lookupCode: result.guestLookupCode || savedPayment.lookupCode,
+        orderEmailSent: result.guestLookupCode ? Boolean(instruction?.order_email_sent_at) : savedPayment.orderEmailSent,
+        response: {
+          ...result.response,
+          ...savedPayment.response,
+          ...(instruction?.atm_account ? { ATMParam: { AtmPayNo: instruction.atm_account } } : {}),
+          ...(instruction?.provider_transaction_no ? { TSNo: instruction.provider_transaction_no } : {}),
+        },
+      };
+      const hasPaymentInstructions = (payment.method || 'atm') === 'atm'
+        ? Boolean(payment.response.ATMParam?.AtmPayNo) : Boolean(payment.paymentLink);
+      if (wasUnconfirmed && state === 'pending' && !hasPaymentInstructions) {
+        state = 'initiated';
       }
-      let payment = { ...savedPayment, linkExpiresAt: result.linkExpiresAt || savedPayment.linkExpiresAt };
+      payment.checkoutIncomplete = wasUnconfirmed && state === 'initiated';
       if (result.order?.shopping_credit_amount != null && result.order?.payment_amount != null) {
         const { total, shoppingCreditAmount, rewardCreditAmount, paymentAmount } = getOrderPaymentAmounts(result.order);
-        payment = {
-          ...payment,
-          amount: paymentAmount,
-          summary: {
-            ...storedPayment.summary,
-            total,
-            shoppingCreditAmount,
-            rewardCreditAmount,
-            paymentTotal: paymentAmount,
-          },
+        payment.amount = paymentAmount;
+        payment.summary = {
+          ...savedPayment.summary,
+          total,
+          shoppingCreditAmount,
+          rewardCreditAmount,
+          paymentTotal: paymentAmount,
         };
-        savePendingPayment(payment);
       }
-      hydrateStoredPayment(payment, state, result.response);
+      const terminal = isTerminalPaymentState(state) && state !== 'failed';
+      if (terminal) {
+        clearPendingPayment(savedPayment.orderNo);
+        if (checkoutPaymentOrderNo === undefined && !wasUnconfirmed && cart.length > 0) return;
+      }
+      const saved = !terminal && savePendingPayment(payment);
+      if (wasUnconfirmed && !payment.checkoutIncomplete && (terminal || saved)) {
+        const purchased = ['pending', 'paid', 'link_expired'].includes(state)
+          ? purchasedOrderItems(payment.summary?.items) : [];
+        finishOrderCheckout(payment, purchased);
+      }
+      if (wasUnconfirmed) rememberCheckoutOrder(payment.orderNo);
+      hydrateStoredPayment(payment, state);
     } catch (error) {
+      if (!recoveryMounted.current) return;
       if (['ORDER_NOT_FOUND', 'PAYMENT_ACCESS_INVALID'].includes(error?.code)) {
-        clearPendingPayment();
+        clearPendingPayment(savedPayment.orderNo);
         setPage('shop');
         return;
       }
@@ -285,12 +337,6 @@ export default function CheckoutPage({ cart, cartReady = true, onCartPurchased, 
       setRestoringPayment(false);
     }
   }
-
-  useEffect(() => {
-    restorePayment();
-    // The stored payment is intentionally read once when /checkout mounts.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
 
   useEffect(() => {
     let active = true;
@@ -450,26 +496,30 @@ export default function CheckoutPage({ cart, cartReady = true, onCartPurchased, 
       setPaymentSummary(authoritativeSummary);
       createdPayment = {
         orderNo: authoritativeOrderNo,
+        checkoutOwner,
+        checkoutRequestKey: getCheckoutRequest(user?.uid)?.key,
+        checkoutIncomplete: true,
         paymentToken: authoritativeOrder.paymentToken,
         amount: authoritativeOrder.payment_amount,
         method: paymentMethod, methodLabel: method.label,
         paymentDueAt: authoritativeOrder.payment_due_at,
         summary: authoritativeSummary,
       };
-      if (savePendingPayment(createdPayment)) clearCheckoutRequest(user?.uid);
-
-
+      activePayment.current = createdPayment;
+      savePendingPayment(createdPayment);
+      rememberCheckoutOrder(authoritativeOrderNo);
       const recoveredStatus = authoritativeOrder.recovered_order_state;
       const terminal = ['paid','preparing','ready_for_pickup','picked_up','shipped','delivered'].includes(recoveredStatus) ? 'paid'
         : ['cancelled','returned'].includes(recoveredStatus) ? 'cancelled'
         : Date.parse(authoritativeOrder.payment_due_at) <= Date.now() ? 'expired' : null;
-      if (terminal) { hydrateStoredPayment(createdPayment, terminal); return; }
+      if (terminal) {
+        clearPendingPayment(authoritativeOrderNo);
+        finishOrderCheckout(createdPayment, terminal === 'paid' ? purchasedItems : []);
+        hydrateStoredPayment(createdPayment, terminal);
+        return;
+      }
       if (authoritativeOrder.gateway_created) {
-        const query = await querySinopacPayment(createdPayment);
-        const payment = { ...createdPayment, response: query.response, paymentLink: extractPaymentLink(query.response),
-          paymentDueAt: query.order?.payment_due_at || createdPayment.paymentDueAt };
-        savePendingPayment(payment);
-        hydrateStoredPayment(payment, query.paymentState || getPaymentResultStatus(query.response), query.response);
+        await restorePayment(createdPayment);
         return;
       }
 
@@ -488,6 +538,7 @@ export default function CheckoutPage({ cart, cartReady = true, onCartPurchased, 
 
       checkoutAttempt.record('payment_requested');
       const paymentApiResult = await createSinopacPayment(payload);
+      if (!recoveryMounted.current) return;
       checkoutAttempt.record('payment_received');
       const apiResponse = paymentApiResult.response;
       const sinopacError = getSinopacPaymentError(apiResponse);
@@ -507,12 +558,9 @@ export default function CheckoutPage({ cart, cartReady = true, onCartPurchased, 
         orderEmailSent: paymentApiResult.orderEmailSent,
         insertError: '',
       };
-      const saved = savePendingPayment({
-        orderNo: authoritativeOrderNo,
-        paymentToken: authoritativeOrder.paymentToken,
-        amount: authoritativeOrder.payment_amount,
-        method: paymentMethod,
-        methodLabel: method.label,
+      const completedPayment = {
+        ...createdPayment,
+        checkoutIncomplete: false,
         paymentLink,
         paymentDeadline: paymentApiResult.paymentDeadline,
         paymentDueAt: paymentApiResult.order?.payment_due_at || authoritativeOrder.payment_due_at,
@@ -520,23 +568,22 @@ export default function CheckoutPage({ cart, cartReady = true, onCartPurchased, 
         lookupCode: paymentApiResult.guestLookupCode,
         orderEmailSent: paymentApiResult.orderEmailSent,
         response: apiResponse,
-        summary: authoritativeSummary,
-      });
-      if (saved) { clearCheckoutRequest(user?.uid); checkoutAttempt.record('recovery_saved'); }
+      };
+      activePayment.current = completedPayment;
+      const saved = savePendingPayment(completedPayment);
+      if (saved) {
+        finishOrderCheckout(completedPayment, purchasedItems);
+        checkoutAttempt.record('recovery_saved');
+      }
       setPaymentResult({
         ...nextPaymentResult,
         recoveryWarning: saved ? '' : '請先記下訂單編號，暫勿重新整理頁面或重複下單。如需協助，請聯繫客服。',
       });
       setPaymentState('pending');
-      if (saved) {
-        if (onCartPurchased) onCartPurchased(purchasedItems);
-        else setCart(previous => removePurchasedItems(previous, purchasedItems));
-      }
-      window.scrollTo(0, 0);
       setStep(3);
       checkoutAttempt.record('checkout_ready');
     } catch (error) {
-      if (createdPayment) hydrateStoredPayment(createdPayment, 'error');
+      if (createdPayment && recoveryMounted.current) hydrateStoredPayment(createdPayment, 'error');
       throw error;
     }
   }
@@ -552,10 +599,9 @@ export default function CheckoutPage({ cart, cartReady = true, onCartPurchased, 
     const attempt = beginCheckoutAttempt();
     try {
       found = await recoverAuthoritativeOrder(request);
-      if (!recoveryMounted.current || !found) return;
-      const purchased = found.items.filter(item => item.line_type !== 'gift' && !item.is_gift)
-        .map(item => ({ id: item.product_id || item.id, variantId: String(item.variant_id || ''), qty: Number(item.qty) }));
-      await initializeOrderPayment(found, attempt, purchased);
+      if (!recoveryMounted.current) return;
+      if (found) await initializeOrderPayment(found, attempt, purchasedOrderItems(found.items));
+      else if (storedPayment) await restorePayment(storedPayment);
     } catch (error) {
       if (!recoveryMounted.current) return;
       if (found) setPaymentError('付款狀態待確認，請重新查詢原訂單，暫勿重複付款。');
@@ -569,7 +615,8 @@ export default function CheckoutPage({ cart, cartReady = true, onCartPurchased, 
 
   useEffect(() => {
     recoveryMounted.current = true;
-    if (initialOrderRequest && !storedPayment) void recoverPendingOrder();
+    if (initialOrderRequest) void recoverPendingOrder();
+    else if (storedPayment) void restorePayment(storedPayment);
     return () => { recoveryMounted.current = false; };
     // Recovery is scoped to this mounted identity, not profile focus refreshes.
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -693,8 +740,10 @@ export default function CheckoutPage({ cart, cartReady = true, onCartPurchased, 
           checkoutRequest,
         });
       createdOrderNo = authoritativeOrder.order_id;
+      if (!recoveryMounted.current) return;
       await initializeOrderPayment({ ...authoritativeOrder, payment_method: paymentMethod }, checkoutAttempt, cart);
     } catch (err) {
+      if (!recoveryMounted.current) return;
       checkoutAttempt.record('checkout_error', checkoutErrorDetails(err));
       console.error(err);
       const message = err?.name === 'AbortError'
@@ -755,7 +804,7 @@ export default function CheckoutPage({ cart, cartReady = true, onCartPurchased, 
   }
 
   function startNewOrder() {
-    clearPendingPayment();
+    if (!isCheckoutPaymentUnconfirmed(activePayment.current)) clearPendingPayment(orderNo);
     setPage('shop');
   }
 
@@ -798,7 +847,7 @@ export default function CheckoutPage({ cart, cartReady = true, onCartPurchased, 
 
             {['error', 'initiated'].includes(paymentState) && (
               <div style={{ display:'grid', gap:10 }}>
-                <button type="button" onClick={restorePayment} style={{ background:'var(--black)', color:'var(--white)', border:'none', padding:'12px 18px', cursor:'pointer', fontFamily:'var(--font-body)', fontSize:12, letterSpacing:'0.12em' }}>
+                <button type="button" onClick={() => restorePayment()} style={{ background:'var(--black)', color:'var(--white)', border:'none', padding:'12px 18px', cursor:'pointer', fontFamily:'var(--font-body)', fontSize:12, letterSpacing:'0.12em' }}>
                   重新查詢付款狀態
                 </button>
                 <button type="button" onClick={startNewOrder} style={{ background:'transparent', color:'var(--dark)', border:'none', padding:'8px 0', cursor:'pointer', fontFamily:'var(--font-body)', fontSize:12, textDecoration:'underline', textUnderlineOffset:3 }}>
