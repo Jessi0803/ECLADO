@@ -184,6 +184,46 @@ test('密碼登入成功後進入首頁且不顯示網路異常', async ({ page 
   await expect(page.getByText('目前無法連線，請確認網路後再試一次。')).not.toBeVisible();
 });
 
+for (const trigger of ['站內換頁', '瀏覽器返回', '網頁從快取返回', '定期檢查']) {
+  test(`${trigger}發現登入資料已不存在會移除會員身分並提示重新登入`, async ({ page }) => {
+    const authUser = {
+      id: 'session-check-member', email: 'session-check@example.com',
+      user_metadata: {}, app_metadata: { provider: 'email' },
+      aud: 'authenticated', role: 'authenticated', created_at: '2026-01-01T00:00:00Z',
+    };
+    await mockEcladoApis(page, {
+      authUser,
+      profiles: [{ id: authUser.id, name: '登入檢查會員', role: 'consumer' }],
+    });
+    if (trigger === '定期檢查') await page.clock.install();
+    await page.goto('/shop');
+    const member = page.locator('nav').getByRole('button', { name: '會員專區' });
+    await expect(member).toBeVisible();
+    const home = page.locator('nav a[href="/"]');
+    if (trigger === '瀏覽器返回') {
+      await home.click();
+      await expect(page).toHaveURL(/\/$/);
+    }
+    await page.evaluate(() => {
+      for (const key of Object.keys(localStorage).filter(key => /^sb-.*-auth-token$/.test(key))) {
+        localStorage.removeItem(key);
+      }
+    });
+    if (trigger === '站內換頁') await home.click();
+    if (trigger === '瀏覽器返回') await page.goBack();
+    if (trigger === '網頁從快取返回') {
+      await page.evaluate(() => window.dispatchEvent(new PageTransitionEvent('pageshow', { persisted: true })));
+    }
+    if (trigger === '定期檢查') await page.clock.fastForward(30_100);
+    const notice = page.getByRole('status').filter({ hasText: '登入狀態已失效，請重新登入。' });
+    await expect(notice).toBeVisible();
+    await expect(member).toHaveCount(0);
+    await page.getByRole('button', { name: '前往登入', exact: true }).click();
+    await expect(page).toHaveURL(/\/login$/);
+    await expect(notice).toBeVisible();
+  });
+}
+
 test('密碼錯誤時顯示正確錯誤提示且不建立資料', async ({ page }) => {
   await mockEcladoApis(page);
   await page.route('**/auth/v1/token**', async route => {

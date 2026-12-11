@@ -2,11 +2,12 @@ import React, { useEffect, useState } from 'react';
 import AuthForms from '../components/auth/AuthForms.jsx';
 import BackHomeButton from '../components/auth/BackHomeButton.jsx';
 import {
-  consumeCheckoutLoginRedirectPage,
+  consumePostLoginPage,
   COURSE_LINE_RETURN_KEY,
   loginReturnPath,
   LINE_LOGIN_PENDING_KEY,
   LOGIN_NOTICE_KEY,
+  SESSION_EXPIRED_NOTICE,
 } from '../app/authSession.js';
 import {
   upsertConsumerProfile,
@@ -26,7 +27,7 @@ import {
 } from '../services/auth.js';
 import { LINE_LOGIN_ENABLED, LINE_LOGIN_URL } from '../config/runtime.js';
 
-export default function LoginPage({ setPage }) {
+export default function LoginPage({ setPage, sessionExpired }) {
   const returnPath = loginReturnPath(new URLSearchParams(window.location.search).get('next'));
   const [view, setView]         = useState('login'); // 'login' | 'register' | 'forgot'
   const [email, setEmail]       = useState('');
@@ -73,7 +74,7 @@ export default function LoginPage({ setPage }) {
     try {
       const { error } = await signInWithPassword({ email, password });
       if (error) { setError(sbError(error.message)); return; }
-      const nextPage = consumeCheckoutLoginRedirectPage();
+      const nextPage = consumePostLoginPage();
       if (returnPath) window.location.replace(returnPath);
       else setPage(nextPage);
     } catch(err) { setError('目前無法連線，請確認網路後再試一次。'); }
@@ -178,8 +179,8 @@ export default function LoginPage({ setPage }) {
         )}
 
         {/* 提醒訊息 */}
-        {notice && (
-          <div style={{ background:'#fffbf0', border:'1px solid #e8d9b0', padding:'14px 16px', marginBottom:20, fontSize:13, color:'#5a4a1e', lineHeight:1.7 }}>{notice}</div>
+        {(notice || (sessionExpired && view === 'login')) && (
+          <div role="status" style={{ background:'#fffbf0', border:'1px solid #e8d9b0', padding:'14px 16px', marginBottom:20, fontSize:13, color:'#5a4a1e', lineHeight:1.7 }}>{notice || SESSION_EXPIRED_NOTICE}</div>
         )}
 
         {/* 錯誤訊息 */}

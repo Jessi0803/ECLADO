@@ -10,6 +10,7 @@ import useSalesStats from '../hooks/useSalesStats.js';
 import {
   LINE_LOGIN_PENDING_KEY,
   POST_LOGIN_PAGE_KEY,
+  SESSION_EXPIRED_NOTICE,
 } from './authSession.js';
 import {
   PAGE_PATHS,
@@ -140,11 +141,13 @@ function StorefrontApp() {
   const {
     authReady,
     handleSignOut,
+    onSessionMissing,
     refreshUser,
+    sessionExpired,
     setShowProBanner,
     showProBanner,
     user,
-  } = useAuth(setPageState);
+  } = useAuth(setPageState, window.location.pathname);
   const { cart, setCart, consumeCart, cartReady, cartSyncError } = useMemberCart(user, authReady);
   const [cartOpen, setCartOpen] = useState(false);
   const includeEventCatalog = page === 'event-products'
@@ -244,10 +247,10 @@ function StorefrontApp() {
       case 'event-product': return <ProductPage onSelectProduct={openProduct} cart={cart} productSlug={eventProductSlugFromPath(productPath)} products={eventProducts} productsStatus={eventStatus} productsError={eventErrorText} user={user} setCart={setCart} promotions={promotions} onBack={closeEventProduct} onShop={closeEventProduct} routeBase="/events/limited" noIndex />;
       case 'cart':     return <CartPage cart={cart} setCart={setCart} setPage={setPage} user={user} promotions={promotions} onClose={() => setPage('shop')} />;
       case 'checkout': return <CheckoutPage key={`${user?.uid || 'guest'}:${checkoutNavigation}`} checkoutPaymentOrderNo={window.history.state?.checkoutPaymentOrderNo} cart={cart} cartReady={cartCatalogReady && cart.every(item => item.nameZh && Number.isFinite(Number(item.price)))} onCartPurchased={consumeCart} setCart={setCart} setPage={setPage} user={user} promotions={promotions} products={products} />;
-      case 'login':    return <LoginPage setPage={setPage} />;
-      case 'pro-login': return <LoginPage setPage={setPage} />;
+      case 'login':    return <LoginPage setPage={setPage} sessionExpired={sessionExpired} />;
+      case 'pro-login': return <LoginPage setPage={setPage} sessionExpired={sessionExpired} />;
       case 'reset-password': return <ResetPasswordPage key={courseActivationReturnPath(window.location.search) ? user?.uid || 'guest' : 'reset-password'} setPage={setPage} user={user} authReady={authReady} />;
-      case 'professional-apply': return <ProfessionalApplicationPage setPage={setPage} user={user} authReady={authReady} onUserUpdated={refreshUser} />;
+      case 'professional-apply': return <ProfessionalApplicationPage setPage={setPage} user={user} authReady={authReady} sessionExpired={sessionExpired} onSessionMissing={onSessionMissing} onUserUpdated={refreshUser} />;
       case 'account':  return <AccountPage user={user} setPage={setPage} onSignOut={handleSignOut} onUserUpdated={refreshUser} />;
       case 'about':    return <AboutPage />;
       case 'info':     return <InfoPage user={user} />;
@@ -264,6 +267,7 @@ function StorefrontApp() {
   }
 
   const authPage = page === 'login' || page === 'pro-login' || page === 'reset-password' || page === 'line-callback';
+  const needsSignIn = sessionExpired && !authPage && page !== 'professional-apply';
   const showPromoBar = !authPage;
 
   function dismissProBanner() {
@@ -292,7 +296,12 @@ function StorefrontApp() {
         </div>
       )}
       {renderPage()}
-      {cartSyncError && <div role="status" style={{ position:'fixed', bottom:12, left:12, right:12, zIndex:300, padding:12, background:'var(--white)', border:'1px solid var(--border)', fontSize:13 }}>{cartSyncError}</div>}
+      {(needsSignIn || cartSyncError) && (
+        <div style={{ position:'fixed', bottom:12, left:12, right:12, zIndex:300, padding:12, background:'var(--white)', border:'1px solid var(--border)', fontSize:13 }}>
+          <span role="status">{needsSignIn ? SESSION_EXPIRED_NOTICE : cartSyncError}</span>
+          {needsSignIn && <button type="button" onClick={() => setPage('login')} style={{ marginLeft:8, padding:0, border:'none', background:'none', color:'var(--black)', font:'inherit', textDecoration:'underline', cursor:'pointer' }}>前往登入</button>}
+        </div>
+      )}
       {cartOpen && !authPage && page !== 'cart' && (
         <>
           <button type="button" className="cart-drawer-backdrop" aria-label="關閉購物車" onClick={() => setCartOpen(false)} />

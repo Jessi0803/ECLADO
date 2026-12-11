@@ -1746,7 +1746,10 @@ export async function mockEcladoApis(page: Page, options: MockEcladoApiOptions =
 
   await page.route('**/rest/v1/rpc/submit_professional_application_with_certificates', async route => {
     const body = route.request().postDataJSON();
-    if (!authUser) return json(route, { message: 'Authentication required' }, 403);
+    const applicant = authUser || options.signInUser;
+    if (!applicant || route.request().headers().authorization !== 'Bearer mock-access-token') {
+      return json(route, { message: 'Authentication required' }, 403);
+    }
     const certificates = Array.isArray(body.p_certificates) ? body.p_certificates : [];
     const application = {
       id: body.p_application_id || `app-e2e-${Date.now()}`,
@@ -1758,8 +1761,8 @@ export async function mockEcladoApis(page: Page, options: MockEcladoApiOptions =
       invoice_company_name: body.p_invoice_company_name,
       invoice_tax_id: body.p_invoice_tax_id,
       certificate: body.p_certificate,
-      user_id: authUser.id,
-      user_email: authUser.email,
+      user_id: applicant.id,
+      user_email: applicant.email,
       status: 'pending',
       source: 'standalone',
       professional_application_certificates: certificates.map((certificate: Record<string, unknown>, index: number) => ({
@@ -1770,7 +1773,7 @@ export async function mockEcladoApis(page: Page, options: MockEcladoApiOptions =
       })),
     };
     options.onApplicationInsert?.(application);
-    const profile = profiles.find(row => String(row.id) === String(authUser.id));
+    const profile = profiles.find(row => String(row.id) === String(applicant.id));
     if (profile) profile.role = 'pending';
     return json(route, application.id);
   });

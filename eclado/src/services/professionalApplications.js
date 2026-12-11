@@ -1,3 +1,5 @@
+import { AuthSessionMissingError } from '@supabase/supabase-js';
+import { isRetryableAuthRead, retryAuthRead } from './auth.js';
 import { supabase } from './supabase.js';
 import { optimizeDocumentImageFile } from '../utils/imageOptimization.js';
 
@@ -49,11 +51,13 @@ export async function createProfessionalApplication(application, certificateFile
   const validationError = validateProfessionalCertificateFiles(certificateFiles);
   if (validationError) return { data: null, error: new Error(validationError) };
 
-  const { data: authData, error: authError } = await supabase.auth.getUser();
-  const userId = authData?.user?.id;
-  if (authError || !userId) {
-    return { data: null, error: authError || new Error('登入狀態已失效，請重新登入。') };
+  const auth = await retryAuthRead(() => supabase.auth.getUser());
+  if (isRetryableAuthRead(auth)) {
+    return { data: null, error: new Error('暫時無法確認登入狀態，請確認網路連線後再送出。') };
   }
+  if (auth.error) return { data: null, error: auth.error };
+  const userId = auth.data?.user?.id;
+  if (!userId || userId !== application.user_id) return { data: null, error: new AuthSessionMissingError() };
 
   const applicationId = crypto.randomUUID();
   const uploadedPaths = [];

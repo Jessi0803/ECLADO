@@ -22,12 +22,16 @@ export const LOGIN_NOTICE_KEY = 'eclado_login_notice';
 export const CHECKOUT_LOGIN_REDIRECT_KEY = 'eclado_checkout_login_redirect';
 export const LINE_LOGIN_PENDING_KEY = 'eclado_line_login_pending';
 export const PROFESSIONAL_LOGIN_NOTICE = '請先登入／註冊後再申請美容師會員。';
+export const SESSION_EXPIRED_NOTICE = '登入狀態已失效，請重新登入。';
+export const PROFESSIONAL_DRAFT_RETURN = 'professional-application-draft';
 
-export function consumeCheckoutLoginRedirectPage() {
+export function consumePostLoginPage() {
+  const hasProfessionalDraft = sessionStorage.getItem(POST_LOGIN_PAGE_KEY) === PROFESSIONAL_DRAFT_RETURN;
+  if (hasProfessionalDraft) sessionStorage.removeItem(POST_LOGIN_PAGE_KEY);
   const requested = sessionStorage.getItem(CHECKOUT_LOGIN_REDIRECT_KEY);
-  const nextPage = ['checkout', 'cart'].includes(requested) ? requested : 'home';
   sessionStorage.removeItem(CHECKOUT_LOGIN_REDIRECT_KEY);
-  return nextPage;
+  if (['checkout', 'cart'].includes(requested)) return requested;
+  return hasProfessionalDraft ? 'professional-apply' : 'home';
 }
 
 export function courseActivationReturnPath(search) {

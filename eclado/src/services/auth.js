@@ -1,7 +1,31 @@
+import { isAuthRetryableFetchError, isAuthSessionMissingError } from '@supabase/supabase-js';
 import { supabase } from './supabase.js';
 
 export function getSession() {
   return supabase.auth.getSession();
+}
+
+export function isMissingAuthSession(error) {
+  return isAuthSessionMissingError(error) || [
+    'session_not_found', 'session_expired', 'refresh_token_not_found', 'refresh_token_already_used',
+  ].includes(error?.code);
+}
+
+export function isRetryableAuthRead({ error, status = error?.status } = {}) {
+  return Boolean(error) && (isAuthRetryableFetchError(error) || error instanceof TypeError
+    || status === 0 || status === 429 || status >= 500);
+}
+
+export async function retryAuthRead(read) {
+  async function attempt() {
+    try { return await read(); }
+    catch (error) { return { data: null, error }; }
+  }
+
+  const result = await attempt();
+  if (!isRetryableAuthRead(result)) return result;
+  await new Promise(resolve => setTimeout(resolve, 500));
+  return attempt();
 }
 
 export function onAuthStateChange(callback) {

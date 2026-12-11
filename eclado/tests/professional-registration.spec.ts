@@ -223,6 +223,143 @@ test('背景更新會員資料時保留美容師申請的選檔欄位', async ({
   }
 });
 
+for (const method of ['Email', 'LINE']) {
+  test(`登入狀態遺失後以 ${method} 登入可恢復美容師表單及照片`, async ({ page }) => {
+    let application: Record<string, unknown> | null = null;
+    const uploads: string[] = [];
+    await mockEcladoApis(page, {
+      signInUser: loggedInUser('consumer@example.com'),
+      profiles: [consumerProfile()],
+      onApplicationInsert: body => { application = body; },
+      onProfessionalCertificateUpload: path => uploads.push(path),
+    });
+    async function signIn() {
+      await page.locator('input[type="email"]').fill('consumer@example.com');
+      await page.locator('input[type="password"]').fill('mock-password');
+      await page.locator('form').getByRole('button', { name: '登入', exact: true }).click();
+    }
+
+    await page.goto('/login');
+    await signIn();
+    await expect(page.locator('nav').getByRole('button', { name: '會員專區' })).toBeVisible();
+    await page.goto('/professional-apply');
+    const fields = page.locator('form input[type="text"]');
+    await fields.nth(0).fill('重新登入申請工作室');
+    await fields.nth(1).fill('重新登入聯絡人');
+    await page.locator('form input[type="tel"]').fill('0933333333');
+    await fields.nth(2).fill('台北市測試路 1 號');
+    await fields.nth(3).fill('@resume_application');
+    await page.locator('form textarea').fill('重新登入證書');
+    await page.locator('input[type="file"]').setInputFiles({
+      name: 'resume-certificate.png', mimeType: 'image/png',
+      buffer: Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M/wHwAF/gL+AvzvAAAAAElFTkSuQmCC', 'base64'),
+    });
+    await expect(page.getByRole('img', { name: '待上傳證照圖片 1' })).toBeVisible();
+
+    await page.evaluate(trigger => {
+      for (const key of Object.keys(localStorage).filter(key => /^sb-.*-auth-token$/.test(key))) {
+        localStorage.removeItem(key);
+      }
+      if (trigger === 'LINE') window.dispatchEvent(new Event('focus'));
+    }, method);
+    if (method === 'Email') await page.locator('form').evaluate((form: HTMLFormElement) => form.requestSubmit());
+    await expect(page).toHaveURL(/\/login$/);
+    const notice = page.getByRole('status').filter({ hasText: '登入狀態已失效，請重新登入。已保留您填寫的資料和照片。' });
+    await expect(notice).toBeVisible();
+    expect(await notice.evaluate(element => element.scrollWidth <= element.clientWidth)).toBe(true);
+    expect(application).toBeNull();
+    expect(uploads).toHaveLength(0);
+
+    if (method === 'LINE') {
+      await page.evaluate(() => sessionStorage.setItem('eclado_line_login_pending', '1'));
+      await page.goto('/line-callback#access_token=mock-access-token&refresh_token=mock-refresh-token&expires_in=3600&token_type=bearer&type=magiclink');
+    } else {
+      await signIn();
+    }
+    await expect(page).toHaveURL(/\/professional-apply$/);
+    await expect(fields.nth(0)).toHaveValue('重新登入申請工作室');
+    await expect(page.locator('form textarea')).toHaveValue('重新登入證書');
+    await expect(page.getByRole('img', { name: '待上傳證照圖片 1' })).toBeVisible();
+    await expect(page.getByText('resume-certificate.png')).toBeVisible();
+    let userChecks = 0;
+    await page.route('**/auth/v1/user', async route => {
+      userChecks += 1;
+      if (userChecks === 1) return route.fulfill({ status: 503, json: { message: 'Temporarily unavailable' } });
+      await route.fallback();
+    });
+    await page.locator('form').evaluate((form: HTMLFormElement) => form.requestSubmit());
+    await expect(page.getByRole('heading', { name: '申請審核中' })).toBeVisible();
+    expect(userChecks).toBe(2);
+    expect(application).toMatchObject({ studio_name: '重新登入申請工作室', certificate: '重新登入證書' });
+    expect(uploads).toHaveLength(1);
+  });
+}
+
+test('登入檢查網路失敗會重試並保留申請表單及同一個選檔欄位', async ({ page }) => {
+  await mockEcladoApis(page, {
+    authUser: loggedInUser('consumer@example.com'),
+    profiles: [consumerProfile()],
+  });
+  await page.goto('/professional-apply');
+  const field = page.locator('form input[type="text"]').first();
+  await field.fill('網路中斷前編輯的工作室');
+  const fileInput = page.locator('input[type="file"]');
+  await fileInput.evaluate(input => input.setAttribute('data-picker-instance', 'original'));
+
+  await page.evaluate(() => {
+    const auth = (window as any).supabase.auth;
+    const readSession = auth.getSession.bind(auth);
+    (window as any).__sessionCheckAttempts = 0;
+    (window as any).__sessionOutage = true;
+    auth.getSession = () => {
+      if ((window as any).__sessionOutage) {
+        (window as any).__sessionCheckAttempts += 1;
+        return Promise.reject(new TypeError('Failed to fetch'));
+      }
+      return readSession();
+    };
+    window.dispatchEvent(new Event('focus'));
+  });
+  await expect.poll(() => page.evaluate(() => (window as any).__sessionCheckAttempts)).toBeGreaterThanOrEqual(2);
+  await expect(page).toHaveURL(/\/professional-apply$/);
+  await expect(field).toHaveValue('網路中斷前編輯的工作室');
+  await expect(fileInput).toHaveAttribute('data-picker-instance', 'original');
+
+  const profile = page.waitForResponse('**/rest/v1/profiles**');
+  await page.evaluate(() => {
+    (window as any).__sessionOutage = false;
+    window.dispatchEvent(new Event('online'));
+  });
+  expect((await profile).ok()).toBe(true);
+  await expect(page.locator('nav').getByRole('button', { name: '會員專區' })).toBeVisible();
+  await expect(fileInput).toHaveAttribute('data-picker-instance', 'original');
+});
+
+test('重新登入其他帳號不會載入上一個會員的美容師申請草稿', async ({ page }) => {
+  const otherUser = { ...loggedInUser('other@example.com'), id: 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb' };
+  await mockEcladoApis(page, {
+    authUser: loggedInUser('consumer@example.com'),
+    signInUser: otherUser,
+    profiles: [consumerProfile(), { ...consumerProfile(), id: otherUser.id, name: '另一位會員' }],
+  });
+  await page.goto('/professional-apply');
+  const studio = page.locator('form input[type="text"]').first();
+  await studio.fill('上一個會員的工作室');
+  await page.evaluate(() => {
+    for (const key of Object.keys(localStorage).filter(key => /^sb-.*-auth-token$/.test(key))) {
+      localStorage.removeItem(key);
+    }
+    window.dispatchEvent(new Event('focus'));
+  });
+  await expect(page).toHaveURL(/\/login$/);
+  await page.locator('input[type="email"]').fill(otherUser.email);
+  await page.locator('input[type="password"]').fill('mock-password');
+  await page.locator('form').getByRole('button', { name: '登入', exact: true }).click();
+  await expect(page).toHaveURL(/\/professional-apply$/);
+  await expect(studio).toHaveValue('');
+  await expect(page.locator('form input[type="text"]').nth(1)).toHaveValue('另一位會員');
+});
+
 for (const fallback of [false, true]) {
 test(`美容師申請可選填上傳最多三張私人證照圖片${fallback ? '（JPEG 備援）' : ''}`, async ({ page }) => {
   if (fallback) await page.addInitScript(() => {

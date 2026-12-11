@@ -4,7 +4,7 @@ import {
   COURSE_LINE_RETURN_KEY,
   loginReturnPath,
   courseActivationReturnPath,
-  consumeCheckoutLoginRedirectPage,
+  consumePostLoginPage,
 } from '../app/authSession.js';
 import { PAGE_PATHS } from '../app/routes.js';
 import {
@@ -14,8 +14,10 @@ import {
   getCoursePasswordSetupRequired,
   hasAuthCallbackInUrl,
   isEmailVerificationCallback,
+  isMissingAuthSession,
   isPasswordRecoveryUrl,
   onAuthStateChange,
+  retryAuthRead,
   sbError,
   signOut,
 } from '../services/auth.js';
@@ -25,21 +27,53 @@ import {
 } from '../services/membership.js';
 import { getMyDistributorContract } from '../services/distributorContracts.js';
 
-export default function useAuth(setPageState) {
+export default function useAuth(setPageState, pathname) {
   const [user, setUser] = useState(null);
   const profileLoadSequence = useRef(0);
   const profileLoading = useRef(false);
   const resolvedProfileUserId = useRef(null);
+  const sessionUserId = useRef(null);
+  const refreshRequest = useRef(null);
+  const profileNeedsRetry = useRef(false);
+  const previousPath = useRef(pathname);
   const [authReady, setAuthReady] = useState(false);
+  const [sessionExpired, setSessionExpired] = useState(false);
   const [showProBanner, setShowProBanner] = useState(false);
+
+  const clearUser = useCallback(({ expired = false } = {}) => {
+    if (sessionUserId.current) setSessionExpired(expired);
+    sessionUserId.current = null;
+    profileLoadSequence.current++;
+    profileLoading.current = false;
+    profileNeedsRetry.current = false;
+    resolvedProfileUserId.current = null;
+    setUser(null);
+    setShowProBanner(false);
+    setAuthReady(true);
+  }, []);
+
+  const onSessionMissing = useCallback(expectedUserId => {
+    if (sessionUserId.current === expectedUserId) clearUser({ expired: true });
+  }, [clearUser]);
 
   const loadUser = useCallback(async supabaseUser => {
     const sequence = ++profileLoadSequence.current;
+    sessionUserId.current = supabaseUser.id;
     profileLoading.current = true;
     // Keep the current screen mounted during same-member background refreshes.
-    if (resolvedProfileUserId.current !== supabaseUser.id) setAuthReady(false);
-    const { data } = await fetchMemberProfile(supabaseUser.id);
+    if (resolvedProfileUserId.current !== supabaseUser.id) {
+      setAuthReady(false);
+      setUser(null);
+      setShowProBanner(false);
+    }
+    const profile = await retryAuthRead(() => fetchMemberProfile(supabaseUser.id));
     if (sequence !== profileLoadSequence.current) return;
+    if (profile.error && profile.error.code !== 'PGRST116') {
+      profileLoading.current = false;
+      profileNeedsRetry.current = true;
+      return;
+    }
+    const { data } = profile;
     const displayName = data?.name
       || supabaseUser.user_metadata?.full_name
       || supabaseUser.user_metadata?.name
@@ -64,6 +98,8 @@ export default function useAuth(setPageState) {
     // Reconcile stored products only after this session's member role is known.
     resolvedProfileUserId.current = supabaseUser.id;
     profileLoading.current = false;
+    profileNeedsRetry.current = false;
+    setSessionExpired(false);
     setAuthReady(true);
 
     if (role === 'distributor') {
@@ -78,15 +114,31 @@ export default function useAuth(setPageState) {
       const seenKey = `eclado_pro_banner_${supabaseUser.id}`;
       if (!localStorage.getItem(seenKey)) {
         const hasApplication = await hasProfessionalApplication(supabaseUser.id);
-        if (!hasApplication) setShowProBanner(true);
+        if (!hasApplication && sequence === profileLoadSequence.current) setShowProBanner(true);
       }
     }
   }, []);
 
-  const refreshUser = useCallback(async () => {
-    const { data: { session } } = await getSession();
-    if (session?.user) await loadUser(session.user);
-  }, [loadUser]);
+  const checkSession = useCallback((refreshProfile = false) => {
+    const sequence = profileLoadSequence.current;
+    if (!refreshRequest.current) {
+      refreshRequest.current = retryAuthRead(getSession).finally(() => { refreshRequest.current = null; });
+    }
+    return refreshRequest.current.then(({ data, error }) => {
+      if (sequence !== profileLoadSequence.current) return;
+      if (error && !isMissingAuthSession(error)) return;
+      const currentUser = data?.session?.user;
+      if (!currentUser || error) {
+        clearUser({ expired: true });
+        return;
+      }
+      const alreadyLoading = profileLoading.current && sessionUserId.current === currentUser.id;
+      const needsProfile = refreshProfile || profileNeedsRetry.current || resolvedProfileUserId.current !== currentUser.id;
+      if (!alreadyLoading && needsProfile) return loadUser(currentUser);
+    });
+  }, [clearUser, loadUser]);
+
+  const refreshUser = useCallback(() => checkSession(true), [checkSession]);
 
   useEffect(() => {
     let cancelled = false;
@@ -97,7 +149,7 @@ export default function useAuth(setPageState) {
 
     function getLineLoginNextPage() {
       if (!lineLoginNextPage) {
-        lineLoginNextPage = consumeCheckoutLoginRedirectPage();
+        lineLoginNextPage = consumePostLoginPage();
       }
       return lineLoginNextPage;
     }
@@ -133,7 +185,7 @@ export default function useAuth(setPageState) {
         return;
       }
       cleanAuthCallbackFromUrl(PAGE_PATHS[nextPage] || '/account', nextPage === 'checkout'
-        ? { page: 'checkout', checkoutPaymentOrderNo: '' } : undefined);
+        ? { page: 'checkout', checkoutPaymentOrderNo: '' } : { page: nextPage });
       setPageState(nextPage);
     }
 
@@ -149,7 +201,8 @@ export default function useAuth(setPageState) {
           return;
         }
 
-        const { data: { session }, error } = await getSession();
+        const { data, error } = await retryAuthRead(getSession);
+        const session = data?.session;
         if (cancelled) return;
         if (error) {
           sessionStorage.removeItem(LINE_LOGIN_PENDING_KEY);
@@ -192,8 +245,12 @@ export default function useAuth(setPageState) {
 
     finishAuthCallback();
 
-    getSession().then(({ data: { session } }) => {
+    const initialSequence = profileLoadSequence.current;
+    retryAuthRead(getSession).then(({ data, error }) => {
       if (cancelled || hasAuthCallbackInUrl()) return;
+      if (initialSequence !== profileLoadSequence.current) return;
+      if (error && !isMissingAuthSession(error)) return;
+      const session = data?.session;
       const isPendingLineLogin = window.location.pathname === '/line-callback'
         || sessionStorage.getItem(LINE_LOGIN_PENDING_KEY) === '1'
         || startedAsLineLoginCallback;
@@ -230,44 +287,53 @@ export default function useAuth(setPageState) {
       }
 
       if (session?.user) loadUser(session.user);
-      else if (event === 'SIGNED_OUT') {
-        profileLoadSequence.current++;
-        profileLoading.current = false;
-        resolvedProfileUserId.current = null;
-        setUser(null);
-      }
-      if (!hasAuthCallbackInUrl() && !profileLoading.current) setAuthReady(true);
+      else if (event === 'SIGNED_OUT') clearUser({ expired: true });
+      if (event !== 'INITIAL_SESSION' && !hasAuthCallbackInUrl() && !profileLoading.current) setAuthReady(true);
     });
 
     return () => {
       cancelled = true;
       subscription.unsubscribe();
     };
-  }, [loadUser, setPageState]);
+  }, [clearUser, loadUser, setPageState]);
 
   useEffect(() => {
-    const refresh = () => { refreshUser().catch(() => {}); };
-    const visible = () => { if (document.visibilityState === 'visible') refresh(); };
+    const visible = () => document.visibilityState === 'visible' && !hasAuthCallbackInUrl();
+    const refresh = () => { if (visible()) refreshUser().catch(() => {}); };
+    const check = () => { if (visible()) checkSession().catch(() => {}); };
+    const restore = event => { if (event.persisted) refresh(); };
     window.addEventListener('focus', refresh);
-    document.addEventListener('visibilitychange', visible);
+    window.addEventListener('online', refresh);
+    window.addEventListener('pageshow', restore);
+    document.addEventListener('visibilitychange', refresh);
+    const timer = setInterval(check, 30_000);
     return () => {
       window.removeEventListener('focus', refresh);
-      document.removeEventListener('visibilitychange', visible);
+      window.removeEventListener('online', refresh);
+      window.removeEventListener('pageshow', restore);
+      document.removeEventListener('visibilitychange', refresh);
+      clearInterval(timer);
     };
-  }, [refreshUser]);
+  }, [checkSession, refreshUser]);
+
+  useEffect(() => {
+    if (previousPath.current === pathname) return;
+    previousPath.current = pathname;
+    if (!hasAuthCallbackInUrl()) checkSession().catch(() => {});
+  }, [checkSession, pathname]);
 
   const handleSignOut = useCallback(() => {
-    profileLoadSequence.current++;
-    profileLoading.current = false;
-    resolvedProfileUserId.current = null;
+    clearUser();
+    setSessionExpired(false);
     signOut();
-    setUser(null);
-  }, []);
+  }, [clearUser]);
 
   return {
     authReady,
     handleSignOut,
+    onSessionMissing,
     refreshUser,
+    sessionExpired,
     setShowProBanner,
     showProBanner,
     user,

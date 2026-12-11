@@ -1,12 +1,21 @@
-import React, { useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
+  CHECKOUT_LOGIN_REDIRECT_KEY,
   LOGIN_NOTICE_KEY,
   POST_LOGIN_PAGE_KEY,
+  PROFESSIONAL_DRAFT_RETURN,
   PROFESSIONAL_LOGIN_NOTICE,
+  SESSION_EXPIRED_NOTICE,
 } from '../app/authSession.js';
 import { getMemberRole } from '../domain/catalog.jsx';
 import useIsMobile from '../hooks/useIsMobile.js';
 import { fetchLatestProApplication } from '../services/membership.js';
+import { isMissingAuthSession } from '../services/auth.js';
+import {
+  clearProfessionalApplicationDraft,
+  readProfessionalApplicationDraft,
+  saveProfessionalApplicationDraft,
+} from '../services/professionalApplicationDraft.js';
 import {
   createProfessionalApplication,
   PROFESSIONAL_CERTIFICATE_MAX_FILES,
@@ -36,26 +45,51 @@ function CertificateFilePreview({ file, index, onRemove }) {
   );
 }
 
-export default function ProfessionalApplicationPage({ setPage, user, authReady, onUserUpdated }) {
-  const [form, setForm] = useState({
-    studioName: '',
-    contactName: user?.name || '',
-    phone: '',
-    address: '',
-    socialMedia: '',
-    invoiceCompanyName: '',
-    invoiceTaxId: '',
-    certificate: '',
-  });
+const EMPTY_FORM = {
+  studioName: '', contactName: '', phone: '', address: '', socialMedia: '',
+  invoiceCompanyName: '', invoiceTaxId: '', certificate: '',
+};
+
+export default function ProfessionalApplicationPage({ setPage, user, authReady, sessionExpired, onSessionMissing, onUserUpdated }) {
+  const [form, setForm] = useState(EMPTY_FORM);
   const [submitted, setSubmitted] = useState(false);
   const [certificateFiles, setCertificateFiles] = useState([]);
   const [submitting, setSubmitting] = useState(false);
   const [submitError, setSubmitError] = useState('');
-  const [gateLoading, setGateLoading] = useState(true);
-  const [blocked, setBlocked] = useState(null); // 'login' | 'pro' | 'pending'
+  const [access, setAccess] = useState(null);
+  const formOwner = useRef(null);
+  const draft = useRef(null);
+  const navigation = useRef(setPage);
+  navigation.current = setPage;
+  const userId = user?.uid;
+  const memberName = user?.name || '';
+  const role = getMemberRole(user);
+  const accessReady = authReady && !!userId && access?.userId === userId && access.role === role;
+  const blocked = access?.blocked;
+  if (accessReady && !blocked && !submitted) {
+    const edited = certificateFiles.length > 0 || Object.entries(form).some(([key, value]) => (
+      value !== (key === 'contactName' ? memberName : '')
+    ));
+    draft.current = edited ? { ownerId: userId, form, certificateFiles } : null;
+  } else if (userId && draft.current?.ownerId !== userId) {
+    draft.current = null;
+  }
   const isMobile = useIsMobile();
   const inputStyle = { width:'100%', border:'none', borderBottom:'1px solid var(--light)', padding:'10px 0', fontSize:14, fontFamily:'var(--font-body)', outline:'none', background:'none', color:'var(--black)', boxSizing:'border-box' };
   const field = key => e => setForm(prev => ({ ...prev, [key]: e.target.value }));
+
+  const openLogin = useCallback(async (expired, isCurrent = () => true) => {
+    const snapshot = draft.current;
+    const savedInBrowser = snapshot ? await saveProfessionalApplicationDraft(snapshot) : false;
+    if (!isCurrent()) return;
+    const notice = expired ? SESSION_EXPIRED_NOTICE : PROFESSIONAL_LOGIN_NOTICE;
+    if (snapshot) sessionStorage.removeItem(CHECKOUT_LOGIN_REDIRECT_KEY);
+    sessionStorage.setItem(POST_LOGIN_PAGE_KEY, snapshot ? PROFESSIONAL_DRAFT_RETURN : 'professional-apply');
+    sessionStorage.setItem(LOGIN_NOTICE_KEY, snapshot
+      ? notice + (savedInBrowser ? '已保留您填寫的資料和照片。' : '這個頁面暫時保留了資料和照片，請使用 Email 登入。')
+      : notice);
+    navigation.current('login');
+  }, []);
 
   function selectCertificateFiles(event) {
     const selectedFiles = Array.from(event.target.files || []);
@@ -84,46 +118,40 @@ export default function ProfessionalApplicationPage({ setPage, user, authReady, 
     if (!authReady) return;
     let alive = true;
     async function checkAccess() {
-      if (!user?.uid) {
-        sessionStorage.setItem(POST_LOGIN_PAGE_KEY, 'professional-apply');
-        sessionStorage.setItem(LOGIN_NOTICE_KEY, PROFESSIONAL_LOGIN_NOTICE);
-        setPage('login');
+      if (!userId) {
+        await openLogin(sessionExpired, () => alive);
         return;
       }
-      const role = getMemberRole(user);
       if (['pro', 'instructor', 'distributor', 'staff'].includes(role)) {
-        if (alive) { setBlocked('pro'); setGateLoading(false); }
+        setAccess({ userId, role, blocked: 'pro' });
         return;
       }
       if (role === 'pending') {
-        if (alive) { setBlocked('pending'); setGateLoading(false); }
+        setAccess({ userId, role, blocked: 'pending' });
         return;
       }
-      const app = await fetchLatestProApplication(user.uid);
+      const [app, savedDraft] = await Promise.all([
+        fetchLatestProApplication(userId),
+        formOwner.current !== userId ? readProfessionalApplicationDraft(userId) : null,
+      ]);
       if (!alive) return;
-      if (app?.status === 'pending') {
-        setBlocked('pending');
+      if (formOwner.current !== userId) {
+        formOwner.current = userId;
+        setForm(savedDraft?.form || { ...EMPTY_FORM, contactName: memberName });
+        setCertificateFiles(savedDraft?.certificateFiles || []);
+        setSubmitError('');
+        setSubmitting(false);
+        setSubmitted(false);
       }
-      setGateLoading(false);
+      setAccess({ userId, role, blocked: app?.status === 'pending' ? 'pending' : null });
     }
     checkAccess();
     return () => { alive = false; };
-  }, [authReady, user?.uid, user?.role]);
-
-  useEffect(() => {
-    if (user?.name && !form.contactName) {
-      setForm(prev => ({ ...prev, contactName: user.name }));
-    }
-  }, [user?.name]);
+  }, [authReady, memberName, openLogin, role, sessionExpired, userId]);
 
   async function handleSubmit(e) {
     e.preventDefault();
-    if (!user?.uid) {
-      sessionStorage.setItem(POST_LOGIN_PAGE_KEY, 'professional-apply');
-      sessionStorage.setItem(LOGIN_NOTICE_KEY, PROFESSIONAL_LOGIN_NOTICE);
-      setPage('login');
-      return;
-    }
+    if (!accessReady || blocked || submitting) return;
     setSubmitting(true);
     setSubmitError('');
     const existing = await fetchLatestProApplication(user.uid);
@@ -154,13 +182,16 @@ export default function ProfessionalApplicationPage({ setPage, user, authReady, 
       source: 'standalone',
     }, certificateFiles);
     if (error) {
-      setSubmitError(error.message || '送出失敗，請稍後再試。');
       setSubmitting(false);
+      if (isMissingAuthSession(error)) onSessionMissing(userId);
+      else setSubmitError(error.message || '送出失敗，請稍後再試。');
       return;
     }
-    if (onUserUpdated) await onUserUpdated();
+    draft.current = null;
     setSubmitting(false);
     setSubmitted(true);
+    await clearProfessionalApplicationDraft(userId);
+    if (onUserUpdated) await onUserUpdated();
     window.scrollTo(0, 0);
   }
 
@@ -181,7 +212,7 @@ export default function ProfessionalApplicationPage({ setPage, user, authReady, 
       </div>
 
       <div style={{ maxWidth:900, margin:'0 auto', padding: isMobile ? '36px 20px 60px' : '48px 32px 72px' }}>
-        {!authReady || gateLoading ? (
+        {!accessReady ? (
           <p style={{ fontSize:14, color:'var(--dark)', padding:'24px 0' }}>載入中…</p>
         ) : blocked === 'pro' ? (
           <div style={{ border:'1px solid var(--light)', background:'var(--off-white)', padding:'28px' }}>
