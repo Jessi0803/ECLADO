@@ -169,13 +169,10 @@ test('member custom price supports coupon and credit; creation waits for custome
   await page.route('**/api/orders/assisted-details',route=>route.fulfill({json:{ok:true}}));
   await dialog.getByRole('button',{name:'重新取得付款資訊'}).click();expect(bankCalls).toBe(0);
 });
-test('staff assisted orders require minimum exception but keep fixed free shipping',async({page})=>{
+test('staff assisted orders below NT$5,000 keep fixed free shipping',async({page})=>{
   await setup(page,true,'staff');await open(page);const dialog=page.getByRole('dialog',{name:'新增代客訂單'});
   await dialog.getByLabel('客戶類型').selectOption('member');await dialog.getByLabel('選擇會員').selectOption('user-line-1');
   await dialog.getByLabel('商品 1',{exact:true}).selectOption('1');await dialog.getByLabel('成交單價 1').fill('4999');
-  await expect(dialog.getByLabel('低於最低訂購額原因（僅後台）')).toBeVisible();
-  await expect(dialog.getByLabel('運費設定').locator('option[value="default"]')).toContainText('NT$0');
-  await dialog.getByLabel('成交單價 1').fill('5000');
   await expect(dialog.getByLabel('低於最低訂購額原因（僅後台）')).toHaveCount(0);
   await expect(dialog.getByLabel('運費設定').locator('option[value="default"]')).toContainText('NT$0');
 });

@@ -1,5 +1,6 @@
 import React,{useEffect,useRef,useState} from 'react';
 import { getMemberPrice,MEMBER_TIERS } from '../../domain/catalog.jsx';
+import { hasProfessionalOrderRules,PROFESSIONAL_ORDER_MINIMUM } from '../../domain/memberShopping.js';
 import { calculateShipping,areAllCustomOrderItems } from '../../domain/shipping.js';
 import { PAYMENT_METHODS } from '../../domain/payments.js';
 import { createAssistedOrder,quoteAssistedOrder,getAssistedRequest,assistedApi,assistedLink } from '../../services/assistedOrders.js';
@@ -58,7 +59,8 @@ export default function AssistedOrderDialog({members=[],products=[],initialMembe
   const defaultShipping=currentQuote?.default_shipping??calculateShipping(chosen,user,subtotal,form.fulfillment_method);
   const shipping=form.shipping_mode==='default'?defaultShipping:form.shipping_mode==='free'?0:Number(form.shipping_amount||0);
   const distributorContract=currentQuote?.distributor_contract || (loadedContract?.plan ? loadedContract : null);
-  const needsMinimum=!distributorContract && ['pro','instructor','distributor','staff'].includes(role) && Number(currentQuote?.subtotal??subtotal)-Number(currentQuote?.discount||0)<5000;
+  const needsMinimum=!distributorContract && hasProfessionalOrderRules(user)
+    && Number(currentQuote?.subtotal??subtotal)-Number(currentQuote?.discount||0)<PROFESSIONAL_ORDER_MINIMUM;
   useEffect(()=>{
     let active=true;
     if(role==='distributor'&&memberId) getAdminDistributorContract(memberId).then(({data,error})=>{

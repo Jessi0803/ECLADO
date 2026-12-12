@@ -771,29 +771,46 @@ for (const role of ['staff', 'consumer']) {
   });
 }
 
-test('內部人員以專業價五折購買院線商品、最低五千且固定免運、不使用追加規則', async ({ page }) => {
+test('內部人員以專業價五折購買院線商品，低於五千仍可免運下單', async ({ page }) => {
+  const paymentAmounts: number[] = [];
   await mockEcladoApis(page, {
     authUser: authUser('staff@example.com'),
     profiles: [profile('staff', 'staff@example.com')],
+    promotions: [],
+    onPaymentRequest: payment => paymentAmounts.push(Number(payment.amount)),
   });
 
   await page.goto('/shop');
   await expect(page.getByText('內部價・專業價5折').first()).toBeVisible();
-  await expect(page.getByText('NT$ 1,490').first()).toBeVisible();
 
   await page.getByText('NK細胞活化安瓶').first().click();
+  await expect(page.getByText('NT$ 3,300', { exact: true }).first()).toBeVisible();
   await expect(page.getByRole('button', { name: /加入購物車/ })).toBeVisible();
   await page.getByRole('button', { name: /加入購物車/ }).click();
   await expect.poll(() => page.evaluate(() => JSON.parse(localStorage.getItem('eclado_member_cart_v1:user-e2e-member:cache') || '{"items":[]}').items.length)).toBeGreaterThan(0);
   await page.goto('/cart');
   await expect(page.getByText('免運', { exact: true })).toBeVisible();
   await expect(page.getByTestId('cart-shipping-progress')).toContainText('內部人員固定免運');
+  await proceedToCheckout(page);
+
+  await page.locator('#checkout-name').fill('測試收件人');
+  await page.locator('#checkout-phone').fill('0912345678');
+  await page.locator('#checkout-email').fill('staff@example.com');
+  await page.getByPlaceholder('縣市').fill('台北市');
+  await page.getByPlaceholder('區域').fill('大安區');
+  await page.getByPlaceholder('路/街/巷/弄/號/樓').fill('測試路 1 號');
+  await page.getByRole('button', { name: '繼續確認付款', exact: true }).click();
   await expect(page.getByText(/目前待出貨.*追加後/)).toHaveCount(0);
+  await page.getByRole('button', { name: '確認訂單', exact: true }).click();
+  await expect(page.getByRole('heading', { name: '請完成付款' })).toBeVisible();
+  expect(paymentAmounts).toEqual([3300]);
 
   await page.goto('/info');
   await page.getByRole('button', { name: '會員購物須知', exact: true }).click();
   await expect(page.getByRole('heading', { name: '內部人員－購物規範' })).toBeVisible();
-  await expect(page.getByText(/最低 NT\$5,000/).first()).toBeVisible();
+  await expect(page.getByText('運費說明', { exact: true })).toBeVisible();
+  await expect(page.getByText(/內部人員固定免運/)).toBeVisible();
+  await expect(page.getByText('最低訂購金額', { exact: true })).toHaveCount(0);
 });
 
 for (const role of ['instructor', 'distributor', 'staff']) {

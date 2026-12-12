@@ -28,17 +28,17 @@ export default function InfoPage({ user }) {
       '會員購物須知': {
         title: `${memberNotice.label}－購物規範`,
         content: [
-          {
+          ...(memberNotice.minimum ? [{
             q: '最低訂購金額',
             a: `每筆訂單折扣後商品小計最低 NT$${memberNotice.minimum.toLocaleString()}，未達門檻時無法進入結帳。`,
-          },
+          }] : []),
           {
-            q: '免運門檻',
+            q: memberNotice.fixedFreeShipping ? '運費說明' : '免運門檻',
             a: memberNotice.fixedFreeShipping ? '內部人員固定免運，不適用追加訂單／合併出貨。' : `單筆訂單折扣後商品小計滿 NT$${memberNotice.freeShippingThreshold.toLocaleString()} 享免運優惠。`,
           },
           {
             q: '會員優惠',
-            a: `${memberNotice.label}會員價格與專業會員優惠依公司公告為準；購物車會依目前資格即時計算價格與訂購門檻。`,
+            a: `${memberNotice.label}會員價格與專業會員優惠依公司公告為準；購物車會依目前資格即時計算${memberNotice.minimum ? '價格與訂購門檻' : '價格'}。`,
           },
         ],
       },

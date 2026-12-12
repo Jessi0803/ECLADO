@@ -625,10 +625,6 @@ export default function CheckoutPage({ cart, cartReady = true, checkoutPaymentOr
   async function handleNext(e) {
     e.preventDefault();
     if (!cartReady || recoveringOrder || orderRecoveryError) return;
-    if (getMemberRole(user) === 'staff' && additionalOrderProgress?.eligible === false) {
-      setPaymentError('內部人員折扣後商品金額須滿 NT$ 5,000，購物金不影響此門檻。');
-      return;
-    }
     if (step === 1) {
       if (invoiceType === 'company') {
         if (!invoiceCompanyName.trim()) {
