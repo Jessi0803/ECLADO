@@ -22,13 +22,15 @@ export async function fetchAdminOrdersPage({ page, status, inventory, search }, 
   };
 }
 
-export async function fetchAdminOrderDetail(orderId, signal, { includeDiagnostics = true } = {}) {
+export async function fetchAdminOrderDetail(orderId, signal, { includeDiagnostics = true, includeStatusHistory = false } = {}) {
   let request = supabase.rpc('get_admin_order_detail', { p_order_id: orderId });
   let diagnostics = includeDiagnostics ? supabase.rpc('get_admin_order_payment_diagnostics', { p_order_id: orderId }) : null;
+  let history = includeStatusHistory ? supabase.rpc('get_admin_order_status_history', { p_order_id: orderId }) : null;
   if (signal) request = request.abortSignal(signal);
   if (signal && diagnostics) diagnostics = diagnostics.abortSignal(signal);
-  const [{ data, error }, diagnosticResult] = await Promise.all([
-    request, Promise.resolve(diagnostics).catch(() => null),
+  if (signal && history) history = history.abortSignal(signal);
+  const [{ data, error }, diagnosticResult, historyResult] = await Promise.all([
+    request, Promise.resolve(diagnostics).catch(() => null), Promise.resolve(history).catch(() => null),
   ]);
   if (error) throw error;
   if (!data?.order || data.order.id !== orderId || !Array.isArray(data.order.items)
@@ -36,6 +38,7 @@ export async function fetchAdminOrderDetail(orderId, signal, { includeDiagnostic
   return {
     ...normalizeOrder(data.order), storedStatus: data.order.status,
     memberNote: data.memberNote || '', linkedMemberExists: data.linkedMemberExists === true,
+    statusHistory: !historyResult?.error && Array.isArray(historyResult?.data) ? historyResult.data : null,
     paymentDiagnostics: !diagnosticResult?.error && Array.isArray(diagnosticResult?.data) ? diagnosticResult.data.slice(0,30) : [],
     paymentDiagnosticsStatus: !diagnosticResult?.error && Array.isArray(diagnosticResult?.data) ? 'ready' : 'unavailable',
   };

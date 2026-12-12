@@ -1015,9 +1015,10 @@ test('訂單管理可查看明細並更新狀態', async ({ page }) => {
   const detailPanel = page.getByRole('dialog', { name: '訂單詳情' });
   await expect(detailPanel).toBeVisible();
   await expect(detailPanel.getByText('30ml', { exact: true })).toBeVisible();
-  await expect(page.getByText('付款嘗試：2 次')).toBeVisible();
-  await expect(page.getByText('金流狀態：1C500').first()).toBeVisible();
-  await expect(page.getByText('金流說明：授權未完成').first()).toBeVisible();
+  await detailPanel.getByText('付款狀態', { exact: true }).click();
+  await expect(detailPanel.getByText('付款嘗試：2 次')).toBeVisible();
+  await expect(detailPanel.getByText('金流狀態：1C500').first()).toBeVisible();
+  await expect(detailPanel.getByText('金流說明：授權未完成').first()).toBeVisible();
 
   await page.locator('.detail-panel select').selectOption('paid');
 
@@ -1072,6 +1073,105 @@ test('代客訂單退貨須在頁面內確認，取消維持原狀態', async ({
   expect(nativeDialogs).toEqual([]);
 });
 
+test('狀態變更紀錄放在物流追蹤下方，直接出貨時只列出實際狀態', async ({ page }, testInfo) => {
+  const history = [{ from_status: 'unpaid', to_status: 'paid', changed_at: '2026-05-21T03:00:00Z' }];
+  const initialLabels = ['訂單建立 · E2E-ORDER-002', '已付款 · 信用卡'];
+  const initialTimes = ['2026/05/21 10:00:00', '2026/05/21 11:00:00'];
+  const shippedLabel = '已出貨 · SF111222333';
+  const shippedTime = '2026/05/21 13:30:00';
+  await mockAdminApis(page, {
+    orders: [adminOrderRows[1]],
+    onOrderUpdate: update => {
+      if (update.status === 'shipped') {
+        history.push({ from_status: 'paid', to_status: 'shipped', changed_at: '2026-05-21T05:30:00Z' });
+      }
+      if (update.status === 'delivered') {
+        history.push({ from_status: 'shipped', to_status: 'delivered', changed_at: '2026-05-22T07:30:00Z' });
+      }
+    },
+  });
+  await page.route('**/rest/v1/rpc/get_admin_order_status_history', route => route.fulfill({ json: history }));
+  await page.goto('/admin');
+  await openAdminSection(page, /訂單管理/);
+  await page.getByText('E2E-ORDER-002', { exact: true }).click();
+  const panel = page.getByRole('dialog', { name: '訂單詳情' });
+  const timeline = panel.getByRole('region', { name: '訂單狀態紀錄', exact: true });
+  const entries = timeline.getByRole('listitem');
+  const labels = entries.locator(':scope > span');
+  const times = entries.locator('time');
+  const paymentSummary = panel.getByText('付款狀態', { exact: true });
+  const paymentMethod = panel.getByText(/^付款方式：/);
+  await expect(panel.getByText('訂單時程', { exact: true })).toHaveCount(0);
+  await expect(labels).toHaveText(initialLabels);
+  await expect(times).toHaveText(initialTimes);
+  await expect(paymentSummary).toBeVisible();
+  await expect(paymentMethod).toBeHidden();
+  await paymentSummary.click();
+  await expect(paymentMethod).toBeVisible();
+  await paymentSummary.click();
+  await expect(paymentMethod).toBeHidden();
+
+  await panel.getByPlaceholder('輸入順豐托運單號（必填）').fill('SF111222333');
+  await panel.getByRole('button', { name: '確認出貨' }).click();
+  await expect(labels).toHaveText([...initialLabels, shippedLabel]);
+  await expect(times).toHaveText([...initialTimes, shippedTime]);
+  await panel.getByRole('combobox').first().selectOption('delivered');
+  await expect(labels).toHaveText([...initialLabels, shippedLabel, '已到貨']);
+  await expect(times).toHaveText([...initialTimes, shippedTime, '2026/05/22 15:30:00']);
+  const tracking = panel.getByRole('link', { name: 'SF111222333', exact: true });
+  const items = panel.getByText('商品明細', { exact: true });
+  await expect(tracking).toBeVisible();
+  const [trackingBox, historyBox, itemsBox] = await Promise.all([
+    tracking.boundingBox(), timeline.boundingBox(), items.boundingBox(),
+  ]);
+  expect(trackingBox!.y + trackingBox!.height).toBeLessThan(historyBox!.y);
+  expect(historyBox!.y + historyBox!.height).toBeLessThan(itemsBox!.y);
+  await expect(paymentMethod).toBeHidden();
+  await timeline.scrollIntoViewIfNeeded();
+  await page.screenshot({ path: testInfo.outputPath('order-status-history.png') });
+});
+
+test('狀態變更紀錄保留自取和補登時間，舊單缺少歷程時顯示已知紀錄', async ({ page }) => {
+  await mockAdminApis(page, {
+    orders: [
+      { ...adminOrderRows[0], status: 'delivered', shipped_at: '2026-05-21T03:00:00Z' },
+      { ...adminOrderRows[1], fulfillment_method: 'onsite_pickup', status: 'picked_up' },
+      { ...adminOrderRows[0], id: 'HISTORICAL-TIMELINE', order_source: 'historical_manual', status: 'delivered' },
+    ],
+  });
+  await page.route('**/rest/v1/rpc/get_admin_order_status_history', route => route.fulfill({
+    json: route.request().postDataJSON().p_order_id === 'E2E-ORDER-002' ? [
+      { from_status: 'preparing', to_status: 'ready_for_pickup', changed_at: '2026-05-21T03:00:00Z' },
+      { from_status: 'ready_for_pickup', to_status: 'picked_up', changed_at: '2026-05-21T05:00:00Z' },
+    ] : [],
+  }));
+  await page.goto('/admin');
+  await openAdminSection(page, /訂單管理/);
+  const panel = page.getByRole('dialog', { name: '訂單詳情' });
+  const timeline = panel.getByRole('region', { name: '訂單狀態紀錄', exact: true });
+  const entries = timeline.getByRole('listitem');
+  const labels = entries.locator(':scope > span');
+  const times = entries.locator('time');
+  const closePanel = () => panel.getByRole('button', {
+    name: (page.viewportSize()?.width || 0) > 900 ? '關閉訂單詳情' : '← 返回',
+    exact: true,
+  }).click();
+  await page.getByText('E2E-ORDER-001', { exact: true }).click();
+  await expect(labels).toHaveText(['訂單建立 · E2E-ORDER-001']);
+  await expect(times).toHaveText(['2026/05/21 09:00:00']);
+  await expect(timeline.getByText('尚無狀態變更紀錄。')).toBeVisible();
+  await closePanel();
+
+  await page.getByText('E2E-ORDER-002', { exact: true }).click();
+  await expect(labels).toHaveText(['訂單建立 · E2E-ORDER-002', '可取貨', '已取貨']);
+  await expect(times).toHaveText(['2026/05/21 10:00:00', '2026/05/21 11:00:00', '2026/05/21 13:00:00']);
+  await closePanel();
+
+  await page.getByText('HISTORICAL-TIMELINE', { exact: true }).click();
+  await expect(labels).toHaveText(['補登建立 · HISTORICAL-TIMELINE']);
+  await expect(times).toHaveText(['2026/05/21 09:00:00']);
+});
+
 test('訂單付款區分 API 成功與信用卡內層 3D 失敗，顯示銀行碼與查核建議', async ({ page }) => {
   await mockAdminApis(page);
   await page.route('**/rest/v1/rpc/get_admin_order_payment_diagnostics', route => route.fulfill({ json: [
@@ -1082,6 +1182,7 @@ test('訂單付款區分 API 成功與信用卡內層 3D 失敗，顯示銀行�
   await page.getByText('E2E-ORDER-001',{exact:true}).click();
   const panel=page.getByRole('dialog',{name:'訂單詳情'});
   const diagnostics=panel.getByRole('region',{name:'永豐付款診斷'});
+  await panel.getByText('付款狀態', { exact: true }).click();
   await expect(diagnostics.getByText('最近明確資訊：信用卡 3D 驗證失敗')).toBeVisible();
   await expect(diagnostics.getByText('API 執行：成功（S） · S0000 處理成功',{exact:true}).first()).toBeVisible();
   await expect(diagnostics.getByText('內層交易結果：失敗（F） · E2720 3D 驗證失敗',{exact:true}).first()).toBeVisible();
@@ -1090,7 +1191,7 @@ test('訂單付款區分 API 成功與信用卡內層 3D 失敗，顯示銀行�
   await diagnostics.getByText('查看銀行診斷紀錄（最近 2 筆）',{exact:true}).click();
   await expect(diagnostics.getByText('銀行交易狀態：1C200 · 待付款')).toBeVisible();
   await diagnostics.scrollIntoViewIfNeeded();
-  await page.screenshot({path:`docs/evidence/sinopac-diagnostics-${test.info().project.name}.png`});
+  await page.screenshot({path: test.info().outputPath('sinopac-diagnostics.png')});
 });
 
 test('付款診斷顯示永豐建單備註長度錯誤', async ({ page }) => {
@@ -1101,6 +1202,7 @@ test('付款診斷顯示永豐建單備註長度錯誤', async ({ page }) => {
   await page.goto('/admin');
   await openAdminSection(page, /訂單管理/);
   await page.getByText('E2E-ORDER-001', { exact:true }).click();
+  await page.getByRole('dialog', { name: '訂單詳情' }).getByText('付款狀態', { exact: true }).click();
   const diagnostics = page.getByRole('region', { name:'永豐付款診斷' });
   await expect(diagnostics.getByText('觀測來源：建立付款單 · OrderCreate')).toBeVisible();
   await expect(diagnostics.getByText('API 執行：失敗（F） · E1401 備註長度錯誤')).toBeVisible();
@@ -1113,6 +1215,7 @@ test('付款診斷顯示 API 認證失敗，並保留訂單已付款的事實', 
   ]}));
   await page.goto('/admin'); await openAdminSection(page,/訂單管理/);
   await page.getByText('E2E-ORDER-001',{exact:true}).click();
+  await page.getByRole('dialog', { name: '訂單詳情' }).getByText('付款狀態', { exact: true }).click();
   const diagnostics=page.getByRole('region',{name:'永豐付款診斷'});
   await expect(diagnostics.getByText('最近明確資訊：永豐 API 認證未通過')).toBeVisible();
   await expect(diagnostics.getByText('永豐 HTTP 狀態：401')).toBeVisible();
@@ -1130,12 +1233,14 @@ test('診斷服務未部署時仍能查看原訂單，舊紀錄不捏造失敗�
   await page.getByText('E2E-ORDER-001',{exact:true}).click();
   const panel=page.getByRole('dialog',{name:'訂單詳情'});
   await expect(panel.getByText('商品明細',{exact:true})).toBeVisible();
+  await panel.getByText('付款狀態', { exact: true }).click();
   await expect(panel.getByRole('region',{name:'永豐付款診斷'})).toContainText('詳細銀行診斷暫時無法載入');
   if ((page.viewportSize()?.width || 0) > 900) await panel.getByRole('button',{name:'關閉訂單詳情',exact:true}).click();
   else await panel.getByRole('button',{name:'← 返回',exact:true}).click();
   fail=false;
   await page.getByText('E2E-ORDER-001',{exact:true}).click();
   await expect(panel.getByText('商品明細', { exact: true })).toBeVisible();
+  await panel.getByText('付款狀態', { exact: true }).click();
   await expect(panel.getByRole('region', { name: '永豐付款診斷' })).toContainText('尚無詳細銀行診斷。');
   await expect(panel.getByRole('region', { name: '永豐付款診斷' })).not.toContainText('最近明確資訊：');
 });

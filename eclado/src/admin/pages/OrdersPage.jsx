@@ -8,6 +8,7 @@ import { getOrderStatusOptions, PaymentStateBadge, STATUS_MAP, StatusSelect, Typ
 import OrderBulkStatusDialog from '../components/OrderBulkStatusDialog.jsx';
 import OrderMemberAssignmentDialog from '../components/OrderMemberAssignmentDialog.jsx';
 import OrderPrintPreview from '../components/OrderPrintPreview.jsx';
+import OrderStatusHistory from '../components/OrderStatusHistory.jsx';
 import PaymentDiagnostics from '../components/PaymentDiagnostics.jsx';
 import usePanelHistory from '../hooks/usePanelHistory.js';
 import { shipShippingGroup } from '../../services/shippingGroups.js';
@@ -289,7 +290,7 @@ export default function Orders({ refreshVersion = 0, persistOrderPatch: persistO
     const controller = new AbortController();
     const request = ++detailRequest.current;
     setDetailLoading(true); setDetailError('');
-    fetchAdminOrderDetail(selectedId, controller.signal).then(order => {
+    fetchAdminOrderDetail(selectedId, controller.signal, { includeStatusHistory: true }).then(order => {
       if (!controller.signal.aborted && request === detailRequest.current) setSelected(order);
     }).catch(error => {
       if (!controller.signal.aborted && request === detailRequest.current) {
@@ -1019,12 +1020,12 @@ export default function Orders({ refreshVersion = 0, persistOrderPatch: persistO
               : <StatusSelect status={selected.status} paymentMethod={selected.paymentMethod} fulfillmentMethod={selected.fulfillmentMethod} onChange={(status, trigger) => requestStatusChange(selected, status, trigger)} size="lg" />}
           </div>
 
-          {selected.orderSource !== 'historical_manual' && <div style={{ border:'1px solid var(--border)', background:'var(--off)', padding:'14px', marginBottom:20 }}>
-            <div style={{ display:'flex', alignItems:'center', justifyContent:'space-between', gap:12, marginBottom:10 }}>
-              <div style={{ fontSize:11, color:'var(--mid)' }}>付款狀態</div>
+          {selected.orderSource !== 'historical_manual' && <details key={selected.id} className="order-payment-details">
+            <summary className="order-payment-summary">
+              <span>付款狀態</span>
               <PaymentStateBadge state={selected.paymentState} />
-            </div>
-            <div style={{ display:'grid', gridTemplateColumns:'1fr 1fr', gap:'8px 12px', fontSize:11, color:'var(--dark)' }}>
+            </summary>
+            <div style={{ display:'grid', gridTemplateColumns:'1fr 1fr', gap:'8px 12px', marginTop:10, fontSize:11, color:'var(--dark)' }}>
               <div>付款方式：{getPaymentMethodLabel(selected.paymentMethod)}</div>
               <div>付款嘗試：{selected.paymentAttemptCount || 0} 次</div>
               <div style={{ gridColumn:'1 / -1' }}>最後更新：{formatPaymentTime(selected.paymentUpdatedAt)}</div>
@@ -1050,7 +1051,7 @@ export default function Orders({ refreshVersion = 0, persistOrderPatch: persistO
                 </div>
               </details>
             )}
-          </div>}
+          </details>}
 
           {selected.phone && (
             <div style={{ marginBottom: 12 }}>
@@ -1209,7 +1210,6 @@ export default function Orders({ refreshVersion = 0, persistOrderPatch: persistO
                   {selected.status === 'shipped' && selected.tracking && (
                     <div style={{ marginTop: 12, padding: '10px 12px', border: '1px solid var(--border)', background: 'var(--off)' }}>
                       <div style={{ fontSize: 11, color: 'var(--mid)', lineHeight: 1.7 }}>
-                        {selected.shippedAt && <div>出貨時間：{formatNotificationTime(selected.shippedAt)}</div>}
                         {selected.shipmentNotificationSentAt ? (
                           <div style={{ color: 'var(--green)' }}>
                             通知已發送：{formatNotificationTime(selected.shipmentNotificationSentAt)}
@@ -1241,6 +1241,7 @@ export default function Orders({ refreshVersion = 0, persistOrderPatch: persistO
               ) : null}
             </div>
           )}
+          <OrderStatusHistory order={selected} />
           <div style={{ borderTop: '1px solid var(--border)', paddingTop: 16, marginBottom: 16 }}>
             <div style={{ display:'flex', justifyContent:'space-between', gap:12, alignItems:'center', marginBottom:12 }}>
               <div style={{ fontSize: 11, color: 'var(--mid)' }}>商品明細</div>

@@ -279,6 +279,49 @@ input, select, textarea { font-family: var(--font); }
   display: none; border: 0; background: none; padding: 0; margin: 0 0 8px;
   color: var(--mid); font-size: 12px; cursor: pointer;
 }
+.order-payment-details {
+  margin-bottom: 20px; padding: 14px; border: 1px solid var(--border);
+  background: var(--off); color: var(--dark);
+}
+.order-status-history {
+  margin-bottom: 16px; padding-top: 16px; border-top: 1px solid var(--border);
+  color: var(--dark);
+}
+.order-status-history h4 { margin: 0 0 8px; font-size: 12px; font-weight: 600; overflow-wrap: anywhere; }
+.order-status-history ol { list-style: none; margin: 0; padding: 0; font-size: 11px; line-height: 1.6; }
+.order-status-history li {
+  position: relative;
+  display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 12px;
+  padding: 6px 0 6px 18px;
+  overflow-wrap: anywhere;
+}
+.order-status-history li:not(:last-child)::before {
+  content: ''; position: absolute;
+  top: calc(6px + 0.8em); bottom: calc(-6px - 0.8em); left: 3px;
+  width: 1px; background: var(--border);
+}
+.order-status-history li::after {
+  content: ''; position: absolute;
+  top: calc(6px + 0.8em); left: 0; transform: translateY(-50%);
+  width: 7px; height: 7px; border-radius: 50%; background: var(--mid);
+}
+.order-status-history li + li:last-child::after { background: var(--dark); }
+.order-status-history li + li:last-child > span { font-weight: 600; }
+.order-status-history-detail { color: var(--mid); font-weight: 400; }
+.order-status-history time { color: var(--mid); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.order-status-history p { margin: 8px 0 0; font-size: 11px; line-height: 1.6; color: var(--mid); }
+.order-payment-summary {
+  display: flex; align-items: center; gap: 8px; list-style: none;
+  font-size: 11px; color: var(--mid); cursor: pointer;
+}
+.order-payment-summary::-webkit-details-marker { display: none; }
+.order-payment-summary::before {
+  content: ''; width: 6px; height: 6px;
+  border-right: 1px solid currentColor; border-bottom: 1px solid currentColor;
+  transform: rotate(-45deg);
+}
+.order-payment-details[open] > .order-payment-summary::before { transform: rotate(45deg); }
+.order-payment-summary > :last-child { margin-left: auto; }
 @keyframes adminDrawerIn { from { transform: translateX(100%); opacity: 0.75; } to { transform: translateX(0); opacity: 1; } }
 @keyframes adminDrawerFade { from { opacity: 0; } to { opacity: 1; } }
 
