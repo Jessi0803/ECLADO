@@ -72,13 +72,14 @@ export function shopPath(view = 'category', value = '') {
 }
 
 export function goShopFilter(view, value, setPage) {
-  const nextView = view === 'series' ? 'series' : 'category';
+  const nextView = view === 'series' || view === 'member' ? view : 'category';
   const allowed = nextView === 'series' ? PRODUCT_SERIES_LINKS : PRODUCT_NAV_LINKS;
   const fallback = nextView === 'series' ? '所有系列' : '所有產品';
-  const nextValue = allowed.includes(value) ? value : fallback;
+  const nextValue = nextView === 'member' ? '' : (allowed.includes(value) ? value : fallback);
   setPage('shop');
   window.history.replaceState({ page: 'shop', view: nextView, value: nextValue }, '', shopPath(nextView, nextValue));
   window.dispatchEvent(new CustomEvent(SHOP_CATEGORY_EVENT, { detail: { view: nextView, value: nextValue } }));
+  if (nextView === 'member') window.scrollTo(0, 0);
 }
 
 export function goShopCategory(category, setPage) {

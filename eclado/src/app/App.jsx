@@ -56,6 +56,7 @@ import useMemberCart from '../hooks/useMemberCart.js';
 import { goProfessionalApply } from '../services/membership.js';
 import { pauseStorefrontAnalytics } from '../services/storefrontAnalytics.js';
 import useNoIndex from '../hooks/useNoIndex.js';
+import { getMemberTier } from '../domain/catalog.jsx';
 
 export default function App() {
   return <StorefrontDisplayProvider><StorefrontApp /></StorefrontDisplayProvider>;
@@ -164,6 +165,7 @@ function StorefrontApp() {
     errorText: productsError,
     eventErrorText,
   } = useProducts(user, setCart, cartReady, includeEventCatalog, cart, authReady);
+  const memberShopLabel = memberProducts.length > 0 ? `${getMemberTier(user).label}限定` : '';
   const { promotions, status: promoFetchStatus, errorText: promoFetchError } = usePromotions();
   const salesStats = useSalesStats();
   const announcement = useSiteAnnouncement();
@@ -241,7 +243,7 @@ function StorefrontApp() {
       case 'course-register': return <CourseRegistrationPage courseId={courseId} user={user} authReady={authReady} />;
       case 'courses': return <CoursesPage onOpenCourse={openCourse} memberId={user?.uid} />;
       case 'course-detail': return <CoursesPage courseId={courseId} user={authReady ? user : null} memberId={authReady ? user?.uid : null} canRegister={['pro', 'instructor'].includes(user?.role)} />;
-      case 'shop':     return <ShopPage onSelectProduct={product => openProduct(product, 'shop')} user={user} cart={cart} setCart={setCart} promotions={promotions} products={products} memberProducts={memberProducts} memberStatus={memberStatus} productsStatus={productsStatus} productsError={productsError} salesStats={salesStats} />;
+      case 'shop':     return <ShopPage onSelectProduct={product => openProduct(product, 'shop')} user={user} cart={cart} setCart={setCart} promotions={promotions} products={products} memberProducts={memberProducts} memberLabel={memberShopLabel} memberStatus={memberStatus} productsStatus={productsStatus} productsError={productsError} salesStats={salesStats} />;
       case 'product':  return <ProductPage onSelectProduct={openProduct} cart={cart} productSlug={productSlugFromPath(productPath)} products={products} memberProducts={memberProducts} productsStatus={memberStatus} productsError={productsError} user={user} setCart={setCart} promotions={promotions} onBack={closeProduct} onShop={() => setPage('shop')} />;
       case 'event-products': return <EventProductsPage user={user} setCart={setCart} onSelectProduct={openEventProduct} products={eventProducts} productsStatus={eventStatus} productsError={eventErrorText} promotions={promotions} />;
       case 'event-product': return <ProductPage onSelectProduct={openProduct} cart={cart} productSlug={eventProductSlugFromPath(productPath)} products={eventProducts} productsStatus={eventStatus} productsError={eventErrorText} user={user} setCart={setCart} promotions={promotions} onBack={closeEventProduct} onShop={closeEventProduct} routeBase="/events/limited" noIndex />;
@@ -279,7 +281,7 @@ function StorefrontApp() {
   return (
     <>
       <BrowserDebugPanel />
-      {!authPage && <Nav setPage={setPage} onOpenCart={toggleCart} cartOpen={cartOpen || page === 'cart'} cartCount={cartCount} user={user} setUser={handleSignOut} page={page} announcement={announcement} />}
+      {!authPage && <Nav setPage={setPage} onOpenCart={toggleCart} cartOpen={cartOpen || page === 'cart'} cartCount={cartCount} user={user} setUser={handleSignOut} page={page} announcement={announcement} memberShopLabel={memberShopLabel} />}
       {authPage && <div style={{ position:'fixed', top:0, left:0, right:0, zIndex:100 }}><AnnouncementMarquee announcement={announcement} /></div>}
       {page !== 'home' && isAnnouncementVisible(announcement) && <div aria-hidden="true" data-testid="announcement-spacer" style={{ height:36 }} />}
       {showPromoBar && (

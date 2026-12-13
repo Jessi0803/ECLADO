@@ -57,6 +57,7 @@ export default function ShopPage({
   promotions = [],
   products = [],
   memberProducts = [],
+  memberLabel = '',
   memberStatus = 'ready',
   productsStatus = 'ready',
   productsError = '',
@@ -67,7 +68,6 @@ export default function ShopPage({
   const searchToolbarRef = useRef(null);
   const filterModesRef = useRef(null);
   const memberView = activeFilter.view === 'member';
-  const memberLabel = memberProducts.length > 0 ? `${getMemberTier(user).label}限定` : '';
   const viewStatus = memberView ? memberStatus : productsStatus;
   const filterItems = activeFilter.view === 'series' ? PRODUCT_SERIES_LINKS : PRODUCT_NAV_LINKS;
   const isMobile = useIsMobile();

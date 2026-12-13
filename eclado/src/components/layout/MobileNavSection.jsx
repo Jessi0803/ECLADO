@@ -4,6 +4,8 @@ import { goInfoSection } from '../../app/infoNavigation.js';
 import { goShopFilter, shopPath } from '../../app/shopNavigation.js';
 import { goProfessionalApply } from '../../services/membership.js';
 
+const productLinkStyle = { display:'block', width:'100%', textAlign:'left', color:'var(--dark)', padding:'10px 16px', letterSpacing:'0.04em', fontFamily:'var(--font-body)', fontSize:13, textDecoration:'none', boxSizing:'border-box' };
+
 export default function MobileNavSection({ item, setPage, user, close }) {
   const [open, setOpen] = useState(false);
   const [productView, setProductView] = useState('category');
@@ -43,8 +45,16 @@ export default function MobileNavSection({ item, setPage, user, close }) {
                   <button key={group.view} type="button" aria-pressed={productView === group.view} onClick={() => setProductView(group.view)} style={{ border:'1px solid var(--light)', background:productView === group.view ? 'var(--black)' : 'var(--white)', color:productView === group.view ? 'var(--white)' : 'var(--dark)', padding:'10px 8px', fontSize:12, cursor:'pointer' }}>{group.label}</button>
                 ))}
               </div>
+              {item.memberShopLabel && (
+                <a href={shopPath('member')} onClick={event => {
+                  if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+                  event.preventDefault();
+                  goShopFilter('member', '', setPage);
+                  close();
+                }} style={{ ...productLinkStyle, borderBottom:'1px solid var(--light)', marginBottom:4 }}>{item.memberShopLabel}</a>
+              )}
               {item.children.find(group => group.view === productView)?.items.map(child => (
-                <a key={child} href={shopPath(productView, child)} onClick={event => { event.preventDefault(); goShopFilter(productView, child, setPage); close(); }} style={{ display:'block', width:'100%', textAlign:'left', color:'var(--dark)', padding:'10px 16px', letterSpacing:'0.04em', fontFamily:'var(--font-body)', fontSize:13, textDecoration:'none', boxSizing:'border-box' }}>{productView === 'series' ? seriesDisplayName(child) : child}</a>
+                <a key={child} href={shopPath(productView, child)} onClick={event => { event.preventDefault(); goShopFilter(productView, child, setPage); close(); }} style={productLinkStyle}>{productView === 'series' ? seriesDisplayName(child) : child}</a>
               ))}
             </>
           )}

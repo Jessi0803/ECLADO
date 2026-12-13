@@ -14,18 +14,20 @@ import { isAnnouncementVisible } from '../../services/siteAnnouncement.js';
 import MobileNavSection from './MobileNavSection.jsx';
 
 // ─── NAV ─────────────────────────────────────────────────────────────────────
-export default function Nav({ setPage, onOpenCart, cartOpen = false, cartCount, user, setUser, page, announcement }) {
+export default function Nav({ setPage, onOpenCart, cartOpen = false, cartCount, user, setUser, page, announcement, memberShopLabel }) {
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [scrolled, setScrolled] = useState(false);
   const [productDetailOpen, setProductDetailOpen] = useState(false);
   const isMobile = useIsMobile();
   const isAdmin = useAdminAccess(user?.uid);
   const darkMode = scrolled || page !== 'home' || productDetailOpen;
-  const navItems = NAV_ITEMS.map(item => (
-    item.label === '購物說明' && getProfessionalShoppingNotice(user)
-      ? { ...item, children: ['會員購物須知', ...item.children] }
-      : item
-  ));
+  const navItems = NAV_ITEMS.map(item => {
+    if (item.label === '所有產品' && memberShopLabel) return { ...item, memberShopLabel };
+    if (item.label === '購物說明' && getProfessionalShoppingNotice(user)) {
+      return { ...item, children: ['會員購物須知', ...item.children] };
+    }
+    return item;
+  });
 
   useEffect(() => {
     const h = () => setScrolled(window.scrollY > 40);
@@ -54,7 +56,7 @@ export default function Nav({ setPage, onOpenCart, cartOpen = false, cartCount, 
         borderBottom: darkMode || drawerOpen ? '1px solid var(--light)' : '1px solid rgba(255,255,255,0.1)',
         transition:'background 0.4s, border-color 0.4s',
       }}>
-        <div style={{ maxWidth:1280, margin:'0 auto', padding:'0 24px', height:68, display:'flex', alignItems:'center', justifyContent:'space-between' }}>
+        <div style={{ position:'relative', maxWidth:1280, margin:'0 auto', padding:'0 24px', height:68, display:'flex', alignItems:'center', justifyContent:'space-between' }}>
           {/* Logo */}
           <a href="/" onClick={event => { event.preventDefault(); setPage('home'); setDrawerOpen(false); }} style={{ cursor:'pointer', display:'flex', flexDirection:'column', flexShrink:0 }}>
             <img
