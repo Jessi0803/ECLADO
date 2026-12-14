@@ -136,11 +136,18 @@
   .journal-data-table td { font-size:clamp(19px,3vw,26px); font-variant-numeric:tabular-nums; color:var(--black); }
   .journal-guide-table td { font-size:inherit; font-variant-numeric:normal; color:var(--dark); }
   .journal-guide-table th:first-child { width:33%; }
-  .storefront-content-links { display:flex; flex-wrap:wrap; column-gap:18px; row-gap:4px; }
-  .storefront-content-links a { color:var(--accent); text-decoration:underline; text-underline-offset:3px; }
-  .shop-category-guide { max-width:760px; margin-bottom:28px; }
-  .seo-shell .shop-category-guide h2, .shop-category-guide h2 { font-family:var(--font-display); font-size:clamp(19px,2.4vw,24px); font-weight:400; line-height:1.35; margin:0 0 8px; color:var(--black); }
-  .shop-category-guide p { font-size:14px; line-height:1.8; color:var(--dark); margin:0 0 8px; }
+  .journal-recommendations { margin-top:20px; }
+  .journal-product-links { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:12px; }
+  .journal-product-card { display:flex; align-items:center; gap:12px; min-width:0; min-height:82px; padding:10px 14px; border:1px solid var(--light); background:var(--off-white); color:var(--black); text-decoration:none; font-size:14px; font-weight:500; line-height:1.5; }
+  .journal-product-card:hover { border-color:var(--mid); }
+  .journal-product-image { display:flex; align-items:center; justify-content:center; flex:0 0 60px; width:60px; height:60px; overflow:hidden; background:var(--white); }
+  .journal-product-image img { display:block; min-width:0; min-height:0; object-fit:contain; }
+  .journal-product-arrow { margin-left:auto; flex-shrink:0; color:var(--dark); }
+  .journal-category-link { display:inline-flex; align-items:center; justify-content:space-between; gap:16px; min-height:44px; margin-top:16px; padding:9px 15px; border:1px solid var(--black); color:var(--black); text-decoration:none; font-size:13px; line-height:1.5; }
+  .journal-category-link:hover { background:var(--black); color:var(--white); }
+  @media (max-width:520px) {
+    .journal-product-links { grid-template-columns:1fr; gap:8px; }
+  }
   .journal-data-table .journal-data-note { font-size:12px; line-height:1.8; margin-top:12px; }
   .journal-article-body .journal-section-note,
   .journal-article-body .journal-supplement p { font-size:12px; line-height:1.8; color:#62625e; }

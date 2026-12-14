@@ -149,11 +149,13 @@ export const JOURNAL_ARTICLES = [
       ]},
       { heading:'依清潔步驟選商品', paragraphs:[
         '想選卸妝膏，可從完美潔面卸妝膏開始比較。需要接續潔面時，可參考溫和增效潔面乳的質地和使用說明。',
-      ], links:[
-        { href:'/products/perfect-cleansing-smoothie-balm', label:'完美潔面卸妝膏' },
-        { href:'/products/enhancer-mild-cleanser', label:'溫和增效潔面乳' },
-        { href:'/shop/category/cleansing', label:'看全部清潔卸妝商品' },
-      ]},
+      ], recommendations:{
+        products:[
+          { slug:'perfect-cleansing-smoothie-balm', label:'完美潔面卸妝膏' },
+          { slug:'enhancer-mild-cleanser', label:'溫和增效潔面乳' },
+        ],
+        category:{ href:'/shop/category/cleansing', label:'看全部清潔卸妝商品' },
+      }},
     ],
   },
   {
@@ -193,11 +195,13 @@ export const JOURNAL_ARTICLES = [
       ]},
       { heading:'依需求挑選安瓶與精華', paragraphs:[
         '想挑選舒緩型安瓶，可參考洋甘菊舒緩安瓶。偏好清爽的日常保濕精華，可比較記憶多肽精華。兩款都可以先從產品頁確認質地與使用方式。',
-      ], links:[
-        { href:'/products/azulene-cure-solution-ampoule', label:'洋甘菊舒緩安瓶' },
-        { href:'/products/cell-phyto-anti-wrinkle-serum', label:'記憶多肽精華' },
-        { href:'/shop/category/ampoule-serum', label:'看全部安瓶精華商品' },
-      ]},
+      ], recommendations:{
+        products:[
+          { slug:'azulene-cure-solution-ampoule', label:'洋甘菊舒緩安瓶' },
+          { slug:'cell-phyto-anti-wrinkle-serum', label:'記憶多肽精華' },
+        ],
+        category:{ href:'/shop/category/ampoule-serum', label:'看全部安瓶精華商品' },
+      }},
     ],
   },
   {

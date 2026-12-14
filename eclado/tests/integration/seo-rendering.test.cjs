@@ -202,7 +202,7 @@ test('preview templates use isolated deployment configuration rather than reques
   }
 });
 
-test('category guides render in the initial HTML with an article and public product link', async () => {
+test('category pages keep specific search metadata and link to public products in the grid', async () => {
   const originalFetch = global.fetch;
   global.fetch = async url => String(url).includes('/rest/v1/rpc/get_storefront_catalog')
     ? Response.json({ products: [
@@ -212,20 +212,18 @@ test('category guides render in the initial HTML with an article and public prod
     ] })
     : new Response(template);
   try {
-    for (const [slug, product, article, heading] of [
-      ['cleansing', 'perfect-cleansing-smoothie-balm', 'double-cleansing-guide', '卸妝膏和潔面乳怎麼選？'],
-      ['ampoule-serum', 'azulene-cure-solution-ampoule', 'ampoule-mask-routine', '安瓶和精華怎麼選？'],
+    for (const [slug, product, title, heading] of [
+      ['cleansing', 'perfect-cleansing-smoothie-balm', '清潔卸妝｜卸妝膏與潔面乳', '卸妝膏和潔面乳怎麼選？'],
+      ['ampoule-serum', 'azulene-cure-solution-ampoule', '安瓶精華｜保養順序與質地選擇', '安瓶和精華怎麼選？'],
     ]) {
       const res = responseRecorder();
       await shopPageHandler({ method: 'GET', query: { view: 'category', slug } }, res);
       assert.equal(res.statusCode, 200);
       assert.ok(res.body.includes(`rel="canonical" href="https://ecladotaiwan.com/shop/category/${slug}"`));
-      const section = res.body.match(/<section class="shop-category-guide".*?<\/section>/)?.[0];
-      assert.ok(section);
-      assert.ok(section.includes(`href="/products/${product}"`));
-      assert.ok(section.includes(`href="/journal/${article}"`));
-      assert.ok(section.includes(heading));
-      assert.doesNotMatch(section, /enhancer-mild-cleanser|限定商品/);
+      assert.ok(res.body.includes(`<title>${title}｜ECLADO 韓國院線保養</title>`));
+      assert.ok(res.body.includes(`href="/products/${product}"`));
+      assert.ok(!res.body.includes(heading));
+      assert.doesNotMatch(res.body, /enhancer-mild-cleanser|限定商品/);
     }
   } finally {
     global.fetch = originalFetch;

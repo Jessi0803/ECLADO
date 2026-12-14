@@ -257,7 +257,7 @@ function StorefrontApp() {
       case 'about':    return <AboutPage />;
       case 'info':     return <InfoPage user={user} />;
       case 'journal':  return <JournalPage onOpenArticle={article => openJournalArticle(article, 'journal')} />;
-      case 'journal-article': return <JournalArticlePage articleSlug={journalArticleSlug} onBack={() => setPage('journal')} onOpenArticle={article => openJournalArticle(article, 'journal-article')} />;
+      case 'journal-article': return <JournalArticlePage articleSlug={journalArticleSlug} products={products} onBack={() => setPage('journal')} onOpenArticle={article => openJournalArticle(article, 'journal-article')} />;
       case 'line-callback': return <LineCallbackPage />;
       case 'payment-result': return <PaymentResultPage setPage={setPage} />;
       case 'order-lookup': return <GuestOrderLookupPage setPage={setPage} />;

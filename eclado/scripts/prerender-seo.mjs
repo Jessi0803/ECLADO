@@ -27,13 +27,15 @@ async function writeRoute(route, seo, body) {
   await fs.writeFile(file, injectSeoDocument(template, seo, body));
 }
 
-function renderArticleLinks(links) {
-  if (!links) return '';
-  return `<p class="storefront-content-links">${links.map(({ href, label }) => `<a href="${escapeHtml(href)}">${escapeHtml(label)}</a>`).join('')}</p>`;
+function renderArticleRecommendations(recommendations) {
+  if (!recommendations) return '';
+  const { products, category } = recommendations;
+  const cards = products.map(({ slug, label }) => `<a class="journal-product-card" href="/products/${encodeURIComponent(slug)}"><span>${escapeHtml(label)}</span><span class="journal-product-arrow" aria-hidden="true">→</span></a>`).join('');
+  return `<div class="journal-recommendations"><div class="journal-product-links">${cards}</div><a class="journal-category-link" href="${escapeHtml(category.href)}">${escapeHtml(category.label)}<span aria-hidden="true">→</span></a></div>`;
 }
 
 function renderArticle(article) {
-  return article.sections.map(section => `<section><h2>${escapeHtml(section.heading)}</h2>${section.paragraphs.map(paragraph => `<p>${escapeHtml(paragraph)}</p>`).join('')}${section.table ? `<table><caption>${escapeHtml(section.table.caption || '')}</caption><thead><tr>${section.table.columns.map(column => `<th>${escapeHtml(column)}</th>`).join('')}</tr></thead><tbody>${section.table.rows.map(row => `<tr>${row.map((cell, index) => index === 0 ? `<th scope="row">${escapeHtml(cell)}</th>` : `<td>${escapeHtml(cell)}</td>`).join('')}</tr>`).join('')}</tbody></table>${section.table.note ? `<p>＊${escapeHtml(section.table.note)}</p>` : ''}` : ''}${section.figure ? `<figure><img class="seo-hero" src="${escapeHtml(section.figure.src)}" alt="${escapeHtml(section.figure.alt)}" loading="lazy"><figcaption>${escapeHtml(section.figure.caption || '')}</figcaption></figure>` : ''}${(section.notes || []).map(note => `<p>＊${escapeHtml(note)}</p>`).join('')}${renderArticleLinks(section.links)}</section>`).join('');
+  return article.sections.map(section => `<section><h2>${escapeHtml(section.heading)}</h2>${section.paragraphs.map(paragraph => `<p>${escapeHtml(paragraph)}</p>`).join('')}${section.table ? `<table><caption>${escapeHtml(section.table.caption || '')}</caption><thead><tr>${section.table.columns.map(column => `<th>${escapeHtml(column)}</th>`).join('')}</tr></thead><tbody>${section.table.rows.map(row => `<tr>${row.map((cell, index) => index === 0 ? `<th scope="row">${escapeHtml(cell)}</th>` : `<td>${escapeHtml(cell)}</td>`).join('')}</tr>`).join('')}</tbody></table>${section.table.note ? `<p>＊${escapeHtml(section.table.note)}</p>` : ''}` : ''}${section.figure ? `<figure><img class="seo-hero" src="${escapeHtml(section.figure.src)}" alt="${escapeHtml(section.figure.alt)}" loading="lazy"><figcaption>${escapeHtml(section.figure.caption || '')}</figcaption></figure>` : ''}${(section.notes || []).map(note => `<p>＊${escapeHtml(note)}</p>`).join('')}${renderArticleRecommendations(section.recommendations)}</section>`).join('');
 }
 
 const organization = { '@context': 'https://schema.org', '@type': 'Organization', name: 'ECLADO Taiwan', url: `${SITE_ORIGIN}/`, logo: `${SITE_ORIGIN}/assets/images/ECLADO%20LOGO%20with%20CI_BLUE.png` };

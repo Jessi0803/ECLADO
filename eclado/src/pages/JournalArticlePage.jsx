@@ -1,8 +1,35 @@
 import React, { useEffect } from 'react';
 import { JOURNAL_ARTICLES, JOURNAL_DISCLAIMER, getJournalArticle } from '../data/journalArticles.js';
 import useDocumentMeta from '../hooks/useDocumentMeta.js';
+import { getProductSlug } from '../app/routes.js';
+import { getProductImage } from '../domain/catalog.jsx';
+import ProductAutoImage from '../components/product/ProductAutoImage.jsx';
 
-export default function JournalArticlePage({ articleSlug, onBack, onOpenArticle }) {
+function JournalRecommendations({ recommendations, products }) {
+  const { products: recommendationsList, category } = recommendations;
+  return (
+    <div className="journal-recommendations">
+      <div className="journal-product-links">
+        {recommendationsList.map(({ slug, label }) => {
+          const product = products.find(item => getProductSlug(item) === slug);
+          const image = getProductImage(product, 240);
+          return (
+            <a className="journal-product-card" href={`/products/${encodeURIComponent(slug)}`} key={slug}>
+              {image && <span className="journal-product-image" aria-hidden="true">
+                <ProductAutoImage src={image} alt="" product={product} mode="list" style={{ width:'100%', height:'100%' }} />
+              </span>}
+              <span>{product?.nameZh || label}</span>
+              <span className="journal-product-arrow" aria-hidden="true">→</span>
+            </a>
+          );
+        })}
+      </div>
+      <a className="journal-category-link" href={category.href}>{category.label}<span aria-hidden="true">→</span></a>
+    </div>
+  );
+}
+
+export default function JournalArticlePage({ articleSlug, products = [], onBack, onOpenArticle }) {
   const article = getJournalArticle(articleSlug);
   useDocumentMeta({
     title: article ? `${article.title}｜ECLADO 保養專欄` : '找不到文章｜ECLADO',
@@ -96,9 +123,9 @@ export default function JournalArticlePage({ articleSlug, onBack, onOpenArticle 
                 </figcaption>
               </figure>}
               {section.notes?.map(note => <p className="journal-section-note" key={note}>＊ {note}</p>)}
-              {section.links && <p className="storefront-content-links">
-                {section.links.map(({ href, label }) => <a key={href} href={href}>{label}</a>)}
-              </p>}
+              {section.recommendations && (
+                <JournalRecommendations recommendations={section.recommendations} products={products} />
+              )}
             </section>
           ))}
 
