@@ -10,16 +10,19 @@ function JournalRecommendations({ recommendations, products }) {
   return (
     <div className="journal-recommendations">
       <div className="journal-product-links">
-        {recommendationsList.map(({ slug, label }) => {
+        {recommendationsList.map(({ slug, label, note }) => {
           const product = products.find(item => getProductSlug(item) === slug);
-          const image = getProductImage(product, 240);
+          const image = getProductImage(product, 480);
           return (
             <a className="journal-product-card" href={`/products/${encodeURIComponent(slug)}`} key={slug}>
               {image && <span className="journal-product-image" aria-hidden="true">
                 <ProductAutoImage src={image} alt="" product={product} mode="list" style={{ width:'100%', height:'100%' }} />
               </span>}
-              <span>{product?.nameZh || label}</span>
-              <span className="journal-product-arrow" aria-hidden="true">→</span>
+              <span className="journal-product-copy">
+                <span className="journal-product-name">{product?.nameZh || label}</span>
+                <span className="journal-product-note">{note}</span>
+                <span className="journal-product-action">查看商品 <span aria-hidden="true">↗</span></span>
+              </span>
             </a>
           );
         })}

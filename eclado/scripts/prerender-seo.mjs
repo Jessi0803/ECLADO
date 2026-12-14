@@ -30,7 +30,9 @@ async function writeRoute(route, seo, body) {
 function renderArticleRecommendations(recommendations) {
   if (!recommendations) return '';
   const { products, category } = recommendations;
-  const cards = products.map(({ slug, label }) => `<a class="journal-product-card" href="/products/${encodeURIComponent(slug)}"><span>${escapeHtml(label)}</span><span class="journal-product-arrow" aria-hidden="true">→</span></a>`).join('');
+  const cards = products.map(({ slug, label, note }) => (
+    `<a class="journal-product-card" href="/products/${encodeURIComponent(slug)}"><span class="journal-product-copy"><span class="journal-product-name">${escapeHtml(label)}</span><span class="journal-product-note">${escapeHtml(note)}</span><span class="journal-product-action">查看商品 <span aria-hidden="true">↗</span></span></span></a>`
+  )).join('');
   return `<div class="journal-recommendations"><div class="journal-product-links">${cards}</div><a class="journal-category-link" href="${escapeHtml(category.href)}">${escapeHtml(category.label)}<span aria-hidden="true">→</span></a></div>`;
 }
 

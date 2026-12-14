@@ -137,16 +137,25 @@
   .journal-guide-table td { font-size:inherit; font-variant-numeric:normal; color:var(--dark); }
   .journal-guide-table th:first-child { width:33%; }
   .journal-recommendations { margin-top:20px; }
-  .journal-product-links { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:12px; }
-  .journal-product-card { display:flex; align-items:center; gap:12px; min-width:0; min-height:82px; padding:10px 14px; border:1px solid var(--light); background:var(--off-white); color:var(--black); text-decoration:none; font-size:14px; font-weight:500; line-height:1.5; }
+  .journal-product-links { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:16px; }
+  .journal-product-card { display:flex; flex-direction:column; min-width:0; border:1px solid var(--light); background:var(--white); color:var(--black); text-decoration:none; }
   .journal-product-card:hover { border-color:var(--mid); }
-  .journal-product-image { display:flex; align-items:center; justify-content:center; flex:0 0 60px; width:60px; height:60px; overflow:hidden; background:var(--white); }
+  .journal-product-image { display:flex; align-items:center; justify-content:center; width:100%; aspect-ratio:16 / 9; overflow:hidden; background:var(--off-white); }
   .journal-product-image img { display:block; min-width:0; min-height:0; object-fit:contain; }
-  .journal-product-arrow { margin-left:auto; flex-shrink:0; color:var(--dark); }
-  .journal-category-link { display:inline-flex; align-items:center; justify-content:space-between; gap:16px; min-height:44px; margin-top:16px; padding:9px 15px; border:1px solid var(--black); color:var(--black); text-decoration:none; font-size:13px; line-height:1.5; }
+  .journal-product-copy { display:flex; flex:1; flex-direction:column; gap:8px; padding:16px 18px; }
+  .journal-product-name { font-family:var(--font-display); font-size:18px; font-weight:400; line-height:1.45; }
+  .journal-product-note { color:var(--dark); font-size:13px; line-height:1.8; }
+  .journal-product-action { margin-top:auto; padding-top:8px; color:var(--dark); font-size:12px; line-height:1.5; }
+  .journal-product-card:hover .journal-product-action { color:var(--accent); }
+  .journal-category-link { display:flex; align-items:center; justify-content:space-between; gap:16px; width:fit-content; min-height:44px; margin:16px 0 0 auto; padding:9px 15px; border:1px solid var(--black); color:var(--black); text-decoration:none; font-size:13px; line-height:1.5; }
   .journal-category-link:hover { background:var(--black); color:var(--white); }
   @media (max-width:520px) {
-    .journal-product-links { grid-template-columns:1fr; gap:8px; }
+    .journal-product-links { gap:10px; }
+    .journal-product-image { aspect-ratio:1; }
+    .journal-product-copy { padding:12px; }
+    .journal-product-name { font-size:15px; }
+    .journal-product-note { font-size:12px; }
+    .journal-category-link { width:100%; justify-content:center; }
   }
   .journal-data-table .journal-data-note { font-size:12px; line-height:1.8; margin-top:12px; }
   .journal-article-body .journal-section-note,

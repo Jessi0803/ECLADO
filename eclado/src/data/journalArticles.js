@@ -148,11 +148,11 @@ export const JOURNAL_ARTICLES = [
         '卸妝與洗臉都只是完整保養的一部分。找到「能把髒污帶走，但洗後仍然舒適」的程度，比堅持一定單洗或一定雙重清潔更實際。',
       ]},
       { heading:'依清潔步驟選商品', paragraphs:[
-        '想選卸妝膏，可從完美潔面卸妝膏開始比較。需要接續潔面時，可參考溫和增效潔面乳的質地和使用說明。',
+        '依當天的彩妝和沖洗後的膚感，選擇需要的清潔步驟。',
       ], recommendations:{
         products:[
-          { slug:'perfect-cleansing-smoothie-balm', label:'完美潔面卸妝膏' },
-          { slug:'enhancer-mild-cleanser', label:'溫和增效潔面乳' },
+          { slug:'perfect-cleansing-smoothie-balm', label:'完美潔面卸妝膏', note:'用於卸妝步驟。乳化沖洗後，依膚感決定是否再潔面。' },
+          { slug:'enhancer-mild-cleanser', label:'溫和增效潔面乳', note:'適合日常潔面，也可在卸妝後有殘留時接續使用。' },
         ],
         category:{ href:'/shop/category/cleansing', label:'看全部清潔卸妝商品' },
       }},
@@ -194,11 +194,11 @@ export const JOURNAL_ARTICLES = [
         '院線集中護理的重點不是單看產品數量，而是每個步驟都有目的。居家使用安瓶與面膜時，也可以延續相同思路：先評估今天的膚況，再決定是否需要集中護理，最後用適合的保濕產品完成程序。',
       ]},
       { heading:'依需求挑選安瓶與精華', paragraphs:[
-        '想挑選舒緩型安瓶，可參考洋甘菊舒緩安瓶。偏好清爽的日常保濕精華，可比較記憶多肽精華。兩款都可以先從產品頁確認質地與使用方式。',
+        '想簡化保養時，可以先依當天的膚感選一款。',
       ], recommendations:{
         products:[
-          { slug:'azulene-cure-solution-ampoule', label:'洋甘菊舒緩安瓶' },
-          { slug:'cell-phyto-anti-wrinkle-serum', label:'記憶多肽精華' },
+          { slug:'azulene-cure-solution-ampoule', label:'洋甘菊舒緩安瓶', note:'想做舒緩保養時，可依產品說明加入日常流程。' },
+          { slug:'cell-phyto-anti-wrinkle-serum', label:'記憶多肽精華', note:'清爽的日常保濕精華，可放在調理後、乳霜前。' },
         ],
         category:{ href:'/shop/category/ampoule-serum', label:'看全部安瓶精華商品' },
       }},

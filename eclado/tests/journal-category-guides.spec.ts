@@ -27,6 +27,8 @@ for (const guide of [
     const articleLinks = page.locator('.journal-article-body .journal-recommendations');
     const productCards = articleLinks.locator('.journal-product-card');
     await expect(productCards).toHaveCount(2);
+    await expect(articleLinks.locator('.journal-product-note')).toHaveCount(2);
+    await expect(articleLinks.locator('.journal-product-action')).toHaveText(['查看商品 ↗', '查看商品 ↗']);
     await expect(productCards.and(page.locator(`[href="${productPath}"]`))).toBeVisible();
     await expect(productCards.and(page.locator(`[href="/products/${guide.articleProductSlug}"]`))).toBeVisible();
     if (guide.category === 'cleansing') {
