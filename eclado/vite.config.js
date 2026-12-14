@@ -1,8 +1,21 @@
 import { fileURLToPath, URL } from 'node:url';
 import { defineConfig, loadEnv } from 'vite';
+import vercelConfig from './vercel.json';
 
 const rootPath = fileURLToPath(new URL('.', import.meta.url));
 const productionSupabaseProjectRef = 'ilvdvlkdpntwmaijncaz';
+const journalRedirects = new Map(vercelConfig.redirects
+  .filter(({ source }) => source.startsWith('/journal/'))
+  .map(redirect => [redirect.source, redirect]));
+
+function redirectArchivedJournal(request, response, next) {
+  const url = new URL(request.url || '/', 'http://localhost');
+  const redirect = journalRedirects.get(url.pathname.replace(/\/$/, ''));
+  if (!redirect) return next();
+
+  response.writeHead(redirect.statusCode, { Location: redirect.destination + url.search });
+  response.end();
+}
 
 export default defineConfig(({ mode }) => {
   const env = { ...loadEnv(mode, rootPath, ''), ...process.env };
@@ -30,6 +43,7 @@ export default defineConfig(({ mode }) => {
     {
       name: 'eclado-local-routes',
       configureServer(server) {
+        server.middlewares.use(redirectArchivedJournal);
         server.middlewares.use((request, _response, next) => {
           const pathname = (request.url || '/').split('?')[0];
           const acceptsHtml = request.headers.accept?.includes('text/html');
@@ -47,6 +61,9 @@ export default defineConfig(({ mode }) => {
 
           next();
         });
+      },
+      configurePreviewServer(server) {
+        server.middlewares.use(redirectArchivedJournal);
       },
     },
   ],

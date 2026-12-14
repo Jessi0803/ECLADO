@@ -31,6 +31,7 @@ export default function useDocumentMeta(titleOrOptions, legacyDescription) {
     description,
     canonicalPath,
     image = '/assets/images/hero-cover.jpg',
+    imageDetails,
     type = 'website',
     robots = 'index,follow',
     jsonLd = [],
@@ -42,7 +43,6 @@ export default function useDocumentMeta(titleOrOptions, legacyDescription) {
     if (title) document.title = title;
     if (description) upsertMeta('meta[name="description"]', { name: 'description', content: description });
     if (robots != null) upsertMeta('meta[name="robots"]', { name: 'robots', content: robots });
-
     if (canonicalPath) {
       const canonicalUrl = new URL(canonicalPath, SITE_ORIGIN).href;
       const imageUrl = new URL(image, SITE_ORIGIN).href;
@@ -58,6 +58,13 @@ export default function useDocumentMeta(titleOrOptions, legacyDescription) {
       upsertMeta('meta[name="twitter:description"]', { name: 'twitter:description', content: description || '' });
       upsertMeta('meta[name="twitter:image"]', { name: 'twitter:image', content: imageUrl });
     }
+    for (const field of ['width', 'height', 'type']) {
+      const property = `og:image:${field}`;
+      const selector = `meta[property="${property}"]`;
+      const value = canonicalPath && imageDetails?.[field];
+      if (value) upsertMeta(selector, { property, content: value });
+      else document.head.querySelector(selector)?.remove();
+    }
 
     document.head.querySelectorAll('script[data-eclado-json-ld]').forEach(node => node.remove());
     const parsedJsonLd = JSON.parse(jsonLdText);
@@ -69,5 +76,5 @@ export default function useDocumentMeta(titleOrOptions, legacyDescription) {
       script.textContent = JSON.stringify(entry).replace(/</g, '\\u003c');
       document.head.appendChild(script);
     });
-  }, [canonicalPath, description, image, jsonLdText, robots, title, type]);
+  }, [canonicalPath, description, image, imageDetails, jsonLdText, robots, title, type]);
 }

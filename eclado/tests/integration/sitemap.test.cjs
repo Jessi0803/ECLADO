@@ -1,4 +1,5 @@
 const assert = require('node:assert/strict');
+const { redirects } = require('../../vercel.json');
 const { afterEach, test } = require('node:test');
 
 const sitemapHandler = require('../../api/sitemap.js');
@@ -105,4 +106,20 @@ test('a malformed course response is rejected without affecting storefront URLs'
   assert.ok(sitemap.includes('<loc>https://ecladotaiwan.com/products/test-toner</loc>'));
   assert.ok(sitemap.includes('<loc>https://ecladotaiwan.com/courses</loc>'));
   assert.doesNotMatch(sitemap, /<loc>[^<]+\/courses\//);
+});
+
+test('sitemap lists only the eight canonical journal articles', () => {
+  const sitemap = buildSitemap();
+  const articlePaths = [...sitemap.matchAll(/<loc>https:\/\/ecladotaiwan\.com(\/journal\/[^<]+)<\/loc>/g)]
+    .map(match => match[1]);
+  const journalRedirects = redirects.filter(redirect => redirect.source.startsWith('/journal/'));
+
+  assert.equal(journalRedirects.length, 6);
+  assert.deepEqual(new Set(articlePaths), new Set([
+    '/journal/double-cleansing-guide',
+    '/journal/ampoule-mask-routine',
+    ...journalRedirects.map(redirect => redirect.destination),
+  ]));
+  assert.equal(articlePaths.length, 8);
+  assert.ok(journalRedirects.every(redirect => !articlePaths.includes(redirect.source)));
 });

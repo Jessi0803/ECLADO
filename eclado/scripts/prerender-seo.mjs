@@ -1,6 +1,9 @@
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { createRequire } from 'node:module';
+import { createElement } from 'react';
+import { renderToStaticMarkup } from 'react-dom/server';
+import sharp from 'sharp';
 import { createServer } from 'vite';
 
 const require = createRequire(import.meta.url);
@@ -13,8 +16,17 @@ const { education, limitedEvent } = require('../src/data/pageShareMeta.json');
 const rootDir = process.cwd();
 const distDir = path.join(rootDir, 'dist');
 const template = await fs.readFile(path.join(distDir, 'index.html'), 'utf8');
-const vite = await createServer({ root: rootDir, server: { middlewareMode: true, hmr: false }, appType: 'custom', logLevel: 'error' });
-const { JOURNAL_ARTICLES, JOURNAL_DISCLAIMER } = await vite.ssrLoadModule('/src/data/journalArticles.js');
+const vite = await createServer({
+  root: rootDir,
+  server: { middlewareMode: true, ws: false },
+  optimizeDeps: { noDiscovery: true, include: [] },
+  appType: 'custom',
+  logLevel: 'error',
+});
+const { JOURNAL_ARTICLES, JOURNAL_DISCLAIMER, journalShareImage } = await vite.ssrLoadModule('/src/data/journalArticles.js');
+const { JournalProducts, JournalSections } = JOURNAL_ARTICLES.length
+  ? await vite.ssrLoadModule('/src/components/journal/JournalContent.jsx')
+  : {};
 await vite.close();
 
 function outputFile(route) {
@@ -27,19 +39,6 @@ async function writeRoute(route, seo, body) {
   await fs.writeFile(file, injectSeoDocument(template, seo, body));
 }
 
-function renderArticleRecommendations(recommendations) {
-  if (!recommendations) return '';
-  const { products, category } = recommendations;
-  const cards = products.map(({ slug, label, note }) => (
-    `<a class="journal-product-card" href="/products/${encodeURIComponent(slug)}"><span class="journal-product-copy"><span class="journal-product-name">${escapeHtml(label)}</span><span class="journal-product-note">${escapeHtml(note)}</span><span class="journal-product-action">查看商品 <span aria-hidden="true">↗</span></span></span></a>`
-  )).join('');
-  return `<div class="journal-recommendations"><div class="journal-product-links">${cards}</div><a class="journal-category-link" href="${escapeHtml(category.href)}">${escapeHtml(category.label)}<span aria-hidden="true">→</span></a></div>`;
-}
-
-function renderArticle(article) {
-  return article.sections.map(section => `<section><h2>${escapeHtml(section.heading)}</h2>${section.paragraphs.map(paragraph => `<p>${escapeHtml(paragraph)}</p>`).join('')}${section.table ? `<table><caption>${escapeHtml(section.table.caption || '')}</caption><thead><tr>${section.table.columns.map(column => `<th>${escapeHtml(column)}</th>`).join('')}</tr></thead><tbody>${section.table.rows.map(row => `<tr>${row.map((cell, index) => index === 0 ? `<th scope="row">${escapeHtml(cell)}</th>` : `<td>${escapeHtml(cell)}</td>`).join('')}</tr>`).join('')}</tbody></table>${section.table.note ? `<p>＊${escapeHtml(section.table.note)}</p>` : ''}` : ''}${section.figure ? `<figure><img class="seo-hero" src="${escapeHtml(section.figure.src)}" alt="${escapeHtml(section.figure.alt)}" loading="lazy"><figcaption>${escapeHtml(section.figure.caption || '')}</figcaption></figure>` : ''}${(section.notes || []).map(note => `<p>＊${escapeHtml(note)}</p>`).join('')}${renderArticleRecommendations(section.recommendations)}</section>`).join('');
-}
-
 const organization = { '@context': 'https://schema.org', '@type': 'Organization', name: 'ECLADO Taiwan', url: `${SITE_ORIGIN}/`, logo: `${SITE_ORIGIN}/assets/images/ECLADO%20LOGO%20with%20CI_BLUE.png` };
 const website = { '@context': 'https://schema.org', '@type': 'WebSite', name: 'ECLADO Taiwan', url: `${SITE_ORIGIN}/` };
 await writeRoute('/', {
@@ -50,17 +49,26 @@ await writeRoute('/', {
 
 await writeRoute('/journal', {
   title: '保養專欄｜ECLADO', description: 'ECLADO 保養專欄，從成分、清潔、安瓶應用到院線級保養觀念，提供清楚而實用的專業保養知識。',
-  path: '/journal', image: JOURNAL_ARTICLES[0]?.img,
+  path: '/journal', ...(JOURNAL_ARTICLES.length && journalShareImage(JOURNAL_ARTICLES[0])),
 }, `<main class="seo-shell">${siteNavigation()}<h1>保養專欄</h1><p>從膚況判斷、成分理解到院線保養邏輯，整理能實際帶回日常使用的專業保養觀點。</p><div class="seo-grid">${JOURNAL_ARTICLES.map(article => `<article class="seo-card"><h2><a href="/journal/${article.slug}">${escapeHtml(article.title)}</a></h2><p>${escapeHtml(article.excerpt)}</p></article>`).join('')}</div></main>`);
 
 for (const article of JOURNAL_ARTICLES) {
   const route = `/journal/${article.slug}`;
+  const shareImage = journalShareImage(article);
+  const shareImageFile = path.join(distDir, shareImage.image);
+  await fs.mkdir(path.dirname(shareImageFile), { recursive: true });
+  await sharp(path.join(distDir, article.img))
+    .resize(shareImage.imageDetails.width, shareImage.imageDetails.height, { fit: 'cover' })
+    .jpeg({ quality: 85, mozjpeg: true })
+    .toFile(shareImageFile);
+  const body = renderToStaticMarkup(createElement(JournalSections, { article }));
+  const relatedProducts = renderToStaticMarkup(createElement(JournalProducts, { article }));
   const crumbs = [{ name: '首頁', path: '/' }, { name: '保養專欄', path: '/journal' }, { name: article.title, path: route }];
   const articleSchema = { '@context': 'https://schema.org', '@type': 'Article', headline: article.title, description: article.seoDescription || article.excerpt, image: absoluteUrl(article.img), mainEntityOfPage: absoluteUrl(route), author: { '@type': 'Organization', name: 'ECLADO Taiwan' }, publisher: { '@type': 'Organization', name: 'ECLADO Taiwan' } };
   await writeRoute(route, {
     title: `${article.title}｜ECLADO 保養專欄`, description: article.seoDescription || article.excerpt,
-    path: route, image: article.img, type: 'article', jsonLd: [articleSchema, breadcrumbSchema(crumbs)],
-  }, `<main class="seo-shell">${breadcrumb(crumbs)}<article><p>${escapeHtml(article.category)}</p><h1>${escapeHtml(article.title)}</h1><p>${escapeHtml(article.excerpt)}</p><img class="seo-hero" src="${escapeHtml(article.img)}" alt="${escapeHtml(article.title)}">${renderArticle(article)}<aside><h2>閱讀提醒</h2><p>${escapeHtml(JOURNAL_DISCLAIMER)}</p></aside></article></main>`);
+    path: route, ...shareImage, type: 'article', jsonLd: [articleSchema, breadcrumbSchema(crumbs)],
+  }, `<main class="seo-shell">${breadcrumb(crumbs)}<article><p>${escapeHtml(article.category)}</p><h1>${escapeHtml(article.title)}</h1><p>${escapeHtml(article.excerpt)}</p><img class="seo-hero" src="${escapeHtml(article.img)}" alt="${escapeHtml(article.title)}">${body}${relatedProducts}<aside><h2>閱讀提醒</h2><p>${escapeHtml(JOURNAL_DISCLAIMER)}</p></aside></article></main>`);
 }
 
 await writeRoute('/about', {

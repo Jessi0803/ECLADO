@@ -247,7 +247,7 @@ async function triggerProductsRealtime(page: import('@playwright/test').Page) {
 
 test('主要路徑可開啟且不白屏', async ({ page }) => {
   test.slow();
-  for (const path of ['/', '/shop', '/products/peptide-repair-serum', '/journal', '/journal/peptide-hyaluronic-centella-order', '/cart', '/checkout', '/login', '/order-lookup', '/professional-apply', '/about', '/info', '/privacy', '/contact', '/admin']) {
+  for (const path of ['/', '/shop', '/products/peptide-repair-serum', '/journal', '/journal/double-cleansing-guide', '/cart', '/checkout', '/login', '/order-lookup', '/professional-apply', '/about', '/info', '/privacy', '/contact', '/admin']) {
     await page.goto(path, { waitUntil: 'domcontentloaded' });
     const body = page.locator('body');
     await expect(body).toBeVisible();
@@ -283,7 +283,7 @@ test('LINE 內建瀏覽器只對固定導覽列啟用合成層穩定處理', asy
   await expect(page.locator('.home-hero')).toHaveCSS('height', initialHeroHeight);
 });
 
-test('首頁依指定順序呈現熱門商品、品牌理念、三大系列與六篇專欄', async ({ page }) => {
+test('首頁依指定順序呈現熱門商品、品牌理念、三大系列與保養專欄', async ({ page }) => {
   await page.goto('/');
 
   await expect(page.getByTestId('browser-debug-panel')).toHaveCount(0);
@@ -325,21 +325,21 @@ test('首頁第一張與第三張輪播的探索系列按鈕皆前往商城', as
   }
 });
 
-test('首頁六篇專欄可進入完整文章、列表及上一篇下一篇且不顯示閱讀時間', async ({ page }) => {
+test('首頁專欄可進入完整文章、列表及上一篇下一篇且不顯示閱讀時間', async ({ page }) => {
   await page.goto('/');
-  await page.getByRole('link', { name: /胜肽、玻尿酸、積雪草/ }).first().click();
+  await page.getByRole('link', { name: /卸妝後還要洗臉嗎/ }).first().click();
 
-  await expect(page).toHaveURL(/\/journal\/peptide-hyaluronic-centella-order$/);
-  await expect(page.getByRole('heading', { level:1, name:'胜肽、玻尿酸、積雪草，修護型保養怎麼排先後？' })).toBeVisible();
-  await expect(page).toHaveTitle(/胜肽、玻尿酸、積雪草.*ECLADO 保養專欄/);
-  await expect(page.locator('meta[name="description"]')).toHaveAttribute('content', /胜肽、玻尿酸、積雪草怎麼搭/);
-  await expect(page.getByText('修護，不是把所有成分一次疊上去')).toBeVisible();
-  await expect(page.getByText('ECLADO 專業保養觀點')).toBeVisible();
+  await expect(page).toHaveURL(/\/journal\/double-cleansing-guide$/);
+  await expect(page.getByRole('heading', { level:1, name:'卸妝後還要洗臉嗎？3 種情境判斷要不要二次清潔' })).toBeVisible();
+  await expect(page).toHaveTitle(/卸妝後還要洗臉嗎.*ECLADO 保養專欄/);
+  await expect(page.locator('meta[name="description"]')).toHaveAttribute('content', /用了卸妝油或卸妝膏/);
+  await expect(page.getByText('3 種情境快速判斷')).toBeVisible();
+  await expect(page.getByText('卸妝油、卸妝膏的重點在乳化與沖洗')).toBeVisible();
   await expect(page.getByText(/min read|分鐘閱讀/i)).toHaveCount(0);
 
   await page.getByRole('link', { name:/下一篇/ }).click();
-  await expect(page).toHaveURL(/\/journal\/sensitive-skin-routine$/);
-  await expect(page.getByRole('heading', { level:1, name:/敏弱肌日常流程/ })).toBeVisible();
+  await expect(page).toHaveURL(/\/journal\/ampoule-mask-routine$/);
+  await expect(page.getByRole('heading', { level:1, name:/安瓶怎麼用？安瓶、精華與面膜/ })).toBeVisible();
 
   await page.getByRole('link', { name:'保養專欄', exact:true }).click();
   await expect(page).toHaveURL(/\/journal$/);

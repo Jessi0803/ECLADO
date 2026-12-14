@@ -47,10 +47,14 @@ function safeJson(value) {
   return JSON.stringify(value).replace(/</g, '\\u003c');
 }
 
-function pageHead({ title, description, path, image = '/assets/images/hero-cover.jpg', type = 'website', robots = 'index,follow', jsonLd = [] }) {
+function pageHead({ title, description, path, image = '/assets/images/hero-cover.jpg', imageDetails = {}, type = 'website', robots = 'index,follow', jsonLd = [] }) {
   const canonical = absoluteUrl(path);
   const imageUrl = absoluteUrl(image);
   const schemas = (Array.isArray(jsonLd) ? jsonLd : [jsonLd]).filter(Boolean);
+  const imageTags = ['width', 'height', 'type']
+    .filter(field => imageDetails[field] != null)
+    .map(field => `\n  <meta property="og:image:${field}" content="${escapeHtml(imageDetails[field])}">`)
+    .join('');
   return `<!--seo-head-start-->
   <meta name="description" content="${escapeHtml(description)}">
   <meta name="robots" content="${escapeHtml(robots)}">
@@ -59,7 +63,7 @@ function pageHead({ title, description, path, image = '/assets/images/hero-cover
   <meta property="og:description" content="${escapeHtml(description)}">
   <meta property="og:type" content="${escapeHtml(type)}">
   <meta property="og:url" content="${escapeHtml(canonical)}">
-  <meta property="og:image" content="${escapeHtml(imageUrl)}">
+  <meta property="og:image" content="${escapeHtml(imageUrl)}">${imageTags}
   <meta property="og:locale" content="zh_TW">
   <meta name="twitter:card" content="summary_large_image">
   <meta name="twitter:title" content="${escapeHtml(title)}">

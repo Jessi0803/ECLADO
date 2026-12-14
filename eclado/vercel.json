@@ -39,6 +39,12 @@
     }
   ],
   "redirects": [
+    { "source": "/journal/peptide-hyaluronic-centella-order", "destination": "/journal/three-overlooked-skincare-habits", "statusCode": 301 },
+    { "source": "/journal/sensitive-skin-routine", "destination": "/journal/winter-barrier-skincare", "statusCode": 301 },
+    { "source": "/journal/ampoule-cream-for-dry-mature-skin", "destination": "/journal/winter-face-cream-guide", "statusCode": 301 },
+    { "source": "/journal/professional-skincare-precision", "destination": "/journal/eclado-product-combination-guide", "statusCode": 301 },
+    { "source": "/journal/azulene-ampoule-clinical-data", "destination": "/journal/essence-series-skincare-uses", "statusCode": 301 },
+    { "source": "/journal/exo-clinica-gel-clinical-data", "destination": "/journal/after-sun-seven-day-routine", "statusCode": 301 },
     { "source": "/products", "destination": "/shop", "statusCode": 301 },
     { "source": "/products/平衡爽膚水", "destination": "/products/rebalancing-toner", "statusCode": 301 },
     { "source": "/products/完美潔面卸妝膏", "destination": "/products/perfect-cleansing-smoothie-balm", "statusCode": 301 },

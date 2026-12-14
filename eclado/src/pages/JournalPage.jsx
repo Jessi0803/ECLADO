@@ -1,5 +1,5 @@
 import React, { useEffect } from 'react';
-import { JOURNAL_ARTICLES } from '../data/journalArticles.js';
+import { JOURNAL_ARTICLES, journalShareImage } from '../data/journalArticles.js';
 import useDocumentMeta from '../hooks/useDocumentMeta.js';
 
 export default function JournalPage({ onOpenArticle }) {
@@ -7,7 +7,7 @@ export default function JournalPage({ onOpenArticle }) {
     title: '保養專欄｜ECLADO',
     description: 'ECLADO 保養專欄，從成分、清潔、安瓶應用到院線級保養觀念，提供清楚而實用的專業保養知識。',
     canonicalPath: '/journal',
-    image: JOURNAL_ARTICLES[0]?.img,
+    ...journalShareImage(JOURNAL_ARTICLES[0]),
   });
 
   useEffect(() => { window.scrollTo({ top:0, left:0, behavior:'auto' }); }, []);
@@ -29,7 +29,7 @@ export default function JournalPage({ onOpenArticle }) {
               onClick={event => { event.preventDefault(); onOpenArticle(article); }}
               style={{ color:'inherit', textDecoration:'none', border:'1px solid var(--light)', background:'var(--off-white)', display:'flex', flexDirection:'column', minWidth:0 }}
             >
-              <img src={article.img} alt="" style={{ width:'100%', aspectRatio:'16 / 10', background:article.imageBackground, objectFit:article.imageFit || 'cover', display:'block' }} />
+              <img src={article.img} alt="" style={{ width:'100%', aspectRatio:'16 / 10', background:article.imageBackground, objectFit:article.imageFit || 'cover', objectPosition:article.imagePosition, display:'block' }} />
               <div style={{ padding:'20px 20px 24px', display:'flex', flexDirection:'column', gap:10, flex:1 }}>
                 <span style={{ fontSize:10, letterSpacing:'0.16em', color:'var(--accent)' }}>{article.category}</span>
                 <h2 style={{ fontFamily:'var(--font-display)', fontSize:22, lineHeight:1.45, fontWeight:300, color:'var(--black)' }}>{article.title}</h2>
