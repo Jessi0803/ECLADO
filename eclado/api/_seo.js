@@ -105,7 +105,7 @@ async function renderProductBody(product) {
     ${image ? `<img class="seo-hero" src="${escapeHtml(image)}" alt="${escapeHtml(nameZh)}">` : ''}
     <p class="seo-muted">${escapeHtml([product.category, seriesDisplayName(product.series)].filter(Boolean).join('｜'))}</p>
     <h1>${escapeHtml(nameZh)}</h1><p>${escapeHtml(name)}${product.size ? ` · ${escapeHtml(product.size)}` : ''}</p>
-    ${price ? `<p class="seo-price">NT$ ${price.toLocaleString('en-US')}</p>` : ''}
+    ${price && !product.is_pro_only && !product.isProOnly ? `<p class="seo-price">NT$ ${price.toLocaleString('en-US')}</p>` : ''}
     <h2>商品描述</h2>${String(description).split(/\n+/).filter(Boolean).map(text => `<p>${escapeHtml(text)}</p>`).join('')}
     ${features.length ? `<h2>商品特色</h2><ul>${features.map(item => `<li>${escapeHtml(item)}</li>`).join('')}</ul>` : ''}
     ${product.ingredients ? `<h2>主要成分</h2><p>${escapeHtml(product.ingredients)}</p>` : ''}

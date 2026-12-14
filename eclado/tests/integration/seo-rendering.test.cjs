@@ -68,8 +68,10 @@ test('product breadcrumbs share the same category target in HTML and structured 
 test('product pages without a public offer keep breadcrumbs but omit Product markup', async () => {
   const product = { slug: 'ac-jet-ampoule', name_zh: '屏護舒緩安瓶' };
   for (const pricing of [{ price: 0 }, { price: 1200, is_pro_only: true }]) {
-    const { jsonLd } = await productSeo({ ...product, ...pricing });
+    const item = { ...product, ...pricing };
+    const { jsonLd } = await productSeo(item);
     assert.deepEqual(jsonLd.map(schema => schema['@type']), ['BreadcrumbList']);
+    assert.doesNotMatch(await renderProductBody(item), /seo-price/);
   }
 });
 

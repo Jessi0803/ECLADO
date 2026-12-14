@@ -948,6 +948,46 @@ test('DB 的 is_pro_only=true 會讓原本公開商品變院線限定', async ({
   await expect(page.getByRole('button', { name: /加入購物車/ })).toHaveCount(0);
 });
 
+for (const role of ['guest', 'consumer', 'pro']) {
+  test(`院線長圖與價格依會員身分顯示（${role}）`, async ({ page }) => {
+    const product = {
+      ...mockProducts[1],
+      is_pro_only: true,
+      description_image: { storage_path: 'products/professional/intro.png', width: 10, height: 10 },
+    };
+    await mockEcladoApis(page, {
+      products: [product],
+      authUser: role === 'guest' ? null : authUser('member@example.com'),
+      profiles: role === 'guest' ? [] : [profile(role)],
+      promotions: [],
+    });
+    let requests = 0;
+    await page.route('**/storage/v1/object/product-description-images/**', async route => {
+      requests++;
+      await route.fulfill({
+        contentType: 'image/png',
+        body: Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jAx0AAAAASUVORK5CYII=', 'base64'),
+      });
+    });
+
+    await page.goto(`/products/${product.slug}`);
+    const details = page.getByRole('region', { name: '商品介紹' });
+    await expect(page.getByRole('heading', { name: product.name_zh })).toBeVisible();
+    await expect(page.getByText('商品描述', { exact: true })).toBeVisible();
+    if (role === 'pro') {
+      await expect(page.getByText('NT$ 2,980', { exact: true })).toBeVisible();
+      await details.scrollIntoViewIfNeeded();
+      await expect(details.getByRole('img')).toHaveJSProperty('naturalWidth', 1);
+      expect(requests).toBeGreaterThan(0);
+    } else {
+      await expect(page.getByText('院線專業商品')).toBeVisible();
+      await expect(page.getByText(/NT\$\s*(2,980|3,980)/)).toHaveCount(0);
+      await expect(details).toHaveCount(0);
+      expect(requests).toBe(0);
+    }
+  });
+}
+
 test('DB 的 price 覆蓋寫死的售價', async ({ page }) => {
   // 商品價格完全依 DB 回傳值顯示。
   await mockEcladoApis(page, {

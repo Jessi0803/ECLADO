@@ -2,6 +2,7 @@ import { useFulfillmentDisplay } from '../../hooks/useStorefrontDisplay.jsx';
 import React, { useEffect, useRef, useState } from 'react';
 import { seriesDisplayName } from '../../app/navigation.js';
 import useIsMobile from '../../hooks/useIsMobile.js';
+import useProductDescriptionImage from '../../hooks/useProductDescriptionImage.js';
 import PromotionLabel from './PromotionLabel.jsx';
 import ProductImage from './ProductImage.jsx';
 import ProductRecommendations from './ProductRecommendations.jsx';
@@ -31,12 +32,17 @@ export default function ProductDetail({ product, shopBreadcrumb, user, onAdd, on
   const [activeVariant, setActiveVariant] = useState(0);
   const [showBackToTop, setShowBackToTop] = useState(false);
   const firstBreadcrumb = useRef(null);
-  const hasDescriptionImage = Boolean(product.descriptionImage?.url);
   const isMobile = useIsMobile();
   const images = getProductImages(product);
   const variants = getProductVariants(product);
   const selectedVariant = variants[activeVariant] || null;
   const displayProduct = applyVariantToProduct(product, selectedVariant);
+  const professionalRestricted = displayProduct.isProOnly && !canAccessProfessionalCatalog(user);
+  const descriptionImageUrl = useProductDescriptionImage(
+    professionalRestricted ? null : product.descriptionImage?.storagePath,
+    `${user?.uid || 'guest'}:${user?.role || ''}`,
+  );
+  const hasDescriptionImage = Boolean(descriptionImageUrl);
   const showPrice = getMemberPrice(displayProduct, user);
   const hasTierPrice = canAccessProfessionalCatalog(user) && showPrice !== displayProduct.price;
   const priceLabel = getProductPriceLabel(displayProduct, user);
@@ -46,7 +52,7 @@ export default function ProductDetail({ product, shopBreadcrumb, user, onAdd, on
   const promoDisplay = getPromoDisplayPrice(displayProduct, user, promotions);
 
   function handleAdd() {
-    if (displayProduct.isProOnly && !canAccessProfessionalCatalog(user)) return;
+    if (professionalRestricted) return;
     const cartProduct = { ...displayProduct, cartKey: getCartKey(displayProduct) };
     for (let i = 0; i < qty; i++) onAdd(cartProduct);
     setAdded(true);
@@ -179,7 +185,7 @@ export default function ProductDetail({ product, shopBreadcrumb, user, onAdd, on
             )}
 
             {/* 價格 or 購買資格 */}
-            {displayProduct.isProOnly && !canAccessProfessionalCatalog(user) ? (
+            {professionalRestricted ? (
               <div style={{ borderTop:'1px solid var(--light)', borderBottom:'1px solid var(--light)', padding:'24px 0', marginBottom:28 }}>
                 <p style={{ fontSize:10, letterSpacing:'0.22em', color:'var(--accent)', textTransform:'uppercase', marginBottom:12 }}>院線專業商品</p>
                 <p style={{ fontSize:14, color:'var(--dark)', lineHeight:1.85, marginBottom:20 }}>
@@ -219,7 +225,7 @@ export default function ProductDetail({ product, shopBreadcrumb, user, onAdd, on
             </div>
 
             {/* 數量 + 加入購物車 — 僅限可購買商品 */}
-            {!(displayProduct.isProOnly && !canAccessProfessionalCatalog(user)) && (
+            {!professionalRestricted && (
               <div style={{ display:'flex', gap:12, alignItems:'center', marginBottom:14, flexWrap:'wrap' }}>
                 <div style={{ display:'flex', alignItems:'center', border:'1px solid var(--light)' }}>
                   <button onClick={() => setQty(q => Math.max(1, q-1))} style={{ width:40, height:48, background:'none', border:'none', cursor:'pointer', fontSize:16, color:'var(--dark)', fontFamily:'var(--font-body)' }}>−</button>
@@ -263,7 +269,7 @@ export default function ProductDetail({ product, shopBreadcrumb, user, onAdd, on
         </div>
         {hasDescriptionImage && (
           <section aria-label="商品介紹" style={{ marginTop: isMobile ? 48 : 72 }}>
-            <img src={product.descriptionImage.url} alt={`${product.nameZh} 商品介紹長圖`}
+            <img src={descriptionImageUrl} alt={`${product.nameZh} 商品介紹長圖`}
               width={product.descriptionImage.width} height={product.descriptionImage.height}
               loading="lazy" decoding="async"
               style={{ display:'block', maxWidth:'100%', height:'auto', margin:'0 auto' }} />

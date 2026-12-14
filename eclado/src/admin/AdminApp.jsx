@@ -1,6 +1,6 @@
 import React, { lazy, Suspense, useEffect, useRef, useState } from 'react';
 import { supabase } from '../services/supabase.js';
-import { PRODUCT_IMAGE_BUCKET, withProductDescriptionImage, withProductImagePublicUrl } from '../services/catalogData.js';
+import { PRODUCT_DESCRIPTION_IMAGE_BUCKET, withProductDescriptionImage, withProductImagePublicUrl } from '../services/catalogData.js';
 import { normalizeMember, normalizeOrder, normalizeProduct } from './domain/mappers.js';
 import { normalizeProfessionalSales } from '../domain/professionalSales.js';
 import { optimizeProductImageFile, readImageDimensions } from '../utils/imageOptimization.js';
@@ -590,15 +590,15 @@ export default function AdminApp({ adminEmail, adminUserId, backofficeAccess, on
       });
     }
 
-    const imageBucket = supabase.storage.from(PRODUCT_IMAGE_BUCKET);
+    const descriptionBucket = supabase.storage.from(PRODUCT_DESCRIPTION_IMAGE_BUCKET);
     if (descriptionImage) {
-      const { error: uploadError } = await imageBucket.upload(descriptionImage.storage_path, descriptionFile, {
-        cacheControl: '31536000',
+      const { error: uploadError } = await descriptionBucket.upload(descriptionImage.storage_path, descriptionFile, {
+        cacheControl: '0',
         contentType: descriptionFile.type,
         upsert: false,
       });
       if (uploadError) {
-        if (uploadedPaths.length) await imageBucket.remove(uploadedPaths);
+        if (uploadedPaths.length) await supabase.storage.from('product-images').remove(uploadedPaths);
         return `商品介紹長圖上傳失敗：${uploadError.message || '請稍後再試'}`;
       }
     }
@@ -612,7 +612,7 @@ export default function AdminApp({ adminEmail, adminUserId, backofficeAccess, on
     if (error) {
       // A database error confirms rollback. A lost response may follow a commit.
       if (descriptionImage && /^[0-9A-Z]{5}$/.test(error.code || '')) {
-        uploadedPaths.push(descriptionImage.storage_path);
+        await descriptionBucket.remove([descriptionImage.storage_path]);
       }
       if (uploadedPaths.length) {
         await supabase.storage.from('product-images').remove(uploadedPaths);

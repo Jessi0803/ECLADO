@@ -1,6 +1,7 @@
 import { supabase } from './supabase.js';
 
 export const PRODUCT_IMAGE_BUCKET = 'product-images';
+export const PRODUCT_DESCRIPTION_IMAGE_BUCKET = 'product-description-images';
 
 export function getProductImagePublicUrl(storagePath) {
   if (!storagePath) return '';
@@ -19,7 +20,7 @@ export function withProductDescriptionImage(row) {
   return {
     ...row,
     descriptionImage: image?.storage_path ? {
-      url: getProductImagePublicUrl(image.storage_path),
+      storagePath: image.storage_path,
       originalName: image.original_name || '',
       width: image.width,
       height: image.height,

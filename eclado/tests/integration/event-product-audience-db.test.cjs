@@ -193,4 +193,69 @@ test('event and storefront member audiences are preserved and enforced in catalo
     [{ ...variant, id: variantId }]);
   await actor(student);
   assert.ok((await catalog()).products.some(row => row.id === id && !Object.hasOwn(row, 'member_allowed_roles')));
+
+  // Storefront catalog data and authenticated object reads enforce the same
+  // rules for existing description images, including event and member-only items.
+  await db.exec(`
+    create or replace function public.has_backoffice_permission(p text)
+      returns boolean language sql as $$ select current_setting('test.access', true) = 'admin' $$;
+    create schema storage;
+    create table storage.buckets (id text primary key, name text, public boolean, file_size_limit integer, allowed_mime_types text[]);
+    create table storage.objects (bucket_id text, name text);
+    alter table storage.objects enable row level security;
+    grant usage on schema storage to anon, authenticated;
+    grant select, insert on storage.objects to anon, authenticated;
+  `);
+  await db.exec(read('supabase-product-description-image.sql'));
+  const descriptionImages = new Map();
+  for (const productId of [1, id, openId, memberProductId]) {
+    const assetKey = '11111111-1111-1111-1111-111111111111';
+    const storage_path = `products/${assetKey}/00000000-0000-0000-0000-${String(productId).padStart(12, '0')}.png`;
+    const image = { storage_path, width: 900, height: 1800 };
+    descriptionImages.set(productId, image);
+    await db.query('update public.products set asset_key=$2, description_image=$3 where id=$1',
+      [productId, assetKey, JSON.stringify(image)]);
+  }
+  await db.query('update public.products set is_pro_only=true, price=9000, pro_price=8000 where id=$1', [openId]);
+  const imageMigration = read('supabase-product-description-image-access.sql');
+  await db.exec(imageMigration);
+  await db.exec(imageMigration);
+  assert.equal((await one("select public from storage.buckets where id='product-description-images'")).public, false);
+  await assert.rejects(db.query("update public.products set description_image=description_image || '{\"width\": 901}' where id=$1", [openId]),
+    /商品介紹長圖尚未上傳/);
+  for (const { storage_path } of descriptionImages.values()) {
+    await db.query("insert into storage.objects values ('product-description-images',$1)", [storage_path]);
+  }
+  const canReadImage = async productId => {
+    const result = await one('select count(*)::int as count from storage.objects where name=$1',
+      [descriptionImages.get(productId).storage_path]);
+    return result.count === 1;
+  };
+  for (const role of ['guest', 'consumer', 'pending', 'pro', 'instructor', 'distributor', 'staff']) {
+    const isProfessional = ['pro', 'instructor', 'distributor', 'staff'].includes(role);
+    await db.query('update public.profiles set role=$1 where id=$2', [role, student]);
+    await actor(role === 'guest' ? '' : student);
+    await db.exec(`set test.access = 'member'; set role ${role === 'guest' ? 'anon' : 'authenticated'}`);
+    const publicRows = await storefront();
+    const eventRows = await catalog();
+    const proEvent = eventRows.products.find(row => row.id === openId);
+    const proVariant = eventRows.variants.find(row => row.product_id === openId);
+    assert.deepEqual(publicRows.products.find(row => row.id === 1).description_image, descriptionImages.get(1), role);
+    assert.deepEqual(proEvent.description_image, isProfessional ? descriptionImages.get(openId) : null, role);
+    assert.equal(proEvent.price, isProfessional ? 9000 : null, role);
+    assert.equal(proVariant.price, isProfessional ? 9000 : null, role);
+    assert.equal(proVariant.pro_price, isProfessional ? 8000 : null, role);
+    assert.equal(await canReadImage(1), true, role);
+    assert.equal(await canReadImage(openId), isProfessional, role);
+    assert.equal(await canReadImage(id), ['pro', 'instructor'].includes(role), role);
+    assert.equal(await canReadImage(memberProductId), role === 'instructor', role);
+    await db.exec('reset role');
+  }
+  await actor(admin);
+  await db.query("update public.products set publication_status='archived' where id=$1", [openId]);
+  await db.exec("set test.access = 'admin'; set role authenticated");
+  assert.equal(await canReadImage(openId), true);
+  await db.exec("set test.access = 'member'");
+  assert.equal(await canReadImage(openId), false);
+  await db.exec('reset role');
 }));

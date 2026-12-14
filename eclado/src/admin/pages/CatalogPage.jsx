@@ -2,6 +2,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import { SERIES_LINKS, seriesDisplayName } from '../../app/navigation.js';
 import { normalizeProductImageScale } from '../domain/mappers.js';
 import usePanelHistory from '../hooks/usePanelHistory.js';
+import useProductDescriptionImage from '../../hooks/useProductDescriptionImage.js';
 import { PRICING_ROLES, PRICING_LABELS, LEGACY_PRICING_DEFAULTS, formatFold, parseFold } from '../../domain/memberPricing.js';
 import { MEMBER_TIERS } from '../../domain/catalog.jsx';
 
@@ -21,6 +22,8 @@ export default function Catalog({ products, memberPricing = null, audienceScope 
   const [error, setError] = useState('');
   const initialDraftRef = useRef('');
   const descriptionPreview = editing?.descriptionImage?.pendingFile ? editing.descriptionImage.url : null;
+  const savedDescriptionPreview = useProductDescriptionImage(editing?.descriptionImage?.storagePath);
+  const descriptionImageUrl = descriptionPreview || savedDescriptionPreview;
   useEffect(() => () => {
     if (descriptionPreview) URL.revokeObjectURL(descriptionPreview);
   }, [descriptionPreview]);
@@ -1025,8 +1028,10 @@ export default function Catalog({ products, memberPricing = null, audienceScope 
                 </p>
                 {editing.descriptionImage && (
                   <div style={{ border:'1px solid var(--border)', padding:10, background:'var(--off)', marginTop:14 }}>
-                    <img src={editing.descriptionImage.url} alt="商品介紹長圖預覽"
-                      style={{ display:'block', width:180, maxWidth:'100%', height:120, objectFit:'cover', objectPosition:'top', marginBottom:8 }} />
+                    {descriptionImageUrl && (
+                      <img src={descriptionImageUrl} alt="商品介紹長圖預覽"
+                        style={{ display:'block', width:180, maxWidth:'100%', height:120, objectFit:'cover', objectPosition:'top', marginBottom:8 }} />
+                    )}
                     {editing.descriptionImage.originalName && (
                       <p style={{ fontSize:11, color:'var(--mid)', marginBottom:8, overflowWrap:'anywhere' }}>
                         {editing.descriptionImage.originalName}

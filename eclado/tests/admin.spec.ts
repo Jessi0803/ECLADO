@@ -2313,11 +2313,11 @@ test('商品介紹長圖原檔上傳、等比捲動，移除後前台不顯示',
   }, dimensions), 'base64');
 
   let uploadBody: Buffer | null = null;
-  await page.route('**/storage/v1/object/product-images/products/**', async route => {
-    uploadBody = route.request().postDataBuffer();
-    await route.fulfill({ json: { Key: new URL(route.request().url()).pathname } });
-  });
-  await page.route('**/storage/v1/object/public/product-images/products/**', async route => {
+  await page.route('**/storage/v1/object/product-description-images/products/**', async route => {
+    if (route.request().method() === 'POST') {
+      uploadBody = route.request().postDataBuffer();
+      return route.fulfill({ json: { Key: new URL(route.request().url()).pathname } });
+    }
     await route.fulfill({ contentType: 'image/jpeg', body: image });
   });
 
