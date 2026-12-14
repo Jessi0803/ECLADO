@@ -1,17 +1,7 @@
 import { PRODUCT_NAV_LINKS, PRODUCT_SERIES_LINKS, seriesKey } from './navigation.js';
+import { SHOP_CATEGORY_SLUGS } from '../domain/shopCategories.mjs';
 
 export const SHOP_CATEGORY_EVENT = 'eclado-shop-category-change';
-
-export const SHOP_CATEGORY_SLUGS = {
-  '清潔卸妝': 'cleansing',
-  '化妝水': 'toner',
-  '安瓶精華': 'ampoule-serum',
-  '乳霜': 'cream',
-  '面膜': 'mask',
-  '防曬底妝': 'sun-makeup',
-  '其他': 'other',
-  '院線課程儀器（含試用包）': 'professional',
-};
 
 export const SHOP_SERIES_SLUGS = {
   '清潔': 'cleansing',

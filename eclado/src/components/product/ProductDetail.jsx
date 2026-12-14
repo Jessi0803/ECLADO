@@ -23,7 +23,7 @@ import {
   getPromotionDisplayVariants,
 } from '../../domain/promotions.js';
 
-export default function ProductDetail({ product, user, onAdd, onBack, promotions = [], products = [], cart = [], onAddRecommendation, onSelectRecommendation }) {
+export default function ProductDetail({ product, shopBreadcrumb, user, onAdd, onBack, promotions = [], products = [], cart = [], onAddRecommendation, onSelectRecommendation }) {
   const showFulfillment = useFulfillmentDisplay();
   const [qty, setQty] = useState(1);
   const [added, setAdded] = useState(false);
@@ -91,12 +91,22 @@ export default function ProductDetail({ product, user, onAdd, onBack, promotions
     <div style={{ paddingTop:68, minHeight:'100vh', background:'var(--white)' }}>
       {/* 返回列 */}
       <div style={{ borderBottom:'1px solid var(--light)', padding: isMobile ? '14px 20px' : '14px 32px' }}>
-        <nav aria-label="麵包屑" style={{ maxWidth:1200, margin:'0 auto', display:'flex', alignItems:'center', gap:8, fontSize:12, color:'var(--dark)' }}>
+        <nav aria-label="麵包屑" style={{ maxWidth:1200, margin:'0 auto', display:'flex', flexWrap:'wrap', alignItems:'center', gap:'6px 8px', fontSize:12, color:'var(--dark)' }}>
           <a ref={firstBreadcrumb} href="/" style={{ color:'inherit', textDecoration:'none' }}>首頁</a>
-          <span aria-hidden="true">›</span>
-          <a href="/shop" onClick={event => { event.preventDefault(); onBack(); }} style={{ color:'inherit', textDecoration:'none' }}>全部商品</a>
-          <span aria-hidden="true">›</span>
-          <span aria-current="page">{product.nameZh}</span>
+          <span className="product-breadcrumb-segment">
+            <span aria-hidden="true">›</span>
+            <a
+              href={shopBreadcrumb?.path || '/shop'}
+              onClick={shopBreadcrumb ? undefined : event => { event.preventDefault(); onBack(); }}
+              style={{ color:'inherit', textDecoration:'none' }}
+            >
+              {shopBreadcrumb?.name || '全部商品'}
+            </a>
+          </span>
+          <span className="product-breadcrumb-segment">
+            <span aria-hidden="true">›</span>
+            <span aria-current="page">{product.nameZh}</span>
+          </span>
           <button onClick={onBack} style={{ marginLeft:'auto', background:'none', border:'none', cursor:'pointer', fontFamily:'var(--font-body)', fontSize:12, letterSpacing:'0.08em', color:'var(--dark)', padding:0 }}>返回商品列表</button>
         </nav>
       </div>

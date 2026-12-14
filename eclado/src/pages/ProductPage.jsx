@@ -8,9 +8,11 @@ import {
 import { getProductSlug } from '../app/routes.js';
 import useNoIndex from '../hooks/useNoIndex.js';
 import useDocumentMeta from '../hooks/useDocumentMeta.js';
+import { productBreadcrumbItems } from '../domain/shopCategories.mjs';
 
 export default function ProductPage({
   productSlug,
+  entryBreadcrumb,
   products,
   memberProducts = [],
   productsStatus = 'ready',
@@ -33,6 +35,8 @@ export default function ProductPage({
   const isPrivate = noIndex || product?.memberOnly || (!product && productsStatus !== 'loading');
   useNoIndex(isPrivate);
   const canonicalPath = `${routeBase}/${product ? getProductSlug(product) : encodeURIComponent(productSlug)}`;
+  const breadcrumbs = product && !isPrivate ? productBreadcrumbItems(product, product.nameZh, canonicalPath) : [];
+  if (entryBreadcrumb && breadcrumbs.length) breadcrumbs[1] = entryBreadcrumb;
   const seoDescription = product?.desc || product?.subtitle || (product ? `選購 ${product.nameZh}，查看產品特色、成分與適合膚質。` : '找不到此商品');
   const publicPrice = Number(product?.price || 0);
   const hasPublicOffer = !product?.isProOnly && Number.isFinite(publicPrice) && publicPrice > 0;
@@ -64,11 +68,9 @@ export default function ProductPage({
       {
         '@context': 'https://schema.org',
         '@type': 'BreadcrumbList',
-        itemListElement: [
-          { '@type': 'ListItem', position: 1, name: '首頁', item: 'https://ecladotaiwan.com/' },
-          { '@type': 'ListItem', position: 2, name: '全部商品', item: 'https://ecladotaiwan.com/shop' },
-          { '@type': 'ListItem', position: 3, name: product.nameZh, item: `https://ecladotaiwan.com${canonicalPath}` },
-        ],
+        itemListElement: breadcrumbs.map(({ name, path }, index) => ({
+          '@type': 'ListItem', position: index + 1, name, item: `https://ecladotaiwan.com${path}`,
+        })),
       },
     ] : [],
   });
@@ -130,6 +132,7 @@ export default function ProductPage({
   return (
     <ProductDetail
       product={product}
+      shopBreadcrumb={breadcrumbs[1]}
       user={user}
       onAdd={addToCart}
       onBack={onBack}

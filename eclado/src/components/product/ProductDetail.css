@@ -1,3 +1,12 @@
+.product-breadcrumb-segment {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 8px;
+  min-width: 0;
+  max-width: 100%;
+  overflow-wrap: anywhere;
+}
+
 .product-back-to-top {
   position: fixed;
   right: calc(16px + env(safe-area-inset-right, 0px));

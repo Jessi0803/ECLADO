@@ -34,6 +34,35 @@ test('SEO renderer places product content and metadata in initial HTML', () => {
   assert.match(html, /<script src="\/assets\/main\.js"><\/script>/);
 });
 
+test('product breadcrumbs share the same category target in HTML and structured data', () => {
+  const cases = [
+    [{ category: '清潔' }, '清潔卸妝', '/shop/category/cleansing'],
+    [{ category: '化妝水' }, '化妝水', '/shop/category/toner'],
+    [{ category: '精華液' }, '安瓶精華', '/shop/category/ampoule-serum'],
+    [{ category: '眼霜' }, '乳霜', '/shop/category/cream'],
+    [{ category: '面膜' }, '面膜', '/shop/category/mask'],
+    [{ category: '底妝' }, '防曬底妝', '/shop/category/sun-makeup'],
+    [{ category: '其他' }, '其他', '/shop/category/other'],
+    [{ category: '試用包' }, '院線課程儀器（含試用包）', '/shop/category/professional'],
+    [{ category: '急救安瓶', is_pro_only: true }, '院線課程儀器（含試用包）', '/shop/category/professional'],
+    [{ category: '急救安瓶', isProOnly: true }, '院線課程儀器（含試用包）', '/shop/category/professional'],
+    [{ category: '安瓶面膜' }, '全部商品', '/shop'],
+    [{ category: '保養' }, '全部商品', '/shop'],
+    [{ category: '' }, '全部商品', '/shop'],
+    [{}, '全部商品', '/shop'],
+  ];
+
+  for (const [fields, name, path] of cases) {
+    const product = { slug: 'test-product', name_zh: '測試商品', ...fields };
+    const nav = renderProductBody(product).match(/<nav [^>]+aria-label="麵包屑">.*?<\/nav>/)[0];
+    assert.ok(nav.includes(`<a href="${path}">${name}</a>`), JSON.stringify(fields));
+    const schema = productSeo(product).jsonLd.find(item => item['@type'] === 'BreadcrumbList');
+    assert.deepEqual(schema.itemListElement[1], {
+      '@type': 'ListItem', position: 2, name, item: `https://ecladotaiwan.com${path}`,
+    }, JSON.stringify(fields));
+  }
+});
+
 test('product pages without a public offer keep breadcrumbs but omit Product markup', () => {
   const product = { slug: 'ac-jet-ampoule', name_zh: '屏護舒緩安瓶' };
   for (const pricing of [{ price: 0 }, { price: 1200, is_pro_only: true }]) {

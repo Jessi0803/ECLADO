@@ -1,4 +1,5 @@
 const seriesDisplayNames = require('../src/domain/seriesDisplayNames.json');
+const { productBreadcrumbItems } = require('../src/domain/shopCategories.mjs');
 const fs = require('node:fs/promises');
 const path = require('node:path');
 
@@ -95,7 +96,7 @@ function renderProductBody(product) {
   const image = product.image_url || product.img || product.image_urls?.[0] || '';
   const features = Array.isArray(product.features) ? product.features : [];
   const price = Number(product.price || 0);
-  const items = [{ name: '首頁', path: '/' }, { name: '全部商品', path: '/shop' }, { name: nameZh, path }];
+  const items = productBreadcrumbItems(product, nameZh, path);
   return `<main class="seo-shell">${breadcrumb(items)}<article>
     ${image ? `<img class="seo-hero" src="${escapeHtml(image)}" alt="${escapeHtml(nameZh)}">` : ''}
     <p class="seo-muted">${escapeHtml([product.category, seriesDisplayName(product.series)].filter(Boolean).join('｜'))}</p>
@@ -123,7 +124,7 @@ function productSeo(product) {
     || null;
   const price = Number(primaryVariant?.price || product.price || 0);
   const stock = primaryVariant?.stock ?? product.stock;
-  const items = [{ name: '首頁', path: '/' }, { name: '全部商品', path: '/shop' }, { name: nameZh, path }];
+  const items = productBreadcrumbItems(product, nameZh, path);
   return {
     title: `${nameZh}｜ECLADO`, description: String(description).replace(/\s+/g, ' ').slice(0, 155), path, image, type: 'product',
     jsonLd: [...(!product.is_pro_only && !product.isProOnly && Number.isFinite(price) && price > 0 ? [{

@@ -3,7 +3,6 @@ import useIsMobile from '../hooks/useIsMobile.js';
 import { PRODUCT_NAV_LINKS, PRODUCT_SERIES_LINKS, seriesDisplayName, seriesKey } from '../app/navigation.js';
 import {
   SHOP_CATEGORY_EVENT,
-  SHOP_CATEGORY_SLUGS,
   shopFilterFromLocation,
   shopPath,
 } from '../app/shopNavigation.js';
@@ -20,31 +19,7 @@ import {
 import useDocumentMeta from '../hooks/useDocumentMeta.js';
 import { getProductSlug } from '../app/routes.js';
 import categorySeo from '../data/shopCategorySeo.json';
-
-const PROFESSIONAL_CATEGORY = '院線課程儀器（含試用包）';
-
-function isProfessionalCatalogProduct(product) {
-  const category = String(product.category || '');
-  return product.isProOnly || /院線|課程|儀器|試用包/.test(category);
-}
-
-function isProductInCategory(product, category) {
-  if (category === '所有產品' || category === '全部') return true;
-
-  const productCategory = String(product.category || '');
-  const isProfessional = isProfessionalCatalogProduct(product);
-  if (category === PROFESSIONAL_CATEGORY) return isProfessional;
-  if (isProfessional) return false;
-
-  if (category === '清潔卸妝') return /清潔|卸妝/.test(productCategory);
-  if (category === '化妝水') return /化妝水/.test(productCategory);
-  if (category === '安瓶精華') return /安瓶|精華/.test(productCategory);
-  if (category === '乳霜') return /乳霜|面霜|眼霜/.test(productCategory);
-  if (category === '面膜') return /面膜/.test(productCategory);
-  if (category === '防曬底妝') return /防曬|底妝/.test(productCategory);
-  if (category === '其他') return productCategory === '其他';
-  return false;
-}
+import { isProductInCategory, SHOP_CATEGORY_SLUGS } from '../domain/shopCategories.mjs';
 
 function isProductInSeries(product, series) {
   if (series === '所有系列') return true;
@@ -166,6 +141,7 @@ export default function ShopPage({
     ? (activeFilter.value === '所有系列' ? '所有系列' : `${seriesDisplayName(activeFilter.value)} 系列`)
     : (activeFilter.value === '所有產品' ? '全部商品' : activeFilter.value);
   const canonicalPath = shopPath(activeFilter.view, activeFilter.value);
+  const shopBreadcrumb = memberView ? undefined : { name: filterTitle, path: canonicalPath };
   const seo = activeFilter.view === 'category' ? categorySeo[SHOP_CATEGORY_SLUGS[activeFilter.value]] : undefined;
   useDocumentMeta({
     title: `${seo?.searchTitle || filterTitle}｜ECLADO 韓國院線保養`,
@@ -271,7 +247,7 @@ export default function ShopPage({
           <>
             {searchTerms.length > 0 && <p role="status" aria-live="polite" style={{fontSize:12,color:'var(--dark)',marginBottom:20,lineHeight:1.7}}>{memberView ? '目前專區' : '目前分類／系列'}內找到 {filtered.length} 項商品</p>}
             <div className="g4lg">
-              {filtered.map(p => <ProductCard key={p.id} product={p} user={user} onAdd={() => addToCart(p)} onSelect={() => onSelectProduct(p)} promotions={promotions} />)}
+              {filtered.map(p => <ProductCard key={p.id} product={p} user={user} onAdd={() => addToCart(p)} onSelect={() => onSelectProduct(p, shopBreadcrumb)} promotions={promotions} />)}
             </div>
             {filtered.length === 0 && <div className="product-list-empty">
               {memberView ? (

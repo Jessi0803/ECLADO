@@ -1,6 +1,7 @@
 import seriesDisplayNames from '../domain/seriesDisplayNames.json';
+import { SHOP_CATEGORY_SLUGS } from '../domain/shopCategories.mjs';
 
-export const NAV_LINKS = ['清潔卸妝', '化妝水', '安瓶精華', '乳霜', '面膜', '防曬底妝', '其他', '院線課程儀器（含試用包）'];
+export const NAV_LINKS = Object.keys(SHOP_CATEGORY_SLUGS);
 export const PRODUCT_NAV_LINKS = ['所有產品', ...NAV_LINKS];
 export const SERIES_LINKS = ['清潔', '微囊精萃', '院線組合', 'Air jet', '急救安瓶', '面膜', 'Deep', 'SOS', 'Cell', 'AC', 'Extra', 'Special', '試用包'];
 export function seriesDisplayName(series) {

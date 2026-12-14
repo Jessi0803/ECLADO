@@ -2,33 +2,13 @@ const { absoluteUrl, escapeHtml, fetchStorefrontCatalog, injectSeoDocument, load
 
 const categorySeo = require('../src/data/shopCategorySeo.json');
 
-const CATEGORY_SLUGS = {
-  '清潔卸妝': 'cleansing', '化妝水': 'toner', '安瓶精華': 'ampoule-serum', '乳霜': 'cream',
-  '面膜': 'mask', '防曬底妝': 'sun-makeup', '其他': 'other', '院線課程儀器（含試用包）': 'professional',
-};
+const { isProductInCategory, SHOP_CATEGORY_SLUGS } = require('../src/domain/shopCategories.mjs');
+
 const SERIES_SLUGS = {
   '清潔': 'cleansing', '微囊精萃': 'micro-essence', '院線組合': 'professional-kits', 'Air jet': 'air-jet',
   '急救安瓶': 'rescuer', '面膜': 'mask', Deep: 'deep', Extra: 'extra', Cell: 'cell', AC: 'ac',
   SOS: 'respiration', '試用包': 'trial', Special: 'special',
 };
-
-function isProfessionalProduct(product) {
-  return product.is_pro_only || /院線|課程|儀器|試用包/.test(String(product.category || ''));
-}
-
-function productInCategory(product, category) {
-  const value = String(product.category || '');
-  const professional = isProfessionalProduct(product);
-  if (category === '院線課程儀器（含試用包）') return professional;
-  if (professional) return false;
-  if (category === '清潔卸妝') return /清潔|卸妝/.test(value);
-  if (category === '化妝水') return /化妝水/.test(value);
-  if (category === '安瓶精華') return /安瓶|精華/.test(value);
-  if (category === '乳霜') return /乳霜|面霜|眼霜/.test(value);
-  if (category === '面膜') return /面膜/.test(value);
-  if (category === '防曬底妝') return /防曬|底妝/.test(value);
-  return category === '其他' && value === '其他';
-}
 
 function productCards(products) {
   return `<div class="seo-grid">${products.map(product => {
@@ -52,8 +32,8 @@ function shopPage(title, route, products, intro, seo) {
 
 function catalogPage(view, slug, products) {
   if (view === 'category') {
-    const category = Object.keys(CATEGORY_SLUGS).find(key => CATEGORY_SLUGS[key] === slug);
-    if (category) return shopPage(category, `/shop/category/${slug}`, products.filter(product => productInCategory(product, category)),
+    const category = Object.keys(SHOP_CATEGORY_SLUGS).find(key => SHOP_CATEGORY_SLUGS[key] === slug);
+    if (category) return shopPage(category, `/shop/category/${slug}`, products.filter(product => isProductInCategory(product, category)),
       `瀏覽 ECLADO ${category}商品，查看產品特色、規格與專業保養資訊。`, categorySeo[slug]);
   }
   if (view === 'series') {

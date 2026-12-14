@@ -64,7 +64,10 @@ export default function App() {
 
 function StorefrontApp() {
   const [courseId, setCourseId] = useState(() => courseIdFromPath(window.location.pathname));
-  const [productPath, setProductPath] = useState(() => window.location.pathname);
+  const [productLocation, setProductLocation] = useState(() => ({
+    path: window.location.pathname,
+    shopBreadcrumb: window.history.state?.shopBreadcrumb,
+  }));
   const [journalArticleSlug, setJournalArticleSlug] = useState(() => journalSlugFromPath(window.location.pathname));
   const [checkoutNavigation, setCheckoutNavigation] = useState(0);
   const [page, setPageState] = useState(() => {
@@ -107,10 +110,10 @@ function StorefrontApp() {
     window.scrollTo(0, 0);
   }
 
-  function openProduct(product, from = page) {
+  function openProduct(product, from = page, shopBreadcrumb) {
     const path = `/products/${getProductSlug(product)}`;
-    window.history.pushState({ page:'product', from }, '', path);
-    setProductPath(path);
+    window.history.pushState({ page: 'product', from, shopBreadcrumb }, '', path);
+    setProductLocation({ path, shopBreadcrumb });
     setPageState('product');
   }
   function closeProduct() {
@@ -123,7 +126,7 @@ function StorefrontApp() {
   function openEventProduct(product) {
     const path = `/events/limited/${getProductSlug(product)}`;
     window.history.pushState({ page: 'event-product', from: 'event-products' }, '', path);
-    setProductPath(path);
+    setProductLocation({ path });
     setPageState('event-product');
   }
   function closeEventProduct() {
@@ -210,7 +213,10 @@ function StorefrontApp() {
       setCartOpen(false);
       setCourseId(courseIdFromPath(window.location.pathname));
       setJournalArticleSlug(journalSlugFromPath(window.location.pathname));
-      setProductPath(window.location.pathname);
+      setProductLocation({
+        path: window.location.pathname,
+        shopBreadcrumb: e.state?.shopBreadcrumb,
+      });
       const nextPage = e.state?.page || pageFromPath(window.location.pathname);
       if (nextPage === 'checkout') setCheckoutNavigation(current => current + 1);
       setPageState(nextPage);
@@ -243,10 +249,10 @@ function StorefrontApp() {
       case 'course-register': return <CourseRegistrationPage courseId={courseId} user={user} authReady={authReady} />;
       case 'courses': return <CoursesPage onOpenCourse={openCourse} memberId={user?.uid} />;
       case 'course-detail': return <CoursesPage courseId={courseId} user={authReady ? user : null} memberId={authReady ? user?.uid : null} canRegister={['pro', 'instructor'].includes(user?.role)} />;
-      case 'shop':     return <ShopPage onSelectProduct={product => openProduct(product, 'shop')} user={user} cart={cart} setCart={setCart} promotions={promotions} products={products} memberProducts={memberProducts} memberLabel={memberShopLabel} memberStatus={memberStatus} productsStatus={productsStatus} productsError={productsError} salesStats={salesStats} />;
-      case 'product':  return <ProductPage onSelectProduct={openProduct} cart={cart} productSlug={productSlugFromPath(productPath)} products={products} memberProducts={memberProducts} productsStatus={memberStatus} productsError={productsError} user={user} setCart={setCart} promotions={promotions} onBack={closeProduct} onShop={() => setPage('shop')} />;
+      case 'shop':     return <ShopPage onSelectProduct={(product, shopBreadcrumb) => openProduct(product, 'shop', shopBreadcrumb)} user={user} cart={cart} setCart={setCart} promotions={promotions} products={products} memberProducts={memberProducts} memberLabel={memberShopLabel} memberStatus={memberStatus} productsStatus={productsStatus} productsError={productsError} salesStats={salesStats} />;
+      case 'product':  return <ProductPage onSelectProduct={openProduct} cart={cart} productSlug={productSlugFromPath(productLocation.path)} entryBreadcrumb={productLocation.shopBreadcrumb} products={products} memberProducts={memberProducts} productsStatus={memberStatus} productsError={productsError} user={user} setCart={setCart} promotions={promotions} onBack={closeProduct} onShop={() => setPage('shop')} />;
       case 'event-products': return <EventProductsPage user={user} setCart={setCart} onSelectProduct={openEventProduct} products={eventProducts} productsStatus={eventStatus} productsError={eventErrorText} promotions={promotions} />;
-      case 'event-product': return <ProductPage onSelectProduct={openProduct} cart={cart} productSlug={eventProductSlugFromPath(productPath)} products={eventProducts} productsStatus={eventStatus} productsError={eventErrorText} user={user} setCart={setCart} promotions={promotions} onBack={closeEventProduct} onShop={closeEventProduct} routeBase="/events/limited" noIndex />;
+      case 'event-product': return <ProductPage onSelectProduct={openProduct} cart={cart} productSlug={eventProductSlugFromPath(productLocation.path)} products={eventProducts} productsStatus={eventStatus} productsError={eventErrorText} user={user} setCart={setCart} promotions={promotions} onBack={closeEventProduct} onShop={closeEventProduct} routeBase="/events/limited" noIndex />;
       case 'cart':     return <CartPage cart={cart} setCart={setCart} setPage={setPage} user={user} promotions={promotions} onClose={() => setPage('shop')} />;
       case 'checkout': return <CheckoutPage key={`${user?.uid || 'guest'}:${checkoutNavigation}`} checkoutPaymentOrderNo={window.history.state?.checkoutPaymentOrderNo} cart={cart} cartReady={cartCatalogReady && cart.every(item => item.nameZh && Number.isFinite(Number(item.price)))} onCartPurchased={consumeCart} setCart={setCart} setPage={setPage} user={user} promotions={promotions} products={products} />;
       case 'login':    return <LoginPage setPage={setPage} sessionExpired={sessionExpired} />;
