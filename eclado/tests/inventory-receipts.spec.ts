@@ -78,7 +78,24 @@ test('入庫單可建單、預覽、確認及從歷史查看成本', async ({ pa
   await expect(page.getByRole('heading', { name: '入庫成本預覽' })).toBeVisible();
   await expect(page.getByText('134.00', { exact: true })).toBeVisible();
   expect(postCalls).toBe(0);
-  await page.getByRole('button', { name: '確認入庫' }).click();
+  const postButton = page.getByRole('button', { name: '確認入庫' });
+  await Promise.all([
+    page.waitForEvent('dialog').then(async dialog => {
+      const message = dialog.message();
+      await dialog.dismiss();
+      expect(dialog.type()).toBe('confirm');
+      expect(message).toContain('入庫單 #7');
+      expect(message).toContain('增加商品庫存並記錄入庫成本');
+    }),
+    postButton.click(),
+  ]);
+  await expect(page.getByRole('heading', { name: '入庫成本預覽' })).toBeVisible();
+  await expect(page.getByText('134.00', { exact: true })).toBeVisible();
+  expect(postCalls).toBe(0);
+  await Promise.all([
+    page.waitForEvent('dialog').then(dialog => dialog.accept()),
+    postButton.click(),
+  ]);
   await expect(page.getByRole('status').filter({ hasText: '已確認入庫並保存成本明細' })).toBeVisible();
   await page.getByRole('button', { name: '返回入庫單' }).click();
   await page.getByRole('button', { name: '查看 #7' }).click();

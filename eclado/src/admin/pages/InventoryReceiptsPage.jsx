@@ -252,6 +252,7 @@ export default function InventoryReceiptsPage({ initialReceipt, onInitialReceipt
   }
 
   function post() {
+    if (!window.confirm(`確定要完成入庫單 #${receipt.receipt_no} 嗎？\n\n確認後會增加商品庫存並記錄入庫成本，單據將鎖定。`)) return;
     run(async () => {
       const posted = await request('post_inventory_receipt', { p_id: receipt.id, p_version: receipt.version });
       setReceipt(posted);
