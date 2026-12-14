@@ -76,7 +76,7 @@ export default function JournalArticlePage({ articleSlug, onBack, onOpenArticle 
             <section key={section.heading} className={section.supplement ? 'journal-supplement' : section.callout ? 'journal-callout' : undefined}>
               <h2>{section.heading}</h2>
               {section.paragraphs.map(paragraph => <p key={paragraph}>{section.supplement ? '＊ ' : ''}{paragraph}</p>)}
-              {section.table && <div className="journal-data-table">
+              {section.table && <div className={section.table.kind === 'guide' ? 'journal-data-table journal-guide-table' : 'journal-data-table'}>
                 <table>
                   <caption>{section.table.caption}</caption>
                   <thead><tr>{section.table.columns.map(column => <th scope="col" key={column}>{column}</th>)}</tr></thead>
@@ -96,6 +96,9 @@ export default function JournalArticlePage({ articleSlug, onBack, onOpenArticle 
                 </figcaption>
               </figure>}
               {section.notes?.map(note => <p className="journal-section-note" key={note}>＊ {note}</p>)}
+              {section.links && <p className="storefront-content-links">
+                {section.links.map(({ href, label }) => <a key={href} href={href}>{label}</a>)}
+              </p>}
             </section>
           ))}
 

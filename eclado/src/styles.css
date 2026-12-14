@@ -134,6 +134,13 @@
   .journal-data-table thead { background:var(--off-white); }
   .journal-data-table th { font-weight:400; text-align:left; }
   .journal-data-table td { font-size:clamp(19px,3vw,26px); font-variant-numeric:tabular-nums; color:var(--black); }
+  .journal-guide-table td { font-size:inherit; font-variant-numeric:normal; color:var(--dark); }
+  .journal-guide-table th:first-child { width:33%; }
+  .storefront-content-links { display:flex; flex-wrap:wrap; column-gap:18px; row-gap:4px; }
+  .storefront-content-links a { color:var(--accent); text-decoration:underline; text-underline-offset:3px; }
+  .shop-category-guide { max-width:760px; margin-bottom:28px; }
+  .seo-shell .shop-category-guide h2, .shop-category-guide h2 { font-family:var(--font-display); font-size:clamp(19px,2.4vw,24px); font-weight:400; line-height:1.35; margin:0 0 8px; color:var(--black); }
+  .shop-category-guide p { font-size:14px; line-height:1.8; color:var(--dark); margin:0 0 8px; }
   .journal-data-table .journal-data-note { font-size:12px; line-height:1.8; margin-top:12px; }
   .journal-article-body .journal-section-note,
   .journal-article-body .journal-supplement p { font-size:12px; line-height:1.8; color:#62625e; }

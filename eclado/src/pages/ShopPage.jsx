@@ -3,6 +3,7 @@ import useIsMobile from '../hooks/useIsMobile.js';
 import { PRODUCT_NAV_LINKS, PRODUCT_SERIES_LINKS, seriesDisplayName, seriesKey } from '../app/navigation.js';
 import {
   SHOP_CATEGORY_EVENT,
+  SHOP_CATEGORY_SLUGS,
   shopFilterFromLocation,
   shopPath,
 } from '../app/shopNavigation.js';
@@ -18,6 +19,7 @@ import {
 } from '../domain/promotions.js';
 import useDocumentMeta from '../hooks/useDocumentMeta.js';
 import { getProductSlug } from '../app/routes.js';
+import categoryGuides from '../data/shopCategoryGuides.json';
 
 const PROFESSIONAL_CATEGORY = '院線課程儀器（含試用包）';
 
@@ -164,9 +166,13 @@ export default function ShopPage({
     ? (activeFilter.value === '所有系列' ? '所有系列' : `${seriesDisplayName(activeFilter.value)} 系列`)
     : (activeFilter.value === '所有產品' ? '全部商品' : activeFilter.value);
   const canonicalPath = shopPath(activeFilter.view, activeFilter.value);
+  const categoryGuide = activeFilter.view === 'category' ? categoryGuides[SHOP_CATEGORY_SLUGS[activeFilter.value]] : undefined;
+  const guideProducts = categoryGuide
+    ? categoryProducts.filter(product => categoryGuide.productSlugs.includes(getProductSlug(product)))
+    : [];
   useDocumentMeta({
-    title: `${filterTitle}｜ECLADO 韓國院線保養`,
-    description: `瀏覽 ECLADO ${filterTitle}，查看產品特色、規格與專業保養資訊。`,
+    title: `${categoryGuide?.searchTitle || filterTitle}｜ECLADO 韓國院線保養`,
+    description: categoryGuide?.description || `瀏覽 ECLADO ${filterTitle}，查看產品特色、規格與專業保養資訊。`,
     canonicalPath,
     image: '/assets/images/shop-hero-cleansing-wide.png',
     robots: memberView ? 'noindex,nofollow,noarchive' : 'index,follow',
@@ -256,6 +262,17 @@ export default function ShopPage({
       </div>
       <div style={{ maxWidth:1280, margin:'0 auto', padding: isMobile ? '40px 20px' : '60px 32px' }}>
         {false && null /* pro banner moved to header */}
+        {categoryGuide && searchTerms.length === 0 && <section className="shop-category-guide" aria-labelledby="shop-category-guide-title">
+          <h2 id="shop-category-guide-title">{categoryGuide.heading}</h2>
+          <p>{categoryGuide.summary}</p>
+          <p className="storefront-content-links">
+            {guideProducts.map(product => {
+              const slug = getProductSlug(product);
+              return <a key={slug} href={`/products/${encodeURIComponent(slug)}`}>{product.nameZh}</a>;
+            })}
+            <a href={categoryGuide.article.href}>{categoryGuide.article.label}</a>
+          </p>
+        </section>}
         {viewStatus === 'loading' && (
           <div role="status" style={{ textAlign:'center', padding:'80px 0', color:'var(--dark)', fontSize:14 }}>商品載入中…</div>
         )}

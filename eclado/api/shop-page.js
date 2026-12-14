@@ -1,5 +1,7 @@
 const { absoluteUrl, escapeHtml, fetchStorefrontCatalog, injectSeoDocument, loadStorefrontTemplate, seriesDisplayName, siteNavigation } = require('./_seo.js');
 
+const categoryGuides = require('../src/data/shopCategoryGuides.json');
+
 const CATEGORY_SLUGS = {
   '清潔卸妝': 'cleansing', '化妝水': 'toner', '安瓶精華': 'ampoule-serum', '乳霜': 'cream',
   '面膜': 'mask', '防曬底妝': 'sun-makeup', '其他': 'other', '院線課程儀器（含試用包）': 'professional',
@@ -36,14 +38,22 @@ function productCards(products) {
   }).join('')}</div>`;
 }
 
-function shopPage(title, route, products, intro) {
+function renderCategoryGuide(guide, products) {
+  if (!guide) return '';
+  const links = products.filter(product => guide.productSlugs.includes(product.slug))
+    .map(product => `<a href="/products/${encodeURIComponent(product.slug)}">${escapeHtml(product.name_zh)}</a>`);
+  links.push(`<a href="${escapeHtml(guide.article.href)}">${escapeHtml(guide.article.label)}</a>`);
+  return `<section class="shop-category-guide" aria-labelledby="shop-category-guide-title"><h2 id="shop-category-guide-title">${escapeHtml(guide.heading)}</h2><p>${escapeHtml(guide.summary)}</p><p class="storefront-content-links">${links.join('')}</p></section>`;
+}
+
+function shopPage(title, route, products, intro, guide) {
   const itemList = {
     '@context': 'https://schema.org', '@type': 'ItemList', name: title,
     itemListElement: products.map((product, index) => ({ '@type': 'ListItem', position: index + 1, name: product.name_zh, url: absoluteUrl(`/products/${product.slug}`) })),
   };
   return {
-    seo: { title: `${title}｜ECLADO 韓國院線保養`, description: intro, path: route, image: '/assets/images/shop-hero-cleansing-wide.png', jsonLd: itemList },
-    body: `<main class="seo-shell">${siteNavigation()}<h1>${escapeHtml(title)}</h1><p>${escapeHtml(intro)}</p>${productCards(products)}</main>`,
+    seo: { title: `${guide?.searchTitle || title}｜ECLADO 韓國院線保養`, description: guide?.description || intro, path: route, image: '/assets/images/shop-hero-cleansing-wide.png', jsonLd: itemList },
+    body: `<main class="seo-shell">${siteNavigation()}<h1>${escapeHtml(title)}</h1>${guide ? renderCategoryGuide(guide, products) : `<p>${escapeHtml(intro)}</p>`}${productCards(products)}</main>`,
   };
 }
 
@@ -52,7 +62,7 @@ function catalogPage(view, slug, products) {
   if (view === 'category') {
     const category = Object.keys(CATEGORY_SLUGS).find(key => CATEGORY_SLUGS[key] === slug);
     if (category) return shopPage(category, `/shop/category/${slug}`, products.filter(product => productInCategory(product, category)),
-      `瀏覽 ECLADO ${category}商品，查看產品特色、規格與專業保養資訊。`);
+      `瀏覽 ECLADO ${category}商品，查看產品特色、規格與專業保養資訊。`, categoryGuides[slug]);
   }
   if (view === 'series') {
     const series = Object.keys(SERIES_SLUGS).find(key => SERIES_SLUGS[key] === slug);

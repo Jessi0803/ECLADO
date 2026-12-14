@@ -1,0 +1,24 @@
+{
+  "cleansing": {
+    "searchTitle": "清潔卸妝｜卸妝膏與潔面乳",
+    "description": "選購 ECLADO 卸妝膏、潔面乳與潔顏露，依彩妝、防曬和洗後膚感，選擇卸妝與日常潔面搭配。",
+    "heading": "卸妝膏和潔面乳怎麼選？",
+    "summary": "有上妝時，可先用卸妝膏卸除彩妝，並依產品說明乳化、沖洗。卸妝後若仍有殘留，再視膚感搭配潔面乳。日常潔面可以從自己習慣的乳狀或凝露質地開始挑選。",
+    "productSlugs": ["perfect-cleansing-smoothie-balm", "enhancer-mild-cleanser"],
+    "article": {
+      "href": "/journal/double-cleansing-guide",
+      "label": "卸妝後還要洗臉嗎？"
+    }
+  },
+  "ampoule-serum": {
+    "searchTitle": "安瓶精華｜保養順序與質地選擇",
+    "description": "選購 ECLADO 安瓶與精華，從舒緩、保濕與質地挑選，了解清潔後的使用順序及與面膜、乳霜的搭配。",
+    "heading": "安瓶和精華怎麼選？",
+    "summary": "安瓶和精華都可放在清潔與調理之後、乳霜之前。可先選一款符合當天需求的產品，從舒緩型安瓶或清爽保濕精華開始，再按產品說明決定用量與頻率。",
+    "productSlugs": ["azulene-cure-solution-ampoule", "cell-phyto-anti-wrinkle-serum"],
+    "article": {
+      "href": "/journal/ampoule-mask-routine",
+      "label": "安瓶、精華與面膜的保養順序"
+    }
+  }
+}

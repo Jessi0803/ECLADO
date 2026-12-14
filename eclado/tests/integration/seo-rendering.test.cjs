@@ -201,3 +201,33 @@ test('preview templates use isolated deployment configuration rather than reques
     for (const key of keys) if (saved[key] === undefined) delete process.env[key]; else process.env[key] = saved[key];
   }
 });
+
+test('category guides render in the initial HTML with an article and public product link', async () => {
+  const originalFetch = global.fetch;
+  global.fetch = async url => String(url).includes('/rest/v1/rpc/get_storefront_catalog')
+    ? Response.json({ products: [
+      { slug: 'perfect-cleansing-smoothie-balm', name_zh: '完美潔面卸妝膏', category: '清潔' },
+      { slug: 'enhancer-mild-cleanser', name_zh: '限定商品', category: '清潔', member_only: true },
+      { slug: 'azulene-cure-solution-ampoule', name_zh: '洋甘菊舒緩安瓶', category: '安瓶' },
+    ] })
+    : new Response(template);
+  try {
+    for (const [slug, product, article, heading] of [
+      ['cleansing', 'perfect-cleansing-smoothie-balm', 'double-cleansing-guide', '卸妝膏和潔面乳怎麼選？'],
+      ['ampoule-serum', 'azulene-cure-solution-ampoule', 'ampoule-mask-routine', '安瓶和精華怎麼選？'],
+    ]) {
+      const res = responseRecorder();
+      await shopPageHandler({ method: 'GET', query: { view: 'category', slug } }, res);
+      assert.equal(res.statusCode, 200);
+      assert.ok(res.body.includes(`rel="canonical" href="https://ecladotaiwan.com/shop/category/${slug}"`));
+      const section = res.body.match(/<section class="shop-category-guide".*?<\/section>/)?.[0];
+      assert.ok(section);
+      assert.ok(section.includes(`href="/products/${product}"`));
+      assert.ok(section.includes(`href="/journal/${article}"`));
+      assert.ok(section.includes(heading));
+      assert.doesNotMatch(section, /enhancer-mild-cleanser|限定商品/);
+    }
+  } finally {
+    global.fetch = originalFetch;
+  }
+});
