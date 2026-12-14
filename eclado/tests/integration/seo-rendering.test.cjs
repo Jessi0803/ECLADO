@@ -13,20 +13,21 @@ const {
 
 const template = '<!doctype html><html><head><title>Fallback</title></head><body><div id="root"></div><script src="/assets/main.js"></script></body></html>';
 
-test('SEO renderer places product content and metadata in initial HTML', () => {
+test('SEO renderer places product content and metadata in initial HTML', async () => {
   const product = {
     slug: 'test-toner', name: 'Test Toner', name_zh: '測試化妝水', description: '商品說明',
     category: '化妝水', series: 'Deep', size: '500ml', price: 1200, stock: 3,
     image_url: '/assets/test.png', features: ['保濕膚感'], ingredients: '玻尿酸', skin_type: '一般膚質',
   };
-  const html = injectSeoDocument(template, productSeo(product), renderProductBody(product));
+  const seo = await productSeo(product);
+  const html = injectSeoDocument(template, seo, await renderProductBody(product));
 
   assert.match(html, /<title>測試化妝水｜ECLADO<\/title>/);
   assert.match(html, /<meta name="description"/);
   assert.match(html, /<link rel="canonical" href="https:\/\/ecladotaiwan\.com\/products\/test-toner">/);
   assert.match(html, /<meta property="og:title"/);
   assert.match(html, /"@type":"Product"/);
-  assert.equal(productSeo(product).jsonLd[0].offers.price, 1200);
+  assert.equal(seo.jsonLd[0].offers.price, 1200);
   assert.match(html, /"@type":"BreadcrumbList"/);
   assert.match(html, /<h1>測試化妝水<\/h1>/);
   assert.match(html, /<h2>商品描述<\/h2><p>商品說明<\/p>/);
@@ -34,7 +35,7 @@ test('SEO renderer places product content and metadata in initial HTML', () => {
   assert.match(html, /<script src="\/assets\/main\.js"><\/script>/);
 });
 
-test('product breadcrumbs share the same category target in HTML and structured data', () => {
+test('product breadcrumbs share the same category target in HTML and structured data', async () => {
   const cases = [
     [{ category: '清潔' }, '清潔卸妝', '/shop/category/cleansing'],
     [{ category: '化妝水' }, '化妝水', '/shop/category/toner'],
@@ -54,19 +55,20 @@ test('product breadcrumbs share the same category target in HTML and structured 
 
   for (const [fields, name, path] of cases) {
     const product = { slug: 'test-product', name_zh: '測試商品', ...fields };
-    const nav = renderProductBody(product).match(/<nav [^>]+aria-label="麵包屑">.*?<\/nav>/)[0];
+    const nav = (await renderProductBody(product)).match(/<nav [^>]+aria-label="麵包屑">.*?<\/nav>/)[0];
     assert.ok(nav.includes(`<a href="${path}">${name}</a>`), JSON.stringify(fields));
-    const schema = productSeo(product).jsonLd.find(item => item['@type'] === 'BreadcrumbList');
+    const { jsonLd } = await productSeo(product);
+    const schema = jsonLd.find(item => item['@type'] === 'BreadcrumbList');
     assert.deepEqual(schema.itemListElement[1], {
       '@type': 'ListItem', position: 2, name, item: `https://ecladotaiwan.com${path}`,
     }, JSON.stringify(fields));
   }
 });
 
-test('product pages without a public offer keep breadcrumbs but omit Product markup', () => {
+test('product pages without a public offer keep breadcrumbs but omit Product markup', async () => {
   const product = { slug: 'ac-jet-ampoule', name_zh: '屏護舒緩安瓶' };
   for (const pricing of [{ price: 0 }, { price: 1200, is_pro_only: true }]) {
-    const { jsonLd } = productSeo({ ...product, ...pricing });
+    const { jsonLd } = await productSeo({ ...product, ...pricing });
     assert.deepEqual(jsonLd.map(schema => schema['@type']), ['BreadcrumbList']);
   }
 });

@@ -44,7 +44,8 @@ module.exports = async function handler(req, res) {
     return res.status(404).send(req.method === 'HEAD' ? '' : html);
   }
 
-  const html = injectSeoDocument(template, productSeo(product), renderProductBody(product));
+  const [seo, body] = await Promise.all([productSeo(product), renderProductBody(product)]);
+  const html = injectSeoDocument(template, seo, body);
   res.setHeader('Content-Type', 'text/html; charset=utf-8');
   return res.status(200).send(req.method === 'HEAD' ? '' : html);
 };

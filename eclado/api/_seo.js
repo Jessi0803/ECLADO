@@ -1,5 +1,4 @@
 const seriesDisplayNames = require('../src/domain/seriesDisplayNames.json');
-const { productBreadcrumbItems } = require('../src/domain/shopCategories.mjs');
 const fs = require('node:fs/promises');
 const path = require('node:path');
 
@@ -87,7 +86,8 @@ function breadcrumbSchema(items) {
   };
 }
 
-function renderProductBody(product) {
+async function renderProductBody(product) {
+  const { productBreadcrumbItems } = await import('../src/domain/shopCategories.mjs');
   const slug = String(product.slug || '').trim();
   const path = `/products/${encodeURIComponent(slug)}`;
   const nameZh = product.name_zh || product.nameZh || '';
@@ -110,7 +110,8 @@ function renderProductBody(product) {
   </article></main>`;
 }
 
-function productSeo(product) {
+async function productSeo(product) {
+  const { productBreadcrumbItems } = await import('../src/domain/shopCategories.mjs');
   const slug = String(product.slug || '').trim();
   const path = `/products/${encodeURIComponent(slug)}`;
   const nameZh = product.name_zh || product.nameZh || '';

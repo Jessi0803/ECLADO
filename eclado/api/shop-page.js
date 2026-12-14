@@ -2,8 +2,6 @@ const { absoluteUrl, escapeHtml, fetchStorefrontCatalog, injectSeoDocument, load
 
 const categorySeo = require('../src/data/shopCategorySeo.json');
 
-const { isProductInCategory, SHOP_CATEGORY_SLUGS } = require('../src/domain/shopCategories.mjs');
-
 const SERIES_SLUGS = {
   '清潔': 'cleansing', '微囊精萃': 'micro-essence', '院線組合': 'professional-kits', 'Air jet': 'air-jet',
   '急救安瓶': 'rescuer', '面膜': 'mask', Deep: 'deep', Extra: 'extra', Cell: 'cell', AC: 'ac',
@@ -30,8 +28,9 @@ function shopPage(title, route, products, intro, seo) {
 }
 
 
-function catalogPage(view, slug, products) {
+async function catalogPage(view, slug, products) {
   if (view === 'category') {
+    const { isProductInCategory, SHOP_CATEGORY_SLUGS } = await import('../src/domain/shopCategories.mjs');
     const category = Object.keys(SHOP_CATEGORY_SLUGS).find(key => SHOP_CATEGORY_SLUGS[key] === slug);
     if (category) return shopPage(category, `/shop/category/${slug}`, products.filter(product => isProductInCategory(product, category)),
       `瀏覽 ECLADO ${category}商品，查看產品特色、規格與專業保養資訊。`, categorySeo[slug]);
@@ -67,11 +66,11 @@ module.exports = async function handler(req, res) {
   const template = req.method === 'HEAD' ? null : loadStorefrontTemplate({ preferBundled: true });
   let page;
   try {
-    page = catalogPage(view, slug, await fetchStorefrontCatalog());
+    page = await catalogPage(view, slug, await fetchStorefrontCatalog());
   } catch (error) {
     console.error('[shop-page] catalog unavailable:', error.message);
     // Keep the React storefront available during a catalog fetch failure.
-    page = catalogPage(view, slug, []);
+    page = await catalogPage(view, slug, []);
   }
   return res.status(200).send(req.method === 'HEAD' ? '' : injectSeoDocument(await template, page.seo, page.body));
 };
