@@ -61,10 +61,16 @@ test('payment creation and renewal use only simulated bank/DB responses', async 
       attempts.push(body);
       return Response.json([]);
     }
-    if (target.endsWith('/rpc/claim_order_payment')) {
+    if (target.endsWith('/rpc/claim_order_payment') || target.endsWith('/rpc/claim_storefront_payment_attempt')) {
       if (authorization.claimed || authorization.created || body.p_payment_token !== authorization.token) return Response.json({}, {status:409});
       authorization.claimed = true;
+      if (body.p_method) instruction = { order_id:order.id, provider_order_no:authorization.provider_order_no,
+        payment_method:body.p_method, attempt_no:rotations+1, delivery_state:'preparing', payment_state:'initiated' };
       return Response.json({...order, provider_order_no:authorization.provider_order_no, attempt_no:rotations + 1});
+    }
+    if (target.endsWith('/rpc/settle_storefront_bank_receipt')) {
+      order.status='paid';
+      return Response.json({ outcome:'applied', order_status:'paid', first_application:true });
     }
     if (target.endsWith('/rpc/complete_order_payment_claim')) {
       if (body.p_success) authorization.created = true;
@@ -250,7 +256,10 @@ test('payment creation and renewal use only simulated bank/DB responses', async 
     await t.test('paid bank transaction stops renewal', async () => {
       reset();
       bankStatus = '1M400';
-      assert.equal((await request('retry-payment')).ok, false);
+      const result = await request('retry-payment');
+      assert.equal(result.ok, false);
+      assert.equal(result.code, 'PAYMENT_RECEIPT_CONFIRMED');
+      assert.equal(result.paymentState, 'paid');
       assert.equal(rotations, 0);
       assert.equal(creates, 0);
       assert.equal(order.status, 'paid');

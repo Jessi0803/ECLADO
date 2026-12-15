@@ -18,6 +18,7 @@ export async function fetchAdminOrdersPage({ page, status, inventory, search }, 
     ...data,
     orders: data.orders.map(row => ({
       ...normalizeOrder(row), memberNote: row.member_note || '', inventoryState: row.inventory_state ?? null,
+      refundAttention: row.refund_attention ?? null,
     })),
   };
 }

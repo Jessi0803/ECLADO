@@ -129,6 +129,55 @@ test('order email accepts Payment API secret only for the opted-in email endpoin
   assert.equal(res.statusCode, 200);
 });
 
+test('order email discards retired review and refund notices from an older payment worker', async t => {
+  const originalEnv = { PAYMENT_NOTIFY_SECRET: process.env.PAYMENT_NOTIFY_SECRET };
+  process.env.PAYMENT_NOTIFY_SECRET = 'payment-api-email-secret';
+  t.after(() => restoreEnv(originalEnv));
+  const fetch = t.mock.method(global, 'fetch', () => assert.fail('Retired notices should not call Resend'));
+  for (const kind of ['review','refund_complete']) {
+    const res = createRes();
+    await orderEmail({
+      method: 'POST',
+      headers: { 'x-eclado-payment-secret': 'payment-api-email-secret' },
+      body: { type: `payment_followup_${kind}`, email: 'buyer@example.com', orderId: 'ECL-OLD-NOTICE',
+        messageKey: `${kind}/ECL-OLD-NOTICE` },
+    }, res);
+    assert.equal(res.statusCode, 410);
+  }
+  assert.equal(fetch.mock.callCount(), 0);
+});
+
+test('the payment resume email points to the original order and names the action', async t => {
+  const originalEnv = {
+    PAYMENT_NOTIFY_SECRET: process.env.PAYMENT_NOTIFY_SECRET,
+    RESEND_API_KEY: process.env.RESEND_API_KEY,
+  };
+  process.env.PAYMENT_NOTIFY_SECRET = 'payment-api-email-secret';
+  process.env.RESEND_API_KEY = 'test-resend-key';
+  t.after(() => restoreEnv(originalEnv));
+  const lookupUrl = 'https://ecladotaiwan.com/order-lookup?lookup=ABCDE-12345';
+  t.mock.method(global, 'fetch', async (url, options) => {
+    if (String(url).includes('/rest/v1/orders')) return textJsonResponse(200, [{ order_source: 'online' }]);
+    assert.equal(url, 'https://api.resend.com/emails');
+    assert.equal(options.headers['Idempotency-Key'], 'storefront-followup/resume/ECL-RESUME');
+    const body = JSON.parse(options.body);
+    assert.equal(body.subject, 'ECLADO 原訂單可繼續付款｜ECL-RESUME');
+    assert.ok(body.text.includes('銀行已確認原付款單終止。請在付款期限內回到原訂單，點選「繼續原訂單付款」。'));
+    assert.ok(body.text.includes(lookupUrl));
+    assert.ok(body.text.includes('ABCDE-12345'));
+    return textJsonResponse(200, { id: 'email_resume_001' });
+  });
+  const res = createRes();
+  await orderEmail({
+    method: 'POST',
+    headers: { 'x-eclado-payment-secret': 'payment-api-email-secret' },
+    body: { type: 'payment_followup_resume', email: 'buyer@example.com', orderId: 'ECL-RESUME',
+      lookupUrl, lookupCode: 'ABCDE-12345', messageKey: 'resume/ECL-RESUME' },
+  }, res);
+  assert.equal(res.statusCode, 200);
+  assert.equal(res.jsonBody.id, 'email_resume_001');
+});
+
 test('order email sends shipment notice with tracking link', async () => {
   const originalFetch = global.fetch;
   const originalEnv = {

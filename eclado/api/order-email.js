@@ -80,6 +80,12 @@ function textForShipment({ orderId, orderIds, tracking, memberName }) {
 }
 
 function buildEmail({ type = 'order_placed', orderId, orderIds, total, tracking, memberName, lookupCode, lookupUrl, paymentDueAt }) {
+  if (type === 'payment_followup_resume') {
+    const title = '原訂單可繼續付款';
+    return { subject:`ECLADO ${title}｜${orderId}`, text:[title, `訂單編號：${orderId}`, '',
+      '銀行已確認原付款單終止。請在付款期限內回到原訂單，點選「繼續原訂單付款」。',
+      lookupCode ? `訪客查詢碼：${lookupCode}` : '', lookupUrl || '', '', 'ECLADO Taiwan'].join('\n') };
+  }
   if (type === 'shipment') {
     return {
       subject: Array.isArray(orderIds) && orderIds.length > 1
@@ -108,7 +114,14 @@ module.exports = async function handler(req, res) {
     return res.status(authorization.status).json({ error: authorization.error });
   }
 
-  const { email, orderId, orderIds, type, total, tracking, memberName, lookupCode, lookupUrl, paymentDueAt } = req.body || {};
+  const { email, orderId, orderIds, type, total, tracking, memberName, lookupCode, lookupUrl, paymentDueAt, messageKey } = req.body || {};
+  if (type === 'payment_followup_review' || type === 'payment_followup_refund_complete') {
+    return res.status(410).json({ error: 'This payment notice has been retired' });
+  }
+  const followup = type === 'payment_followup_resume';
+  if (followup && (authorization.kind !== 'payment-api' || !/^[a-z_]+\/[A-Za-z0-9_-]{1,50}$/.test(messageKey || ''))) {
+    return res.status(403).json({ error:'Invalid payment followup notice' });
+  }
   const apiKey = process.env.RESEND_API_KEY;
   const from = process.env.ORDER_EMAIL_FROM || DEFAULT_FROM;
 
@@ -126,6 +139,7 @@ module.exports = async function handler(req, res) {
     headers: {
       Authorization: `Bearer ${apiKey}`,
       'Content-Type': 'application/json',
+      ...(followup ? { 'Idempotency-Key':`storefront-followup/${messageKey}` } : {}),
     },
     body: JSON.stringify({
       from,

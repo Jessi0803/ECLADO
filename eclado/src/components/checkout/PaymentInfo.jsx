@@ -35,6 +35,9 @@ export default function PaymentInfo({
   const canPay = paymentState === 'pending';
   const stateMessage = {
     paid: '此筆訂單已完成付款，不需要再次付款。',
+    settling: '銀行已確認付款，訂單正在更新，請勿再次付款。',
+    payment_review: '已收到銀行的收款確認，付款資料正在核對，請勿再次付款。',
+    payment_unverified: '原訂單已保留。若帳務顯示扣款，請提供訂單編號給客服協助核對。',
     expired: '付款期限已過，此訂單已取消，無法重新付款。',
     cancelled: '此筆訂單已取消，無法重新付款。',
     failed: '付款尚未完成，訂單仍為你保留。你可以再次確認付款狀態，繼續完成原訂單。',

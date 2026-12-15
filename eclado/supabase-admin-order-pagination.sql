@@ -80,6 +80,27 @@ language sql stable set search_path = '' as $$
     or strpos(lower(concat_ws(' ',o.id,o.member,o.email,o.phone,o.tracking)),lower(btrim(search))) > 0;
 $$;
 
+create or replace function public._admin_order_refund_attention(p_order_id text)
+returns text language plpgsql stable set search_path = '' as $$
+declare priority integer;
+begin
+  if to_regclass('public.storefront_payment_refunds') is null then return null; end if;
+
+  select min(case
+    when r.state in ('failed','returning') or to_jsonb(r) ->> 'bank_observation' is not null then 1
+    when r.state='pending' then 2
+    else 3 end) into priority
+  from public.storefront_payment_refunds r
+  where r.state<>'complete' and r.order_id in (
+    select p_order_id
+    union all
+    select case when e.order_id=p_order_id then e.replacement_order_id else e.order_id end
+    from public.storefront_payment_exceptions e where p_order_id in (e.order_id,e.replacement_order_id)
+  );
+  return case priority when 1 then 'review' when 2 then 'pending' when 3 then 'processing' end;
+end;
+$$;
+
 create or replace function public.get_admin_orders_page(p_page integer default 1, p_page_size integer default 50,
   p_status text default 'all', p_inventory text default 'all', p_search text default '')
 returns jsonb language plpgsql stable security definer set search_path = '' as $$
@@ -108,7 +129,9 @@ begin
     'statusCounts',jsonb_build_object('awaiting_confirm',(select count(*) from base where status='awaiting_confirm'),'unpaid',(select count(*) from base where status='unpaid')),
     'inventoryCounts',jsonb_build_object('eligible',(select count(*) from by_status where inventory_eligible),
       'in_stock',(select count(*) from by_status where inventory_state='in_stock'),'backordered',(select count(*) from by_status where inventory_state='backordered')),
-    'orders',coalesce((select jsonb_agg(to_jsonb(r) - 'inventory_eligible' order by r.created_at desc,r.id desc) from page_rows r),'[]'::jsonb)
+    'orders',coalesce((select jsonb_agg((to_jsonb(r) - 'inventory_eligible') || jsonb_build_object('refund_attention',
+      case when r.order_source<>'historical_manual' then public._admin_order_refund_attention(r.id) end)
+      order by r.created_at desc,r.id desc) from page_rows r),'[]'::jsonb)
   ) into result from totals t;
   return result;
 end;
@@ -176,6 +199,7 @@ $$;
 revoke all on function public._admin_order_quantity(jsonb) from public,anon,authenticated;
 revoke all on function public._admin_order_inventory_state(text,text,text,jsonb) from public,anon,authenticated;
 revoke all on function public._admin_order_list_rows(text) from public,anon,authenticated;
+revoke all on function public._admin_order_refund_attention(text) from public,anon,authenticated;
 revoke all on function public.get_admin_orders_page(integer,integer,text,text,text) from public,anon;
 revoke all on function public.get_admin_order_detail(text) from public,anon;
 grant execute on function public.get_admin_orders_page(integer,integer,text,text,text) to authenticated;

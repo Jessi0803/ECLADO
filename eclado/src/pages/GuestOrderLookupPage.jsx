@@ -11,6 +11,7 @@ import {
   saveGuestOrderSession,
 } from '../services/guestOrderSession.js';
 import { savePendingPayment } from '../services/pendingPayment.js';
+import StorefrontPaymentReview from '../components/checkout/StorefrontPaymentReview.jsx';
 
 function paymentDeadlineFromIso(value) {
   const date = new Date(value || '');
@@ -208,6 +209,7 @@ export default function GuestOrderLookupPage({ setPage }) {
       if (!saved) throw new Error('瀏覽器無法保存新的付款資訊');
       window.location.assign(retry.paymentLink);
     } catch (retryError) {
+      if (retryError?.paymentState) setResult(current => ({ ...current, paymentState:retryError.paymentState }));
       setError(retryError?.message || '暫時無法繼續付款，請稍後再試。');
       setLoading(false);
     }
@@ -330,7 +332,10 @@ export default function GuestOrderLookupPage({ setPage }) {
                   {instruction?.payment_due_at && result.paymentState === 'pending' && <div style={{ fontSize:11, color:'var(--dark)', lineHeight:1.6 }}>付款期限：{formatDateTime(instruction.payment_due_at)}</div>}
                   {canResumePayment && <button type="button" onClick={openPayment} style={{ width:'100%', marginTop:16, border:'none', background:'var(--black)', color:'var(--white)', padding:'12px 14px', fontFamily:'inherit', fontSize:12, letterSpacing:'0.08em', cursor:'pointer' }}>查看付款資訊／繼續付款</button>}
                   {canRetryPayment && <button type="button" disabled={loading} onClick={retryPayment} style={{ width:'100%', marginTop:16, border:'none', background:'var(--black)', color:'var(--white)', padding:'12px 14px', fontFamily:'inherit', fontSize:12, letterSpacing:'0.08em', cursor:loading ? 'wait' : 'pointer', opacity:loading ? 0.65 : 1 }}>{loading ? '正在確認付款狀態…' : result.paymentState === 'link_expired' ? '繼續付款' : '重新付款'}</button>}
-                  {!canResumePayment && ['expired', 'cancelled'].includes(result.paymentState) && <p style={{ marginTop:12, fontSize:11, color:'#8a3c2c', lineHeight:1.6 }}>訂單付款期限已過。如仍需購買，請重新下單。</p>}
+                  {!canResumePayment && ['expired', 'cancelled'].includes(result.paymentState) && <p style={{ marginTop:12, fontSize:11, color:'#8a3c2c', lineHeight:1.6 }}>訂單付款期限已過。如已付款，可查看付款核對進度。</p>}
+                  {['pending','failed','link_expired','settling','payment_review','payment_unverified','expired','cancelled'].includes(result.paymentState) && (
+                    <StorefrontPaymentReview key={order.id} access={{ orderNo:order.id,guestAccessToken:result.guestAccessToken }} setPage={setPage} />
+                  )}
                 </div>
 
                 <div style={{ background:'var(--white)', border:'1px solid var(--light)', padding:22 }}>

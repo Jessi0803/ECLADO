@@ -4,6 +4,7 @@
   "cleanUrls": true,
   "trailingSlash": false,
   "functions": {
+    "api/review-storefront-payments.js": { "maxDuration": 60 },
     "api/remind-abandoned-carts.js": { "maxDuration": 120 },
     "api/course-page.js": { "includeFiles": "dist/index.html" },
     "api/course-invitation.js": { "includeFiles": "dist/index.html" },
@@ -12,6 +13,7 @@
     "api/shop-page.js": { "includeFiles": "dist/index.html" }
   },
   "crons": [
+    { "path": "/api/review-storefront-payments", "schedule": "*/5 * * * *" },
     { "path": "/api/remind-abandoned-carts", "schedule": "*/10 * * * *" },
     {
       "path": "/api/cancel-expired-orders",

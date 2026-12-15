@@ -1,4 +1,4 @@
-import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import CheckoutField from '../components/checkout/CheckoutField.jsx';
 import CheckoutOrderSummary from '../components/checkout/CheckoutOrderSummary.jsx';
 import ProductRecommendations from '../components/product/ProductRecommendations.jsx';
@@ -55,7 +55,14 @@ function rememberCheckoutOrder(orderNo) {
   window.history.replaceState({ ...window.history.state, checkoutPaymentOrderNo: orderNo }, '');
 }
 
-export default function CheckoutPage({ cart, cartReady = true, checkoutPaymentOrderNo, onCartPurchased, setCart, setPage, user, promotions = [], products = [] }) {
+export default function CheckoutPage({ cart:storeCart, cartReady = true, checkoutPaymentOrderNo, checkoutReplacement,
+  onCartPurchased, setCart, setPage, user, promotions = [], products = [] }) {
+  const checkoutScope = checkoutReplacement?.originalOrderNo || '';
+  const replacementCart = useMemo(() => checkoutReplacement?.items.filter(item => item.line_type !== 'gift').map(item => ({
+    ...item,id:Number(item.product_id || item.id),variantId:item.variant_id || item.variantId || '',
+    nameZh:item.nameZh || item.name,price:Number(item.unit_price ?? item.price),
+  })), [checkoutReplacement]);
+  const cart = replacementCart || storeCart;
   const isLineEmail = user?.email?.startsWith('line.');
   const [step, setStep] = useState(1);
   const [form, setForm] = useState({
@@ -76,7 +83,7 @@ export default function CheckoutPage({ cart, cartReady = true, checkoutPaymentOr
   );
   const [invoiceError, setInvoiceError] = useState('');
   const [orderNo, setOrderNo] = useState('');
-  const [paymentMethod, setPaymentMethod] = useState('atm');
+  const [paymentMethod, setPaymentMethod] = useState(checkoutReplacement?.method || 'atm');
   const [fulfillmentMethod, setFulfillmentMethod] = useState(FULFILLMENT_DELIVERY);
   const [paymentResult, setPaymentResult] = useState(null);
   const [paymentSnapshot, setPaymentSnapshot] = useState(null);
@@ -85,13 +92,14 @@ export default function CheckoutPage({ cart, cartReady = true, checkoutPaymentOr
   const [paymentState, setPaymentState] = useState('pending');
   const checkoutOwner = user?.uid || 'guest';
   const [storedPayment] = useState(() => {
+    if (checkoutReplacement && !checkoutPaymentOrderNo) return null;
     const payment = getPendingPayment(checkoutPaymentOrderNo);
     if (!payment || (payment.checkoutOwner && payment.checkoutOwner !== checkoutOwner)) return null;
     if (checkoutPaymentOrderNo === '' && !isCheckoutPaymentUnconfirmed(payment)) return null;
     return payment;
   });
   const activePayment = useRef(storedPayment);
-  const [initialOrderRequest] = useState(() => getCheckoutRequest(user?.uid));
+  const [initialOrderRequest] = useState(() => getCheckoutRequest(user?.uid,checkoutScope));
   const [restoringPayment, setRestoringPayment] = useState(!!storedPayment && !initialOrderRequest);
   const [recoveringOrder, setRecoveringOrder] = useState(!!initialOrderRequest);
   const [orderRecoveryError, setOrderRecoveryError] = useState('');
@@ -259,22 +267,22 @@ export default function CheckoutPage({ cart, cartReady = true, checkoutPaymentOr
   }
 
   function finishOrderCheckout(payment, purchasedItems = []) {
-    if (payment.checkoutRequestKey && getCheckoutRequest(user?.uid)?.key === payment.checkoutRequestKey) {
-      clearCheckoutRequest(user?.uid);
+    if (payment.checkoutRequestKey && getCheckoutRequest(user?.uid,checkoutScope)?.key === payment.checkoutRequestKey) {
+      clearCheckoutRequest(user?.uid,checkoutScope);
     }
-    if (!purchasedItems.length) return;
+    if (!purchasedItems.length || checkoutReplacement) return;
     if (onCartPurchased) onCartPurchased(purchasedItems);
     else setCart(previous => removePurchasedItems(previous, purchasedItems));
   }
 
-  async function restorePayment(savedPayment = activePayment.current, { background = false } = {}) {
+  async function restorePayment(savedPayment = activePayment.current, { background = false, resume = true } = {}) {
     if (!savedPayment) return;
     if (!background) {
       setRestoringPayment(true);
       setPaymentError('');
     }
     try {
-      const result = await querySinopacPayment(savedPayment);
+      const result = await querySinopacPayment({ ...savedPayment, resume });
       if (!recoveryMounted.current) return;
       const gatewayState = getPaymentResultStatus(result.response);
       const deadlineTime = new Date(
@@ -505,7 +513,7 @@ export default function CheckoutPage({ cart, cartReady = true, checkoutPaymentOr
       createdPayment = {
         orderNo: authoritativeOrderNo,
         checkoutOwner,
-        checkoutRequestKey: getCheckoutRequest(user?.uid)?.key,
+        checkoutRequestKey: getCheckoutRequest(user?.uid,checkoutScope)?.key,
         checkoutIncomplete: true,
         paymentToken: authoritativeOrder.paymentToken,
         amount: authoritativeOrder.payment_amount,
@@ -541,6 +549,8 @@ export default function CheckoutPage({ cart, cartReady = true, checkoutPaymentOr
         qrCodeStatus: 'Y',
         Param1: authoritativeOrderNo,
         checkoutTrace: checkoutAttempt.trace,
+        ...(checkoutReplacement ? { replacement:{ originalOrderNo:checkoutReplacement.originalOrderNo,
+          token:checkoutReplacement.token,provider:checkoutReplacement.provider } } : {}),
       };
       if (method.choosePay) payload.choosePay = method.choosePay;
 
@@ -601,7 +611,7 @@ export default function CheckoutPage({ cart, cartReady = true, checkoutPaymentOr
           hydrateStoredPayment(payment, error.code === 'PAYMENT_RETRY_AVAILABLE' ? 'retry_available' : 'initiated');
         } else {
           hydrateStoredPayment(createdPayment, 'error');
-          if (error.name === 'AbortError' || error.code === 'PAYMENT_CONFIRMING') {
+          if (['AbortError', 'TypeError'].includes(error.name) || error.code === 'PAYMENT_CONFIRMING') {
             void restorePayment(createdPayment, { background:true });
           }
         }
@@ -611,7 +621,7 @@ export default function CheckoutPage({ cart, cartReady = true, checkoutPaymentOr
   }
 
   async function recoverPendingOrder() {
-    const request = getCheckoutRequest(user?.uid);
+    const request = getCheckoutRequest(user?.uid,checkoutScope);
     if (!request || orderRecoveryRef.current) return;
     orderRecoveryRef.current = true;
     setRecoveringOrder(true);
@@ -685,6 +695,10 @@ export default function CheckoutPage({ cart, cartReady = true, checkoutPaymentOr
       return;
     }
     if (step !== 2) return;
+    if (checkoutReplacement && checkoutReplacement.owner !== checkoutOwner) {
+      setPaymentError('請使用原訂單的會員或訪客身分重新進入結帳。');
+      return;
+    }
     if (!PAYMENT_ENABLED) {
       setPaymentError('測試環境尚未啟用隔離付款服務，不會建立訂單或連線正式金流。');
       return;
@@ -750,7 +764,7 @@ export default function CheckoutPage({ cart, cartReady = true, checkoutPaymentOr
         return;
       }
       setPriceReview(null);
-      const checkoutRequest = prepareCheckoutRequest(user?.uid);
+      const checkoutRequest = prepareCheckoutRequest(user?.uid,checkoutScope,checkoutReplacement);
       checkoutAttempt.record('order_requested');
       const authoritativeOrder = await createAuthoritativeOrder({
           items: cart.map(item => {
@@ -793,7 +807,7 @@ export default function CheckoutPage({ cart, cartReady = true, checkoutPaymentOr
       setWalletRevision(r=>r+1);
       errorAttemptRef.current = { attempt: checkoutAttempt, details: checkoutErrorDetails(err) };
       setPaymentError(message);
-      if (!createdOrderNo && getCheckoutRequest(user?.uid) && !isDefiniteOrderRejection(err)) {
+      if (!createdOrderNo && getCheckoutRequest(user?.uid,checkoutScope) && !isDefiniteOrderRejection(err)) {
         setOrderRecoveryError('訂單狀態尚未確認，請先重新確認原訂單，暫勿重新下單。');
       }
     } finally {
@@ -842,7 +856,12 @@ export default function CheckoutPage({ cart, cartReady = true, checkoutPaymentOr
         if (payment.method !== 'atm') window.location.assign(result.paymentLink);
       } catch (error) {
         if (!recoveryMounted.current) return;
-        if (error.attemptNo) {
+        if (error.paymentState && activePayment.current) {
+          const payment = { ...activePayment.current, paymentLink:'', response:{}, linkExpiresAt:'' };
+          if (error.paymentState === 'paid') clearPendingPayment(orderNo);
+          else savePendingPayment(payment);
+          hydrateStoredPayment(payment, error.paymentState);
+        } else if (error.attemptNo) {
           const payment = { ...activePayment.current, attemptNo:error.attemptNo, checkoutIncomplete:true,
             paymentLink:'', response:{}, linkExpiresAt:'' };
           savePendingPayment(payment);
@@ -885,7 +904,7 @@ export default function CheckoutPage({ cart, cartReady = true, checkoutPaymentOr
 
         <div style={{ maxWidth:520, margin:'0 auto', textAlign:'center' }}>
           <div style={{ width:56, height:56, border:'1px solid var(--black)', borderRadius:'50%', display:'flex', alignItems:'center', justifyContent:'center', margin:'0 auto 20px', fontSize:22 }}>✓</div>
-          <h2 style={{ fontFamily:'var(--font-display)', fontSize:30, fontWeight:300, marginBottom:10 }}>{({ pending: '請完成付款', paid: '付款成功', failed: '付款未完成', link_expired: '付款連結已到期', expired: '付款期限已過', cancelled: '訂單已取消', error: '付款狀態待確認' })[paymentState] || '付款狀態待確認'}</h2>
+          <h2 style={{ fontFamily:'var(--font-display)', fontSize:30, fontWeight:300, marginBottom:10 }}>{({ pending: '請完成付款', paid: '付款成功', settling: '銀行已確認付款，訂單更新中', payment_review: '付款已收到，正在核對訂單', payment_unverified: '暫無可核對的付款資料', failed: '付款未完成', link_expired: '付款連結已到期', expired: '付款期限已過', cancelled: '訂單已取消', error: '付款狀態待確認' })[paymentState] || '付款狀態待確認'}</h2>
           <p style={{ fontSize:13, color:'var(--dark)', marginBottom:26 }}>訂單編號：<strong style={{ color:'var(--dark)', letterSpacing:'0.06em', fontFamily:'var(--font-display)', fontVariantNumeric:'tabular-nums' }}>{orderNo}</strong></p>
         </div>
 
@@ -903,9 +922,9 @@ export default function CheckoutPage({ cart, cartReady = true, checkoutPaymentOr
             />
             {paymentError && <p role="alert" style={{ color:'#8a3c2c', fontSize:12, lineHeight:1.7 }}>{paymentError}</p>}
 
-            {['error', 'initiated'].includes(paymentState) && (
+            {['error', 'initiated', 'settling', 'payment_review', 'payment_unverified'].includes(paymentState) && (
               <div style={{ display:'grid', gap:10 }}>
-                <button type="button" onClick={() => restorePayment()} style={{ background:'var(--black)', color:'var(--white)', border:'none', padding:'12px 18px', cursor:'pointer', fontFamily:'var(--font-body)', fontSize:12, letterSpacing:'0.12em' }}>
+                <button type="button" onClick={() => restorePayment(activePayment.current, { resume:false })} style={{ background:'var(--black)', color:'var(--white)', border:'none', padding:'12px 18px', cursor:'pointer', fontFamily:'var(--font-body)', fontSize:12, letterSpacing:'0.12em' }}>
                   重新查詢付款狀態
                 </button>
                 <button type="button" onClick={startNewOrder} style={{ background:'transparent', color:'var(--dark)', border:'none', padding:'8px 0', cursor:'pointer', fontFamily:'var(--font-body)', fontSize:12, textDecoration:'underline', textUnderlineOffset:3 }}>
@@ -975,6 +994,9 @@ export default function CheckoutPage({ cart, cartReady = true, checkoutPaymentOr
           <p>{recoveringOrder ? '正在確認上一筆訂單，請稍候…' : orderRecoveryError}</p>
           {!recoveringOrder && <button type="button" onClick={recoverPendingOrder} style={{ border:'1px solid var(--black)', background:'var(--white)', color:'var(--black)', padding:'12px 16px', cursor:'pointer', fontFamily:'var(--font-body)' }}>重新確認訂單狀態</button>}
         </section>}
+        {checkoutReplacement && <p className="payment-method-name" style={{ marginBottom:16 }}>
+          承接原訂單 {checkoutReplacement.originalOrderNo}。請確認最新價格與配送資訊{!user?.uid && '，並使用原訂單的手機與 Email'}。
+        </p>}
         <form onSubmit={handleNext}>
           <div className="gcheckout gcheckout-flow">
             <div className="checkout-summary-column">
@@ -986,7 +1008,7 @@ export default function CheckoutPage({ cart, cartReady = true, checkoutPaymentOr
                 user={user}
                 fulfillmentMethod={paymentSummary?.fulfillmentMethod || fulfillmentMethod}
               />
-              {!recoveringCheckoutPayment && <ProductRecommendations sources={cart} products={products} cart={cart} user={user} compact
+              {!checkoutReplacement && !recoveringCheckoutPayment && <ProductRecommendations sources={cart} products={products} cart={cart} user={user} compact
                 disabled={submitting || couponState.loading}
                 onAdd={product => {
                   if (submittingRef.current || couponState.loading || !isRecommendationProductAvailable(product, user)) return;
@@ -1097,7 +1119,7 @@ export default function CheckoutPage({ cart, cartReady = true, checkoutPaymentOr
                     </button>
                   )}
                   {paymentError && paymentState !== 'retry_available' && <p role="alert" style={{ fontSize:12, color:'#c0392b', lineHeight:1.6 }}>{paymentError}</p>}
-                  <button type="button" disabled={submitting} onClick={() => restorePayment()}
+                  <button type="button" disabled={submitting} onClick={() => restorePayment(activePayment.current, { resume:false })}
                     style={{ border:'1px solid var(--black)', background:'var(--white)', color:'var(--black)', padding:'12px 16px', cursor:submitting ? 'wait' : 'pointer', fontFamily:'var(--font-body)', fontSize:12 }}>
                     查看訂單狀態
                   </button>
@@ -1253,7 +1275,8 @@ export default function CheckoutPage({ cart, cartReady = true, checkoutPaymentOr
                     {rewardCredit.error&&<p role="alert" className="reward-message">{rewardCredit.error}</p>}<p className="reward-note">師資返饋金僅可折抵商品金額，可與購物金一起使用，結帳時仍需支付至少 NT$1。</p>
                   </div>}
 
-                  <PaymentMethodOptions value={paymentMethod} onChange={setPaymentMethod} />
+                  {checkoutReplacement ? <p className="payment-method-name">付款方式　{PAYMENT_METHODS[paymentMethod]?.label}</p>
+                    : <PaymentMethodOptions value={paymentMethod} onChange={setPaymentMethod} />}
 
                   <div style={{ background:'#fffbf0', border:'1px solid #e8d9b0', padding:'12px 14px', fontSize:11, color:'#5a4a1e', lineHeight:1.85, marginBottom:10 }}>
                     ⚠ <strong>退貨說明</strong>：本訂單商品為個人衛生用品，依《消費者保護法》第 19 條之 1，<strong>已拆封商品不適用七天猶豫期退貨</strong>。未拆封商品自收到次日起 7 日內可申請退貨（運費由消費者負擔）。如有品質瑕疵，不限拆封與否均可退換（運費由本公司負擔）。詳見<a href="/info" style={{ color:'#5a4a1e' }}>退換貨政策</a>。

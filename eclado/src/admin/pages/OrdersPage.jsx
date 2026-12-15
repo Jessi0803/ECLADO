@@ -10,6 +10,7 @@ import OrderMemberAssignmentDialog from '../components/OrderMemberAssignmentDial
 import OrderPrintPreview from '../components/OrderPrintPreview.jsx';
 import OrderStatusHistory from '../components/OrderStatusHistory.jsx';
 import PaymentDiagnostics from '../components/PaymentDiagnostics.jsx';
+import StorefrontPaymentFollowups from '../components/StorefrontPaymentFollowups.jsx';
 import usePanelHistory from '../hooks/usePanelHistory.js';
 import { shipShippingGroup } from '../../services/shippingGroups.js';
 import { getAssistedLink,assistedLink } from '../../services/assistedOrders.js';
@@ -19,7 +20,6 @@ import { ADMIN_ORDER_PAGE_SIZE, fetchAdminOrdersPage, fetchAdminOrderDetail, fet
 import { INVENTORY_ACTIVE_STATUSES, getOrderInventoryState } from '../domain/orderInventory.js';
 
 const ORDER_ACTION_STYLE = { padding: '8px 14px', border: '1px solid var(--border)', background: 'var(--white)', color: 'var(--dark)', fontSize: 12, cursor: 'pointer' };
-
 function getPaymentMethodLabel(method) {
   return PAYMENT_METHODS[method]?.label || '—';
 }
@@ -173,6 +173,12 @@ function ReturnConfirmation({ order, trigger, onCancel, onConfirm }) {
   );
 }
 
+const refundAttentionLabels = {
+  pending: '重複收款・待退款',
+  processing: '退款處理中',
+  review: '退款待核對',
+};
+
 export default function Orders({ refreshVersion = 0, persistOrderPatch: persistOrderPatchRemote, onSaveInvoiceNumber, onDeleteCancelledOrder, onCancelHistoricalOrder, onAssignGuestOrder, defaultFilter = 'all', focusOrderId = '', backToMember = null, onOpenMember, onClearCrossLink, onCreateAssistedOrder, canWriteOrders = false, canConfirmPayments = false }) {
   const [assistedUrl,setAssistedUrl] = useState('');
   const [assistedRecord,setAssistedRecord] = useState(null);
@@ -183,6 +189,7 @@ export default function Orders({ refreshVersion = 0, persistOrderPatch: persistO
   const [detailLoading, setDetailLoading] = useState(false);
   const [detailError, setDetailError] = useState('');
   const [revision, setRevision] = useState(0);
+  const [listRevision, setListRevision] = useState(0);
   const [pageIndex, setPageIndex] = useState(1);
   const [searchInput, setSearchInput] = useState('');
   const [search, setSearch] = useState('');
@@ -241,7 +248,7 @@ export default function Orders({ refreshVersion = 0, persistOrderPatch: persistO
     return () => clearTimeout(timer);
   }, [searchInput, search]);
 
-  const queryKey = JSON.stringify([pageIndex, filter, stockFilter, search, refreshVersion, revision]);
+  const queryKey = JSON.stringify([pageIndex, filter, stockFilter, search, refreshVersion, revision, listRevision]);
   useEffect(() => {
     const controller = new AbortController();
     fetchAdminOrdersPage({ page: pageIndex, status: filter, inventory: stockFilter, search }, controller.signal)
@@ -925,7 +932,14 @@ export default function Orders({ refreshVersion = 0, persistOrderPatch: persistO
                   <td data-label="付款方式" style={{ padding: '13px 14px', fontSize: 12, color: o.paymentMethod ? 'var(--dark)' : 'var(--light)', fontWeight: 500, whiteSpace: 'nowrap' }}>
                     {o.orderSource === 'historical_manual' ? '不適用' : getPaymentMethodLabel(o.paymentMethod)}
                   </td>
-                  <td data-label="付款狀態" style={{ padding: '13px 14px' }}>{o.orderSource === 'historical_manual' ? <span style={{ fontSize:11, color:'var(--mid)' }}>不適用</span> : <PaymentStateBadge state={o.paymentState} />}</td>
+                  <td data-label="付款狀態" style={{ padding: '13px 14px' }}>
+                    {o.orderSource === 'historical_manual' ? <span style={{ fontSize:11, color:'var(--mid)' }}>不適用</span> : <>
+                      <PaymentStateBadge state={o.paymentState} />
+                      {o.refundAttention && <span className="order-refund-attention" data-state={o.refundAttention}>
+                        {refundAttentionLabels[o.refundAttention]}
+                      </span>}
+                    </>}
+                  </td>
                   <td data-label="庫存" style={{ padding: '13px 14px' }}>
                     {getOrderInventoryState(o) === 'backordered' && <span style={{ fontSize: 11, fontWeight: 500, color: 'var(--gold)', background: 'oklch(0.82 0.12 80 / 0.12)', padding: '3px 8px', whiteSpace: 'nowrap' }}>含待補</span>}
                     {getOrderInventoryState(o) === 'in_stock' && <span style={{ fontSize: 11, fontWeight: 500, color: 'var(--green)', background: 'oklch(0.65 0.18 145 / 0.10)', padding: '3px 8px', whiteSpace: 'nowrap' }}>現貨</span>}
@@ -972,6 +986,9 @@ export default function Orders({ refreshVersion = 0, persistOrderPatch: persistO
             </div>
             <button type="button" onClick={() => setPrintOrder(selected)} style={{ flex:'0 0 auto', padding:'8px 12px', border:'1px solid var(--dark)', background:'var(--white)', color:'var(--dark)', fontSize:11, whiteSpace:'nowrap' }}>列印訂單</button>
           </div>
+          {selected.orderSource !== 'historical_manual' && <StorefrontPaymentFollowups key={'refunds:'+selected.id}
+            orderId={selected.id} revision={revision} refreshVersion={refreshVersion}
+            canRecord={canConfirmPayments} openOrder={openDetail} onRefundSaved={() => setListRevision(value => value + 1)} />}
           <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12, marginBottom: 20 }}>
             <div><div style={{ fontSize: 11, color: 'var(--mid)', marginBottom: 4 }}>訂購人</div>{selected.user_id && onOpenMember && selected.linkedMemberExists
               ? <button type="button" onClick={() => onOpenMember(selected.user_id, selected.id)} style={{ background: 'none', border: 'none', padding: 0, fontSize: 13, color: 'var(--blue)', textDecoration: 'underline', textUnderlineOffset: 3, cursor: 'pointer', textAlign: 'left' }}>{selected.member}</button>

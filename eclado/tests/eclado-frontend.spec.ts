@@ -2223,8 +2223,11 @@ test('訪客可查看已出貨訂單與順豐托運資訊，已付款後不顯�
 });
 
 test('訪客逾期或已取消訂單不可重新付款或建立第二張付款單', async ({ page }) => {
+  const paymentRequests: unknown[] = [];
   await mockEcladoApis(page, {
     paymentQueryStatus: 'cancelled',
+    onPaymentRequest: request => paymentRequests.push(request),
+    onPaymentRetryRequest: request => paymentRequests.push(request),
     orders: [{
       id: 'ECL-GUEST-CANCELLED-001', user_id: null, member: '訪客買家', phone: '0912345678',
       public_lookup_code: 'ABCDE-12345', status: 'cancelled', payment_method: 'atm',
@@ -2239,8 +2242,10 @@ test('訪客逾期或已取消訂單不可重新付款或建立第二張付款�
   await page.getByRole('button', { name: '查看訂單' }).click();
 
   await expect(page.locator('span').filter({ hasText: /^已取消$/ })).toBeVisible();
-  await expect(page.getByText('訂單付款期限已過。如仍需購買，請重新下單。')).toBeVisible();
+  await expect(page.getByText('訂單付款期限已過。如已付款，可查看付款核對進度。')).toBeVisible();
+  await expect(page.getByRole('button', { name: '付款核對與進度' })).toBeVisible();
   await expect(page.getByRole('button', { name: '查看付款資訊／繼續付款' })).toHaveCount(0);
+  expect(paymentRequests).toHaveLength(0);
 });
 
 test('信用卡、Apple Pay、Google Pay 會送出對應金流 payType', async ({ page }) => {

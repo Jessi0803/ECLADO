@@ -254,6 +254,7 @@ export type MockEcladoApiOptions = {
   couponPromotions?: Record<string, unknown>[];
   couponCampaignMembers?: Record<string, unknown>[];
   orders?: Record<string, unknown>[];
+  getOrderRefundAttention?: (orderId: string) => string | null;
   shippingGroups?: Record<string, unknown>[];
   onShipShippingGroup?: (payload: Record<string, unknown>) => void;
   myAppendableShippingGroup?: Record<string, unknown> | null;
@@ -832,6 +833,7 @@ export async function mockEcladoApis(page: Page, options: MockEcladoApiOptions =
         id:row.id,member:row.member,type:row.type,total:row.total,status:row.status,date:row.date,user_id:row.user_id,
         order_source:row.orderSource,fulfillment_method:row.fulfillmentMethod,created_at:row.createdAt,
         payment_method:row.paymentMethod,payment_state:row.paymentState,note:row.note,member_note:row.memberNote,inventory_state:row.inventoryState,
+        refund_attention:options.getOrderRefundAttention?.(row.id) ?? null,
       })),
     });
   });

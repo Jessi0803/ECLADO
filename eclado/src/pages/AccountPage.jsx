@@ -29,6 +29,7 @@ import { getOrderPaymentAmounts } from '../domain/orderPaymentAmounts.js';
 import { assistedLink, getMyAssistedLink } from '../services/assistedOrders.js';
 import { fetchProfessionalApplicationStatus } from '../services/professionalApplications.js';
 import { getMemberPaymentInstructions, getMemberPaymentSummaries, retrySinopacPayment } from '../services/paymentApi.js';
+import StorefrontPaymentReview from '../components/checkout/StorefrontPaymentReview.jsx';
 import { savePendingPayment } from '../services/pendingPayment.js';
 import { fetchMyProfessionalSales } from '../services/professionalSales.js';
 import { normalizeRenewalPayload } from '../domain/professionalRenewals.js';
@@ -293,6 +294,9 @@ export default function AccountPage({ user, setPage, onSignOut, onUserUpdated })
       }
       window.location.assign(result.paymentLink);
     } catch (paymentError) {
+      if (paymentError?.paymentState) setPaymentSummaries(current => ({ ...current,
+        [order.id]:{ ...current[order.id], payment_state:paymentError.paymentState, can_retry:false },
+      }));
       setPaymentErrors(current => ({
         ...current,
         [order.id]:paymentError?.message || '重新建立付款單失敗，請稍後再試。',
@@ -622,6 +626,7 @@ export default function AccountPage({ user, setPage, onSignOut, onUserUpdated })
                 const canRetryPayment = !isAssisted && paymentSummary?.can_retry === true && paymentState !== 'retry_available';
                 const canResumePayment = ['awaiting_confirm', 'unpaid'].includes(order.status)
                   && !paymentExpired
+                  && !['paid', 'settling', 'payment_review'].includes(paymentState)
                   && !canRetryPayment;
                 return (
                   <div key={order.id} style={{ border:'1px solid var(--light)', padding:isMobile ? 16 : 20, background:'var(--white)' }}>
@@ -701,6 +706,9 @@ export default function AccountPage({ user, setPage, onSignOut, onUserUpdated })
                         )}
                       </div>
                     </div>
+                    {order.order_source === 'online' && ['pending','failed','link_expired','settling','payment_review','payment_unverified','expired','cancelled'].includes(paymentState) && (
+                      <StorefrontPaymentReview access={{ orderNo:order.id }} setPage={setPage} />
+                    )}
                     {paymentErrors[order.id] && (
                       <div role="alert" style={{ marginTop:12, border:'1px solid #fecaca', background:'#fef2f2', color:'#991b1b', padding:'10px 12px', fontSize:12, lineHeight:1.6 }}>
                         {paymentErrors[order.id]}

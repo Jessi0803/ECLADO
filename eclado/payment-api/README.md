@@ -71,6 +71,14 @@ npm test               # 跑單元測試（node --test）
 `PAYMENT_INTEGRATION_CARD_ORDER_NO`／`PAYMENT_INTEGRATION_CARD_TOKEN`，最後以
 `RUN_PAYMENT_INTEGRATION=1` 執行整合測試。每組 token 只能用於原本那張訂單。
 
+## 商城付款核對與例外續付
+
+商城相關 SQL 依序套用 `supabase-storefront-payment-recovery.sql`、`supabase-storefront-payment-settlement.sql`、`supabase-storefront-payment-followup.sql`、`supabase-storefront-payment-exception.sql`。測試環境須使用隔離的資料庫、永豐測試商戶和郵件接收端點。
+
+網站排程 `/api/review-storefront-payments` 每五分鐘呼叫付款服務。網站端設定 `STOREFRONT_REVIEW_PAYMENT_ORIGIN`、`ORDER_CLEANUP_KEY` 及 `CRON_SECRET`，付款服務使用相同 `ORDER_CLEANUP_KEY`，並設定 `STOREFRONT_ORIGIN` 和 `STOREFRONT_REVIEW_EMAIL_URL`。排程省略付款服務網址時不會發送請求。顧客提出核對後，確認原付款單已終止且原訂單仍在付款期限內時，會排入續付通知。銀行回查採退避並最多追蹤三天，超過時限保留原付款單供人工核對。
+
+`STOREFRONT_EXCEPTION_RETRY_METHODS` 是逐方式開啟例外續付的設定，接受 `card,apple,google,atm`。啟用前先驗證該商戶及付款方式的退款能力。信用卡與行動支付可由財務在豐收款後台申請，ATM 透過已開通的豐收款退款 API 辦理。ECLADO 在訂單詳情標示已確認的重複付款，並讓財務在多收款項所屬訂單登記退款單號及結果。原本用於履約的收款與多收款項各自保留銀行紀錄供對帳。排程核對銀行退款單號與金額後，在訂單詳情更新退款結果。ATM 的 `2A260` 顯示為退款失敗、返還中，仍繼續查詢。ATM 若收到整筆交易的 `2A260` 或 `2A290` 且缺少可配對的退款明細，訂單詳情提示財務查核，並保留已登記的退款狀態。該後台表單本身不發動銀行退款。
+
 ## 正式發布
 
 依使用者2026-10-19決策，付款API沿用主機管理，不使用GitHub Actions部署。依 [主機更新與回復紀錄](HOST-DEPLOYMENT.md) 先備份、驗證候選，再更新配套程式與模組並重啟原PM2應用。現有 `.env` 與依賴須獨立保留，不能只複製server.js而漏掉其require模組。GitHub發布工具為未採用提案，不是正式部署前置條件。

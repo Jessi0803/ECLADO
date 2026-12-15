@@ -138,3 +138,144 @@ test('Apple Pay 初次建單成功即前往付款頁', async ({ page }) => {
   await expect(page.getByRole('heading', { name:'首次付款頁' })).toBeVisible();
   expect(orders).toHaveLength(1);
 });
+
+test('已查到銀行收款時先顯示訂單更新中，入帳後才顯示付款成功', async ({ page }, testInfo) => {
+  await setUpCheckout(page);
+  let confirmed = false;
+  await page.route('**/api/sinopac/query-payment', route => route.fulfill({ json:{ ok:true,
+    paymentState:confirmed ? 'paid' : 'settling', order:{ payment_amount:4100 }, response:{},
+  } }));
+  await page.goto('/payment-result?orderNo=ECL-SETTLING&resultToken=fixture');
+  await expect(page.getByRole('heading', { name:'銀行已確認付款，訂單更新中' })).toBeVisible();
+  await expect(page.getByRole('button', { name:'重新付款', exact:true })).toHaveCount(0);
+  await page.screenshot({ path:`/tmp/eclado-storefront-settling-${testInfo.project.name}.png` });
+  confirmed = true;
+  await expect(page.getByRole('heading', { name:'付款成功' })).toBeVisible();
+});
+
+test('付款結果未知時，自述已扣款只啟動查證', async ({ page }, testInfo) => {
+  await setUpCheckout(page);
+  let creates = 0;
+  let reported = '';
+  let active = true;
+  await page.route('**/api/sinopac/retry-payment', route => {
+    creates++;
+    return route.abort();
+  });
+  await page.route('**/api/sinopac/query-payment', route => route.fulfill({ json:{ ok:true,
+    paymentState:'payment_unverified', order:{ payment_amount:4100 }, response:{},
+  } }));
+  await page.route('**/api/orders/payment-review', route => {
+    reported = route.request().postDataJSON().report || reported;
+    return route.fulfill({ json:{ ok:true,review:{ state:'missing',reported,active,reviewDue:true } } });
+  });
+  await page.goto('/payment-result?orderNo=ECL-UNKNOWN&resultToken=fixture');
+  for (const name of ['尚未付款／未扣款','已付款／已扣款','不確定是否扣款']) {
+    await expect(page.getByRole('button', { name, exact:true })).toBeVisible();
+  }
+  await page.getByRole('button', { name:'已付款／已扣款', exact:true }).click();
+  await expect(page.getByRole('heading', { name:'暫無可核對的付款資料' })).toBeVisible();
+  await page.getByRole('button', { name:'付款核對與進度', exact:true }).click();
+  await page.getByRole('button', { name:'交由我們核對', exact:true }).click();
+  const review = page.locator('.storefront-payment-review');
+  await expect(review.getByRole('status')).toHaveText('已收到你的付款回報，我們會繼續核對。請保留原訂單編號。若確認收款，或原付款單已終止且這筆訂單可以續付，我們會通知你。');
+  if (process.env.STOREFRONT_REVIEW_SCREENSHOTS) {
+    await review.screenshot({ path:testInfo.outputPath('payment-review-received.png'),scale:'css' });
+  }
+  active = false;
+  await page.getByRole('button', { name:'查看最新進度', exact:true }).click();
+  await expect(review.getByRole('status')).toHaveText('自動核對已結束，付款結果仍未確認。若帳務已顯示扣款，請提供原訂單編號給客服協助核對。');
+  await expect(page.getByRole('button', { name:'重新付款', exact:true })).toHaveCount(0);
+  expect(creates).toBe(0);
+});
+
+test('重試時才查到銀行已收款會立即隱藏重新付款', async ({ page }) => {
+  await setUpCheckout(page);
+  await page.route('**/api/sinopac/query-payment', route => route.fulfill({ json:{ ok:true,
+    paymentState:'link_expired', order:{ payment_amount:4100 }, response:{},
+  } }));
+  await page.route('**/api/sinopac/retry-payment', route => route.fulfill({ status:409, json:{ ok:false,
+    code:'PAYMENT_RECEIPT_CONFIRMED', paymentState:'settling', error:'銀行已確認付款，訂單更新中。',
+  } }));
+  await page.goto('/payment-result?orderNo=ECL-PAID-DURING-RETRY&resultToken=fixture');
+  await page.getByRole('button', { name:'繼續付款', exact:true }).click();
+  await expect(page.getByRole('heading', { name:'銀行已確認付款，訂單更新中' })).toBeVisible();
+  await expect(page.getByRole('button', { name:'繼續付款', exact:true })).toHaveCount(0);
+});
+
+for (const method of methods) {
+  test(`${method.label} 付款核對保留原單並須同意才可例外續付`, async ({ page }, testInfo) => {
+    await setUpCheckout(page);
+    const orderNo = 'ECL-REVIEW-' + method.key;
+    const paymentLink = 'https://bank.example.test/review-' + method.key;
+    let reviewReported = '';
+    let issued = false;
+    const retries: Array<{orderNo:string,attemptNo:number,exceptionConsent:boolean}> = [];
+    await page.route('**/api/sinopac/query-payment', route => route.fulfill({ json:{ ok:true,
+      paymentState:issued ? 'pending' : 'payment_unverified', order:{ id:orderNo,total:4100,payment_amount:4100 },
+      instruction:issued ? { attempt_no:2,payment_method:method.key,atm_account:'80712345678922',payment_url:paymentLink } : undefined,
+    } }));
+    await page.route('**/api/orders/payment-review', route => {
+      const data = route.request().postDataJSON();
+      expect(data.orderNo).toBe(orderNo);
+      reviewReported = data.report || reviewReported;
+      return route.fulfill({ json:{ ok:true,review:{ state:'missing',reported:reviewReported,reviewDue:true,
+        canException:reviewReported === 'unpaid',attemptNo:1,method:method.key } } });
+    });
+    await page.route('**/api/sinopac/retry-payment', route => {
+      retries.push(route.request().postDataJSON());
+      issued = true;
+      return route.fulfill({ json:{ ok:true,paymentLink,resultAccessToken:'fixture-retry',attemptNo:2,
+        order:{ id:orderNo,payment_amount:4100 },response:method.key === 'atm' ? { ATMParam:{ AtmPayNo:'80712345678922' } } : {} } });
+    });
+    await page.route(paymentLink, route => route.fulfill({ contentType:'text/html; charset=utf-8',body:'<h1>隔離付款頁</h1>' }));
+    await page.goto(`/payment-result?orderNo=${orderNo}&resultToken=fixture`);
+    await page.getByRole('button', { name:'尚未付款／未扣款',exact:true }).click();
+    await page.getByRole('button', { name:'付款核對與進度',exact:true }).click();
+    await page.getByRole('button', { name:'交由我們核對',exact:true }).click();
+    const retry=page.getByRole('button',{ name:'繼續這筆訂單的付款',exact:true });
+    await expect(retry).toBeDisabled();
+    expect(retries).toHaveLength(0);
+    await page.getByRole('checkbox',{ name:/我確認尚未扣款/ }).check();
+    if (method.key === 'apple') await page.locator('main section').first().screenshot({ path:`/tmp/eclado-exception-review-${testInfo.project.name}.png`,scale:'css' });
+    await retry.click();
+    if (method.key === 'atm') await expect(page.getByText('80712345678922',{exact:true})).toBeVisible();
+    else await expect(page.getByRole('heading',{name:'隔離付款頁'})).toBeVisible();
+    expect(retries).toEqual([expect.objectContaining({ orderNo,attemptNo:1,exceptionConsent:true })]);
+  });
+}
+
+test('原商品單已結案時，承接結帳使用同一個建單授權並帶回原銀行單', async ({ page }) => {
+  const { orders } = await setUpCheckout(page);
+  const bankPage = 'https://bank.example.test/replacement';
+  const paymentInputs: Array<any> = [];
+  const checkoutKey = '22222222-2222-4222-8222-222222222222';
+  let report = '';
+  await page.route('**/api/sinopac/query-payment', route => route.fulfill({ json:{ ok:true,
+    paymentState:'cancelled',order:{ payment_amount:4100 },response:{},
+  } }));
+  await page.route('**/api/orders/payment-review', route => {
+    const data=route.request().postDataJSON();
+    report=data.report || report;
+    return route.fulfill({ json:{ ok:true,review:{ reported:report,state:'missing',reviewDue:true,canReplaceOrder:report==='unpaid' },
+      ...(data.replacementConsent ? { replacement:{ originalOrderNo:'ECL-CLOSED',provider:'ECL-CLOSED',token:'replacement-proof',
+        owner:memberId,method:'card',checkoutKey,checkoutSecret:'a'.repeat(64),
+        items:[{ id:2,name:'測試商品',price:3980,qty:1 }] } } : {}) } });
+  });
+  await page.route('**/api/sinopac/create-payment', route => {
+    paymentInputs.push(route.request().postDataJSON());
+    return route.fulfill({ json:{ ok:true,attemptNo:1,recoveryStored:true,response:{ Status:'S',CardParam:{ CardPayURL:bankPage } } } });
+  });
+  await page.route(bankPage, route => route.fulfill({ contentType:'text/html; charset=utf-8',body:'<h1>承接付款頁</h1>' }));
+  await page.goto('/payment-result?orderNo=ECL-CLOSED&resultToken=fixture');
+  await page.getByRole('button',{ name:'付款核對與進度',exact:true }).click();
+  await page.getByRole('button',{ name:'尚未付款／未扣款',exact:true }).click();
+  await page.getByRole('checkbox',{ name:/我確認尚未扣款/ }).check();
+  await page.getByRole('button',{ name:'確認商品並重新結帳',exact:true }).click();
+  await expect(page.getByText(/承接原訂單 ECL-CLOSED/)).toBeVisible();
+  await confirmCheckoutDetails(page);
+  await page.getByRole('button',{ name:'確認訂單',exact:true }).click();
+  await expect(page.getByRole('heading',{ name:'承接付款頁' })).toBeVisible();
+  expect(orders).toEqual([expect.objectContaining({ p_request_key:checkoutKey })]);
+  expect(paymentInputs).toEqual([expect.objectContaining({ payType:'C', replacement:{ originalOrderNo:'ECL-CLOSED',provider:'ECL-CLOSED',token:'replacement-proof' } })]);
+});

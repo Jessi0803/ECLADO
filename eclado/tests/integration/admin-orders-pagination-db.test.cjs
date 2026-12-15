@@ -89,6 +89,7 @@ test('paginated order RPCs preserve cross-page filters, lazy details and adminis
     for(const p of pages)for(const row of p.orders){const old=normalized.find(o=>o.id===row.id);
       assert.equal(row.status,old.status);assert.equal(row.payment_method,old.paymentMethod);
       assert.equal(row.inventory_state,getOrderInventoryState(old));
+      assert.equal(row.refund_attention,null);
       assert.ok(!('items' in row));assert.ok(!('payment_attempts' in row));assert.ok(!('address' in row));assert.ok(!('email' in row));}
     assert.equal(pages[0].statusCounts.unpaid,normalized.filter(o=>o.status==='unpaid').length);
     assert.equal(pages[0].inventoryCounts.backordered,all.filter(o=>getOrderInventoryState(o)==='backordered').length);
@@ -112,7 +113,31 @@ test('paginated order RPCs preserve cross-page filters, lazy details and adminis
     await assert.rejects(detail('missing'),e=>e.code==='P0002');
     await assert.rejects(detail(''),e=>e.code==='22023');
     await assert.rejects(db.query("select * from public._admin_order_list_rows('')"),e=>e.code==='42501');
+    await assert.rejects(db.query("select public._admin_order_refund_attention('ORD000010')"),e=>e.code==='42501');
     await assert.rejects(db.query('select * from public.orders'),e=>e.code==='42501');
+    await db.exec(`reset role;
+      create table public.storefront_payment_exceptions(order_id text, replacement_order_id text);
+      create table public.storefront_payment_refunds(provider_order_no text, order_id text, state text, bank_observation text, refund_reference text);
+      insert into public.storefront_payment_exceptions values ('ORD000010','ORD000020');
+      insert into public.storefront_payment_refunds values
+        ('PENDING','ORD000010','pending',null,null),
+        ('SUBMITTED','ORD000020','submitted',null,'SECRET_REFUND_REFERENCE'),
+        ('NEEDS_REVIEW','ORD000030','submitted','2A290','SECRET_REFUND_REFERENCE'),
+        ('RETURNING','ORD000040','returning',null,'SECRET_REFUND_REFERENCE'),
+        ('COMPLETED','ORD000050','complete',null,'SECRET_REFUND_REFERENCE'),
+        ('FAILED','ORD000060','failed',null,'SECRET_REFUND_REFERENCE'),
+        ('HISTORICAL','ORD000000','pending',null,null);
+      set role authenticated;`);
+    const refundList = await page(1,100,'paid');
+    const refundAttention = (result,id) => result.orders.find(row=>row.id===id).refund_attention;
+    for (const id of ['ORD000010','ORD000020']) assert.equal(refundAttention(refundList,id),'pending');
+    for (const id of ['ORD000030','ORD000040','ORD000060']) assert.equal(refundAttention(refundList,id),'review');
+    for (const id of ['ORD000000','ORD000050','ORD000070']) assert.equal(refundAttention(refundList,id),null);
+    assert.ok(!JSON.stringify(refundList).includes('SECRET_REFUND_REFERENCE'));
+    await db.exec("reset role; update public.storefront_payment_refunds set state='complete' where provider_order_no='PENDING'; set role authenticated;");
+    for (const id of ['ORD000010','ORD000020']) assert.equal(refundAttention(await page(1,50,'all','all',id),id),'processing');
+    await db.exec("reset role; update public.storefront_payment_refunds set state='complete' where provider_order_no='SUBMITTED'; set role authenticated;");
+    for (const id of ['ORD000010','ORD000020']) assert.equal(refundAttention(await page(1,50,'all','all',id),id),null);
     await db.exec("reset role; delete from public.backoffice_role_permissions where role='admin' and permission='members.read'; set role authenticated;");
     assert.equal((await detail('ORD000001')).linkedMemberExists,false);
     await db.exec('reset role;');

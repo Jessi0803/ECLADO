@@ -693,6 +693,7 @@ function getPaymentRetryBlockReason(order, instruction, now = Date.now()) {
   }
   const dueTime = new Date(order?.payment_due_at || '').getTime();
   if (!Number.isFinite(dueTime) || dueTime <= now) return 'Order payment has expired';
+  if (instruction?.payment_state === 'paid') return '銀行已確認付款，訂單更新中。';
   if (storefrontRetryAvailable(instruction, now)) return '';
   if (instruction?.delivery_state === 'preparing') return '正在確認付款狀態，請稍後查看原訂單。';
   if (!['failed', 'expired', 'initiated'].includes(instruction?.payment_state)
@@ -713,6 +714,7 @@ function paymentLinkExpiresAt(instruction) {
 function paymentPresentationState(order, instruction) {
   const terminal = resolveStoredTerminalPaymentState(order);
   if (terminal) return terminal;
+  if (order?.order_source === 'online' && instruction?.payment_state === 'paid') return 'settling';
   if (storefrontRetryAvailable(instruction)) return 'retry_available';
   const linkExpired = instruction?.payment_state === 'expired'
     || (instruction?.payment_state === 'pending' && Date.parse(paymentLinkExpiresAt(instruction)) <= Date.now());
@@ -845,7 +847,8 @@ async function saveOrderPaymentAttempt(order, input, gatewayResponse, paymentSta
 async function updatePaymentInstructionState(orderNo, paymentState, payment = {}, providerOrderNo = '') {
   if (!orderNo || !paymentState) return false;
   const providerFilter = providerOrderNo ? `&provider_order_no=eq.${encodeURIComponent(providerOrderNo)}` : '';
-  const response = await fetch(`${supabaseUrl}/rest/v1/order_payment_instructions?order_id=eq.${encodeURIComponent(orderNo)}${providerFilter}`, {
+  const paidFilter = paymentState === 'paid' ? '' : '&payment_state=neq.paid';
+  const response = await fetch(`${supabaseUrl}/rest/v1/order_payment_instructions?order_id=eq.${encodeURIComponent(orderNo)}${providerFilter}${paidFilter}`, {
     method: 'PATCH',
     headers: {
       apikey: supabaseServiceKey,
@@ -866,7 +869,8 @@ async function updatePaymentInstructionState(orderNo, paymentState, payment = {}
 
 async function updatePaymentAttemptState(providerOrderNo, paymentState, payment = {}) {
   if (!providerOrderNo || !paymentState) return false;
-  const response = await fetch(`${supabaseUrl}/rest/v1/order_payment_attempts?provider_order_no=eq.${encodeURIComponent(providerOrderNo)}`, {
+  const paidFilter = paymentState === 'paid' ? '' : '&payment_state=neq.paid';
+  const response = await fetch(`${supabaseUrl}/rest/v1/order_payment_attempts?provider_order_no=eq.${encodeURIComponent(providerOrderNo)}${paidFilter}`, {
     method: 'PATCH',
     headers: {
       apikey: supabaseServiceKey,
@@ -1125,7 +1129,7 @@ function getWebhookPaymentState(payment) {
   return payment?.pending ? 'pending' : 'failed';
 }
 
-async function buildAuthoritativeCreateBody(input) {
+async function buildAuthoritativeCreateBody(input, claimStorefront) {
   if (!input?.orderNo) throw new Error('orderNo is required');
   if (!input?.paymentToken) throw new Error('paymentToken is required');
   // Read the immutable tender snapshot before claiming the order. Older
@@ -1150,7 +1154,10 @@ async function buildAuthoritativeCreateBody(input) {
     if (!Number.isFinite(remainingMinutes) || remainingMinutes < 1) throw new Error('訂單付款期限將至，請聯繫客服協助。');
     expMinutes = Math.min(expMinutes, remainingMinutes);
   }
-  const order = await claimSupabaseOrder(String(input.orderNo), String(input.paymentToken));
+  const method = paymentMethodFromRequest({ ...input, payType:input.payType || 'A' });
+  const order = claimStorefront && paymentOrder.order_source === 'online' && ['atm','card','apple','google'].includes(method)
+    ? await claimStorefront(paymentOrder, method)
+    : await claimSupabaseOrder(String(input.orderNo), String(input.paymentToken));
   try {
     const deadline = formatSinopacDeadline(order.payment_due_at);
     if (!deadline) throw new Error('Order payment deadline is missing or invalid');
@@ -1200,6 +1207,7 @@ async function forwardPaidNotification(orderNo) {
     const secret = must(process.env.PAYMENT_NOTIFY_SECRET, 'PAYMENT_NOTIFY_SECRET');
     const response = await fetch(NOTIFY_FORWARD_URL, {
       method: 'POST',
+      signal: AbortSignal.timeout(4000),
       headers: {
         'Content-Type': 'application/json',
         'X-ECLADO-Payment-Secret': secret,
@@ -1258,6 +1266,64 @@ async function retryPendingPaymentNotifications({ limit = 50 } = {}) {
 
 function canAcknowledgePaymentWebhook(payment, forwarded, stored) {
   return !payment?.paid || forwarded?.sent === true || stored === true;
+}
+
+async function applyStorefrontReceipt(proof) {
+  const result = await callSupabaseRpc('settle_storefront_bank_receipt', proof);
+  if (!['applied', 'observed', 'pending', 'review'].includes(result?.outcome)) {
+    throw new Error('Storefront receipt result is unavailable');
+  }
+  if (result.first_application) await forwardPaidNotification(proof.p_order_id);
+  return result;
+}
+
+async function settleVerifiedStorefrontPayment(order, providerOrderNo, payment) {
+  requireBankPaymentAmount({ ...payment, orderNo:providerOrderNo }, order);
+  const row = requireBankOrder(payment.raw.orderQuery, providerOrderNo);
+  const proof = verifiedRewardPaymentEvidence(payment, providerOrderNo, isPaidLike);
+  if (!proof || !payment.paid) throw new Error('Verified storefront receipt required');
+  return applyStorefrontReceipt({
+    p_order_id:order.id, p_provider_order_no:providerOrderNo, p_amount_cents:Number(row.Amount),
+    p_proof_kind:proof, p_provider_status:row.PayStatus || row.PayFlag || null,
+  });
+}
+
+async function retryStoredStorefrontReceipts(orderNo = '', limit = 20) {
+  const params = new URLSearchParams({
+    receipt_state:orderNo ? 'in.(pending,review)' : 'eq.pending',
+    select:'order_id,provider_order_no,bank_amount_cents,bank_proof_kind,provider_status,receipt_state',
+    order:'bank_paid_at.asc', limit:String(limit),
+  });
+  if (orderNo) params.set('order_id', `eq.${orderNo}`);
+  const response = await fetch(`${supabaseUrl}/rest/v1/order_payment_attempts?${params}`, {
+    headers:{apikey:supabaseServiceKey, Authorization:`Bearer ${supabaseServiceKey}`},
+  });
+  if (!response.ok) throw new Error('Stored receipt lookup failed');
+  const rows = await response.json();
+  let firstResult = null;
+  for (const row of rows) {
+    if (row.receipt_state === 'review') {
+      firstResult ||= { outcome:'review' };
+      continue;
+    }
+    try {
+      const result = await applyStorefrontReceipt({
+        p_order_id:row.order_id, p_provider_order_no:row.provider_order_no, p_amount_cents:row.bank_amount_cents,
+        p_proof_kind:row.bank_proof_kind, p_provider_status:row.provider_status,
+      });
+      if (result.outcome === 'applied' || result.outcome === 'observed') firstResult = result;
+      else firstResult ||= result;
+    } catch (error) {
+      if (orderNo) throw error;
+      console.error('[storefront receipt retry]', error.rpcCode || error.name);
+    }
+  }
+  return firstResult;
+}
+
+function storefrontReceiptPresentation(result) {
+  if (result?.outcome === 'applied' || result?.outcome === 'observed') return 'paid';
+  return result?.outcome === 'review' ? 'payment_review' : 'settling';
 }
 
 async function expireOverdueOrders() {
@@ -1327,32 +1393,144 @@ async function queryPayByToken(payToken) {
   return result.data;
 }
 
+function bankQueryFoundNoOrder(response) {
+  return (response.Status === 'F' && /^E2601\b/.test(String(response.Description || '')))
+    || (response.Status === 'S' && /^S0001\b/.test(String(response.Description || ''))
+      && Array.isArray(response.OrderList) && response.OrderList.length === 0);
+}
+
+function legacyStorefrontCreateWasRejected(instruction) {
+  return !!instruction && !instruction.delivery_state && instruction.payment_state === 'failed'
+    && instruction.provider_status === 'F' && !instruction.payment_url && !instruction.atm_account
+    && !instruction.provider_transaction_no
+    && /^(E000[01]|E030[013]|E060[012])\b/.test(String(instruction.provider_description || ''));
+}
+
+const storefrontRetryTerminal = {
+  atm: ['1A250'], card: ['1C250', '1C350', '1C351'],
+  apple: ['1M250', '1M350', '1M351'], google: ['1M250', '1M350', '1M351'],
+};
+
 async function verifyPaymentForRetry(order, instruction) {
   const providerOrderNo = instruction.provider_order_no || order.id;
   const response = await queryOrderByOrderNo(providerOrderNo);
-  const absent = (response.Status === 'F' && /^E2601\b/.test(String(response.Description || '')))
-    || (response.Status === 'S' && /^S0001\b/.test(String(response.Description || ''))
-      && Array.isArray(response.OrderList) && response.OrderList.length === 0);
-  if (instruction.payment_state === 'failed' && instruction.provider_status === 'F' && absent
+  const rejected = order.order_source === 'online' ? legacyStorefrontCreateWasRejected(instruction)
+    : instruction.payment_state === 'failed' && instruction.provider_status === 'F';
+  if (rejected && bankQueryFoundNoOrder(response)
     && (response.ShopNo == null || response.ShopNo === process.env.SINOPAC_SHOP_NO)) return 'NOT_CREATED';
   const bankOrder = requireBankOrder(response, providerOrderNo);
   const paid = isPaidLike(bankOrder.PayStatus) || isPaidLike(bankOrder.PayFlag);
   if (paid) {
     const payment = { paid: true, orderNo: providerOrderNo, raw: { orderQuery: response } };
     requireBankPaymentAmount(payment, order);
+    if (order.order_source === 'online') {
+      let settlement;
+      try {
+        settlement = await settleVerifiedStorefrontPayment(order, providerOrderNo, payment);
+      } catch (error) {
+        console.error('[retry-payment] receipt settlement unavailable', error.rpcCode || error.name);
+      }
+      const paymentState = storefrontReceiptPresentation(settlement);
+      const error = new Error(paymentState === 'paid'
+        ? '已確認收到付款，請重新整理訂單查看。' : '銀行已確認付款，訂單更新中。');
+      error.paymentState = paymentState;
+      throw error;
+    }
     await persistVerifiedRewardPayment(order.id, providerOrderNo, payment);
     await forwardPaidNotification(order.id);
     await updateSupabaseOrder(order.id, { status: 'paid' }, 'payment-retry-verification');
     throw new Error('已確認收到付款，請重新整理訂單查看。');
   }
-  const terminalStatuses = {
-    atm: ['1A250'], card: ['1C250', '1C350', '1C351'],
-    apple: ['1M250', '1M350', '1M351'], google: ['1M250', '1M350', '1M351'],
-  }[instruction.payment_method] || [];
+  const terminalStatuses = storefrontRetryTerminal[instruction.payment_method] || [];
   if (!terminalStatuses.includes(bankOrder.PayStatus) || isPaidLike(bankOrder.PayFlag)) {
     throw new Error('正在確認付款狀態，請稍後再試；原訂單會為你保留。');
   }
   return bankOrder.PayStatus;
+}
+
+async function checkStorefrontBankAttempt(order, providerOrderNo, method) {
+  const { data } = await callOrderApi('OrderQuery', {
+    ShopNo:must(process.env.SINOPAC_SHOP_NO, 'SINOPAC_SHOP_NO'), OrderNo:providerOrderNo,
+  }, { orderId:order.id, providerOrderNo, source:'query' });
+  if (bankQueryFoundNoOrder(data) && (data.ShopNo == null || data.ShopNo === process.env.SINOPAC_SHOP_NO)) return 'missing';
+  const bankOrder = requireBankOrder(data, providerOrderNo);
+  if (isPaidLike(bankOrder.PayStatus) || isPaidLike(bankOrder.PayFlag)) {
+    await settleVerifiedStorefrontPayment(order, providerOrderNo, { paid:true, raw:{ orderQuery:data } });
+    return 'received';
+  }
+  if (storefrontRetryTerminal[method]?.includes(bankOrder.PayStatus)) return 'terminal';
+  return resolvePaymentQueryState({ ...order, status:'unpaid', payment_due_at:null }, data) === 'pending' ? 'payable' : 'unavailable';
+}
+
+async function storefrontExceptionCandidate(orderNo) {
+  const methods = (process.env.STOREFRONT_EXCEPTION_RETRY_METHODS || '').split(',').map(method => method.trim()).filter(Boolean);
+  if (!methods.length) return null;
+  const candidate = await callSupabaseRpc('storefront_exception_candidate', { p_order_id:orderNo });
+  return candidate && methods.includes(candidate.method) ? candidate : null;
+}
+
+async function processStorefrontPaymentFollowups() {
+  const [checks,refunds] = await Promise.all([
+    callSupabaseRpc('claim_storefront_payment_checks', {}), callSupabaseRpc('claim_storefront_refund_checks', {}),
+  ]);
+  const checked = await Promise.allSettled([...checks.map(async row => {
+    let state;
+    try {
+      const order = await getSupabaseOrderPaymentState(row.order_id);
+      state = await checkStorefrontBankAttempt(order, row.provider_order_no, row.payment_method);
+    } catch (error) {
+      console.error('[storefront payment followup]', error.rpcCode || error.name);
+      state = 'unavailable';
+    }
+    if (state !== 'received') await callSupabaseRpc('finish_storefront_payment_check', {
+      p_provider:row.provider_order_no, p_lease:row.check_lease, p_state:state,
+    });
+  }), ...refunds.map(async row => {
+    const { data } = await callOrderApi('OrderQuery', { ShopNo:must(process.env.SINOPAC_SHOP_NO, 'SINOPAC_SHOP_NO'),
+      OrderNo:row.provider_order_no });
+    const bankOrder = requireBankOrder(data,row.provider_order_no);
+    const details = Array.isArray(bankOrder.RefundList) ? bankOrder.RefundList : [];
+    const matches = details.filter(refund => refund.RefundNo === row.refund_reference
+      && /^\d+$/.test(String(refund.RefundAmount)) && Number(refund.RefundAmount) === Number(row.amount_cents));
+    const status = matches.length === 1 ? matches[0].RefundStatus : '';
+    const expected = { card:'2C900',apple:'2M900',google:'2M900',atm:'2A900' }[row.payment_method];
+    const state = status && status === expected ? 'complete'
+      : row.payment_method === 'atm' ? ({ '2A260':'returning','2A290':'failed' }[status] || 'submitted') : 'submitted';
+    const observation = state === 'submitted' && row.payment_method === 'atm' && matches.length !== 1
+      && ['2A260','2A290'].includes(bankOrder.RefundStatus) ? bankOrder.RefundStatus : null;
+    await callSupabaseRpc('finish_storefront_refund_check', {
+      p_provider:row.provider_order_no,p_lease:row.check_lease,p_state:state,p_observation:observation,
+    });
+  })]);
+
+  const notices = await callSupabaseRpc('claim_storefront_payment_notices', {});
+  const delivered = await Promise.allSettled(notices.map(async notice => {
+    let sent = false;
+    try {
+      const order = await getSupabaseOrderPaymentState(notice.order_id);
+      const lookupCode = order.user_id ? '' : normalizeLookupCode(order.public_lookup_code);
+      const storefront = process.env.STOREFRONT_ORIGIN || 'https://ecladotaiwan.com';
+      const lookupUrl = order.user_id ? new URL('/account', storefront) : new URL('/order-lookup', storefront);
+      if (lookupCode) lookupUrl.searchParams.set('lookup', lookupCode);
+      if (order.email) {
+        const response = await fetch(must(process.env.STOREFRONT_REVIEW_EMAIL_URL, 'STOREFRONT_REVIEW_EMAIL_URL'), {
+          method:'POST', signal:AbortSignal.timeout(12000),
+          headers:{ 'Content-Type':'application/json', 'X-ECLADO-Payment-Secret':must(process.env.PAYMENT_NOTIFY_SECRET, 'PAYMENT_NOTIFY_SECRET') },
+          body:JSON.stringify({ type:`payment_followup_${notice.kind}`, email:order.email, orderId:order.id,
+            lookupCode, lookupUrl:lookupUrl.href, messageKey:`${notice.kind}/${notice.provider_order_no}` }),
+        });
+        sent = response.ok;
+      }
+    } catch (error) {
+      console.error('[storefront followup notice]', error.rpcCode || error.name);
+    }
+    await callSupabaseRpc('finish_storefront_payment_notice', {
+      p_provider:notice.provider_order_no,p_kind:notice.kind,p_lease:notice.lease,p_sent:sent,
+    });
+    if (!sent) throw new Error('Followup notice delivery pending');
+  }));
+  return { checked:checks.length, refunds:refunds.length, notices:notices.length,
+    errors:[...checked, ...delivered].filter(result => result.status === 'rejected').length };
 }
 
 function requireBankQuerySuccess(response) {
@@ -1577,9 +1755,15 @@ async function redirectPaymentReturn(req, res) {
       if (!siteOrderNo) throw new Error('Payment return order mapping is unavailable');
       requirePaymentOrderHints([req.query, req.body], providerOrderNo, siteOrderNo);
       resolvedOrderNo = siteOrderNo;
-      if (payment.paid) requireBankPaymentAmount(payment, await getSupabaseOrderPaymentState(resolvedOrderNo));
+      const order = payment.paid ? await getSupabaseOrderPaymentState(siteOrderNo) : null;
+      if (payment.paid) requireBankPaymentAmount(payment, order);
       resultAccessToken = resolvedOrderNo ? createPaymentResultAccessToken(resolvedOrderNo) : '';
       if (resolvedOrderNo) recordResolvedPaymentDiagnostics(payment, resolvedOrderNo, providerOrderNo, 'return');
+      if (order?.order_source === 'online') {
+        result = 'settling';
+        result = storefrontReceiptPresentation(await settleVerifiedStorefrontPayment(order, providerOrderNo, payment));
+        return res.redirect(303, buildPaymentResultUrl(resolvedOrderNo, result, resultAccessToken));
+      }
       if(resolvedOrderNo)await persistVerifiedRewardPayment(resolvedOrderNo,providerOrderNo,payment);
       if (resolvedOrderNo && payment.paid) {
         // 先轉發給 Vercel（此時訂單尚未標記 paid）→ Vercel 標記已付款並寄 LINE／Email，
@@ -1628,15 +1812,39 @@ app.post('/api/sinopac/create-payment', async (req, res) => {
     if (!await enforceSharedRateLimit(req, res, 'payment:create', 20)) return;
     checkoutTrace.record('payment_api_received');
     void checkoutTrace.flush();
-    const inner = await buildAuthoritativeCreateBody(req.body || {});
+    const inner = await buildAuthoritativeCreateBody(req.body || {}, async (order, method) => {
+      const replacement = req.body?.replacement;
+      if (replacement) {
+        const originalOrderNo = String(replacement.originalOrderNo || '');
+        const provider = String(replacement.provider || '');
+        if (!verifyGuestAccessToken(String(replacement.token || ''), `replacement:${originalOrderNo}:${provider}`)) {
+          throw new Error('付款承接授權已到期，請回原訂單查看核對進度。');
+        }
+        await authorizePaymentAccess(order.id,paymentToken);
+        const original = await getSupabaseOrderPaymentState(originalOrderNo);
+        if (await checkStorefrontBankAttempt(original,provider,method) !== 'missing') {
+          throw new Error('原付款單狀態已更新，請回原訂單查看核對進度。');
+        }
+        await callSupabaseRpc('link_storefront_payment_replacement', {
+          p_order_id:originalOrderNo,p_replacement:order.id,p_provider:provider,p_method:method,
+        });
+      }
+      const claim = await callSupabaseRpc('claim_storefront_payment_attempt', {
+        p_order_id:orderNo, p_payment_token:paymentToken, p_method:method,
+      });
+      if (!claim?.id || !Number.isInteger(claim.attempt_no)) throw new Error('Payment claim is incomplete');
+      storefrontAttempt = { order, input:{ ...req.body, attemptNo:claim.attempt_no,
+        payType:req.body?.payType || 'A', providerOrderNo:claim.provider_order_no || orderNo } };
+      return claim;
+    });
     claimed = true;
-    const pendingOrder = await getSupabaseOrderPaymentState(orderNo);
+    const pendingOrder = storefrontAttempt?.order || await getSupabaseOrderPaymentState(orderNo);
     const pendingInput = { ...req.body, payType:inner.PayType, providerOrderNo: inner.OrderNo,
       linkExpiresAt: ['C', 'M', 'P'].includes(inner.PayType)
         ? new Date(Date.now() + Number(inner.CardParam?.ExpMinutes || inner.MobileParam?.ExpMinutes || 10) * 60000).toISOString() : null };
-    if (pendingOrder.order_source === 'online' && ['atm','card','apple','google'].includes(paymentMethodFromRequest(pendingInput))) {
-      pendingInput.attemptNo = await writeStorefrontPaymentAttempt(pendingOrder, pendingInput, {}, 'preparing');
-      storefrontAttempt = { order: pendingOrder, input: pendingInput };
+    if (storefrontAttempt) {
+      pendingInput.attemptNo = storefrontAttempt.input.attemptNo;
+      storefrontAttempt.input = pendingInput;
     } else {
       await saveOrderPaymentInstruction(pendingOrder, pendingInput, {}, 'initiated');
       await saveOrderPaymentAttempt(pendingOrder, pendingInput, {}, 'initiated');
@@ -1726,7 +1934,7 @@ app.post('/api/sinopac/create-payment', async (req, res) => {
         console.error('[create-payment] claim release failed', releaseError.message);
       }
     }
-    if (error.rpcCode === '55P03' || error.rpcCode === '23505') {
+    if (!bankStarted && orderNo && paymentToken) {
       try {
         await authorizePaymentAccess(orderNo, paymentToken);
         const instruction = await getOptionalOrderPaymentInstruction(orderNo);
@@ -1756,17 +1964,32 @@ app.post('/api/sinopac/retry-payment', async (req, res) => {
     const instruction = await getOrderPaymentInstruction(orderNo);
     const expectedAttempt = req.body?.attemptNo;
     const undelivered = storefrontRetryAvailable(instruction);
-    if ((expectedAttempt != null || undelivered) && expectedAttempt !== instruction.attempt_no) {
+    const exceptional = req.body?.exceptionConsent === true;
+    if ((expectedAttempt != null || undelivered || exceptional) && expectedAttempt !== instruction.attempt_no) {
       return res.status(409).json({ ok:false, code:'PAYMENT_ATTEMPT_CHANGED', error:'付款資訊已更新，請重新讀取原訂單。' });
     }
-    const retryBlockReason = getPaymentRetryBlockReason(order, instruction);
-    if (retryBlockReason) throw new Error(retryBlockReason);
     const methodInput = paymentRequestFromStoredMethod(instruction.payment_method);
-    const bankPayStatus = undelivered ? 'NOT_DELIVERED' : await verifyPaymentForRetry(order, instruction);
     const deadline = formatSinopacDeadline(order.payment_due_at);
     buildCreateBody({ ...methodInput, orderNo: instruction.provider_order_no || orderNo,
       amount: Number(order.payment_amount), expireDate: deadline?.expireDate, expireTime: deadline?.expireTime });
-    retry = await beginSupabasePaymentRetry(orderNo, instruction.provider_order_no || orderNo, bankPayStatus, order.order_source === 'online');
+    if (exceptional) {
+      const candidate = await storefrontExceptionCandidate(orderNo);
+      if (!candidate || candidate.replacementRequired || candidate.provider !== instruction.provider_order_no) {
+        throw new Error('目前無法例外續付，請查看訂單核對進度。');
+      }
+      const bankState = await checkStorefrontBankAttempt(order,candidate.provider,candidate.method);
+      if (bankState === 'received') return res.status(409).json({ ok:false,code:'PAYMENT_RECEIPT_CONFIRMED',
+        paymentState:'settling',error:'銀行已確認付款，請查看原訂單。' });
+      if (bankState !== 'missing') throw new Error('銀行付款狀態已更新，請重新查看原訂單。');
+      retry = await callSupabaseRpc('begin_storefront_exception_retry', {
+        p_order_id:orderNo,p_provider:candidate.provider,p_method:candidate.method,
+      });
+    } else {
+      const retryBlockReason = getPaymentRetryBlockReason(order, instruction);
+      if (retryBlockReason) throw new Error(retryBlockReason);
+      const bankPayStatus = undelivered ? 'NOT_DELIVERED' : await verifyPaymentForRetry(order,instruction);
+      retry = await beginSupabasePaymentRetry(orderNo, instruction.provider_order_no || orderNo, bankPayStatus, order.order_source === 'online');
+    }
     const publicUrl = process.env.PAYMENT_PUBLIC_URL || 'https://pay.ecladotaiwan.com';
     const retryInput = {
       orderNo,
@@ -1851,6 +2074,8 @@ app.post('/api/sinopac/retry-payment', async (req, res) => {
     if (storefrontAttempt && bankStarted) return res.status(400).json({
       ok: false, ...await storefrontPaymentError(storefrontAttempt.order, storefrontAttempt.input),
     });
+    if (error.paymentState) return res.status(409).json({ ok:false, code:'PAYMENT_RECEIPT_CONFIRMED',
+      paymentState:error.paymentState, error:error.message });
     if (claimed && retry?.payment_token && !gatewaySucceeded && !bankStarted) {
       try {
         await callSupabaseRpc('complete_order_payment_claim', {
@@ -1877,7 +2102,8 @@ app.post('/api/sinopac/query-payment', async (req, res) => {
     if (!orderNo) throw new Error('orderNo is required');
     const order = await authorizePaymentRequest(req, orderNo, paymentToken);
     const storedState = resolveStoredTerminalPaymentState(order);
-    if (storedState) {
+    const softTerminal = order.order_source === 'online' && storedState && storedState !== 'paid';
+    if (storedState && !softTerminal) {
       return res.json({
         ok: true,
         request: null,
@@ -1887,6 +2113,21 @@ app.post('/api/sinopac/query-payment', async (req, res) => {
       });
     }
     const instruction = await getOptionalOrderPaymentInstruction(orderNo);
+    if (order.order_source === 'online' && instruction?.payment_state === 'paid') {
+      try {
+        const settlement = await retryStoredStorefrontReceipts(orderNo);
+        if (settlement) return res.json({ ok:true, response:{},
+          order:toPublicOrderPaymentState({ ...order, status:settlement.order_status || order.status }),
+          paymentState:storefrontReceiptPresentation(settlement) });
+      } catch (error) {
+        console.error('[query-payment] stored receipt retry failed', error.rpcCode || error.name);
+        return res.json({ ok:true, response:{}, order:toPublicOrderPaymentState(order), paymentState:'settling' });
+      }
+    }
+    if (storedState && (!instruction || instruction.payment_state === 'paid' || req.body?.resume === true)) {
+      return res.json({ ok:true, response:{}, order:toPublicOrderPaymentState(order),
+        paymentState:instruction?.payment_state === 'paid' ? 'payment_review' : storedState });
+    }
     if (instruction?.delivery_state && instruction.delivery_state !== 'released') {
       const paymentState = paymentPresentationState(order, instruction);
       // The storefront can safely replace a fenced unissued attempt without
@@ -1896,13 +2137,45 @@ app.post('/api/sinopac/query-payment', async (req, res) => {
         guestLookupCode:paymentToken && !order.user_id ? normalizeLookupCode(order.public_lookup_code) : '' });
     }
     const providerOrderNo = instruction?.provider_order_no || orderNo;
+    const saved = toPublicGuestPaymentInstruction(instruction, paymentPresentationState(order, instruction));
+    if (order.order_source === 'online' && req.body?.resume === true && (saved?.payment_url || saved?.atm_account)) {
+      return res.json({ ok:true, response:{}, order:toPublicOrderPaymentState(order), paymentState:'pending',
+        instruction:saved, linkExpiresAt:paymentLinkExpiresAt(instruction),
+        guestLookupCode:paymentToken && !order.user_id ? normalizeLookupCode(order.public_lookup_code) : '' });
+    }
     const inner = buildQueryBody({ ...(req.body || {}), orderNo: providerOrderNo });
     const result = await callOrderApi('OrderQuery', inner, { orderId:orderNo, providerOrderNo, source:'query' });
+    if (order.order_source === 'online' && legacyStorefrontCreateWasRejected(instruction)
+      && bankQueryFoundNoOrder(result.data)
+      && (result.data.ShopNo == null || result.data.ShopNo === process.env.SINOPAC_SHOP_NO)) {
+      return res.json({ ok:true, response:{}, order:toPublicOrderPaymentState(order), paymentState:'retry_available',
+        instruction:{ ...toPublicGuestPaymentInstruction(instruction,'retry_available'), attempt_no:instruction.attempt_no },
+        guestLookupCode:paymentToken && !order.user_id ? normalizeLookupCode(order.public_lookup_code) : '' });
+    }
+    if (order.order_source === 'online' && bankQueryFoundNoOrder(result.data)
+      && (result.data.ShopNo == null || result.data.ShopNo === process.env.SINOPAC_SHOP_NO)) {
+      return res.json({ ok:true, response:{}, order:toPublicOrderPaymentState(order),
+        paymentState:instruction?.payment_state === 'paid' ? 'settling' : (storedState || 'payment_unverified') });
+    }
     requireBankOrder(result.data, providerOrderNo);
     const bankState = resolvePaymentQueryState(order, result.data);
     const paymentState = bankState === 'pending' && instruction?.payment_state === 'initiated'
       ? 'initiated' : bankState;
     requireBankPaymentAmount({ paid: paymentState === 'paid', orderNo: providerOrderNo, raw: { orderQuery: result.data } }, order);
+    if (order.order_source === 'online' && paymentState === 'paid') {
+      try {
+        const settlement = await settleVerifiedStorefrontPayment(order, providerOrderNo,
+          { paid:true, raw:{ orderQuery:result.data } });
+        return res.json({ ok:true, response:{}, order:toPublicOrderPaymentState({ ...order, status:settlement.order_status }),
+          paymentState:storefrontReceiptPresentation(settlement) });
+      } catch (error) {
+        console.error('[query-payment] verified receipt settlement unavailable', error.rpcCode || error.name);
+        return res.json({ ok:true, response:{}, order:toPublicOrderPaymentState(order), paymentState:'settling' });
+      }
+    }
+    if (order.order_source === 'online' && instruction?.payment_state === 'paid') {
+      return res.json({ ok:true, response:{}, order:toPublicOrderPaymentState(order), paymentState:'settling' });
+    }
     await persistVerifiedRewardPayment(orderNo,providerOrderNo,{raw:{orderQuery:result.data}});
     try {
       const paymentDetails = {
@@ -2011,6 +2284,49 @@ app.post('/api/orders/guest-details', async (req, res) => {
   }
 });
 
+app.post('/api/orders/payment-review', async (req, res) => {
+  try {
+    if (!await enforceSharedRateLimit(req, res, 'payment:review', 30)) return;
+    const orderNo = String(req.body?.orderNo || '').trim();
+    if (!orderNo) return res.status(400).json({ ok:false, error:'請提供原訂單編號。' });
+    const order = await authorizePaymentRequest(req, orderNo, String(req.body?.paymentToken || '').trim());
+    const report = req.body?.report ?? null;
+    if (report !== null && !['unpaid','charged','unsure'].includes(report)) {
+      return res.status(400).json({ ok:false, error:'請選擇目前的付款情況。' });
+    }
+    const review = await callSupabaseRpc('storefront_payment_review', { p_order_id:order.id,p_report:report });
+    const candidate = review?.reviewDue && review.reported === 'unpaid' ? await storefrontExceptionCandidate(orderNo) : null;
+    if (review) {
+      review.canException = Boolean(candidate && !candidate.replacementRequired);
+      review.canReplaceOrder = Boolean(candidate?.replacementRequired);
+      if (req.body?.replacementConsent === true && candidate?.replacementRequired) {
+        const state = await checkStorefrontBankAttempt(order,candidate.provider,candidate.method);
+        if (state !== 'missing') return res.status(409).json({ ok:false,error:'銀行付款狀態已更新，請重新查看原訂單。' });
+        const token = createGuestAccessToken(`replacement:${orderNo}:${candidate.provider}`);
+        const checkoutSecret = crypto.createHmac('sha256',must(process.env.GUEST_LOOKUP_SECRET,'GUEST_LOOKUP_SECRET'))
+          .update(`replacement-checkout:${order.id}:${candidate.provider}`).digest('hex');
+        const checkoutKey = checkoutSecret.slice(32).replace(/^(........)(....)(....)(....)(............)$/, '$1-$2-$3-$4-$5');
+        return res.json({ ok:true, review, replacement:{ originalOrderNo:orderNo,provider:candidate.provider,token,
+          method:candidate.method,items:order.items,owner:order.user_id || 'guest',checkoutKey,checkoutSecret } });
+      }
+    }
+    return res.json({ ok:true, review });
+  } catch (error) {
+    console.error('[storefront payment review]', error.rpcCode || error.name);
+    return res.status(400).json({ ok:false, error:'暫時無法取得付款核對資訊，請從原訂單再試。' });
+  }
+});
+
+app.post('/api/orders/review-payment-followups', async (req, res) => {
+  if (!hasValidCleanupKey(req.get('X-Cleanup-Key'))) return res.status(401).json({ ok:false, error:'Unauthorized' });
+  try {
+    return res.json({ ok:true, ...await processStorefrontPaymentFollowups() });
+  } catch (error) {
+    console.error('[storefront payment followups]', error.rpcCode || error.name);
+    return res.status(500).json({ ok:false, error:'Payment followups are unavailable' });
+  }
+});
+
 app.post('/api/orders/expire-overdue', async (req, res) => {
   try {
     if (!process.env.ORDER_CLEANUP_KEY) {
@@ -2038,6 +2354,7 @@ app.post('/api/orders/retry-payment-notifications', async (req, res) => {
       return res.status(401).json({ ok: false, error: 'Unauthorized' });
     }
 
+    await retryStoredStorefrontReceipts().catch(error => console.error('[storefront receipt maintenance]', error.message));
     const result = await retryPendingPaymentNotifications({ limit: req.body?.limit });
     console.log(`[payment notification retry] sent ${result.sent}/${result.checked}`);
     const failed = result.checked - result.sent;
@@ -2073,6 +2390,10 @@ app.post('/api/sinopac/notify', async (req, res) => {
       return res.json({ Status: 'S', OrderNo: orderNo, ignored: true, message: 'order is terminal' });
     }
     recordResolvedPaymentDiagnostics(payment, orderNo, providerOrderNo, 'notify');
+    if (payment.paid && order.order_source === 'online') {
+      const settlement = await settleVerifiedStorefrontPayment(order, providerOrderNo, payment);
+      return res.json({ Status:'S', OrderNo:orderNo, updated:storefrontReceiptPresentation(settlement) });
+    }
 
     const instruction = await getOptionalOrderPaymentInstruction(orderNo);
     const isCurrentAttempt = !instruction?.provider_order_no || instruction.provider_order_no === providerOrderNo;

@@ -85,7 +85,7 @@ function StorefrontApp() {
     if (privatePage) pauseStorefrontAnalytics();
   }, [privatePage]);
 
-  function setPage(newPage, checkoutPaymentOrderNo = '') {
+  function setPage(newPage, checkoutPaymentOrderNo = '', checkoutReplacement = null) {
     setCartOpen(false);
     if (newPage === 'about') {
       window.scrollTo({ top: 0, left: 0, behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'instant' : 'smooth' });
@@ -98,6 +98,7 @@ function StorefrontApp() {
     if (newPage === 'order-lookup') state.from = page;
     if (newPage === 'checkout') {
       state.checkoutPaymentOrderNo = checkoutPaymentOrderNo;
+      if (checkoutReplacement) state.checkoutReplacement = checkoutReplacement;
       setCheckoutNavigation(current => current + 1);
     }
     window.history.pushState(state, '', path);
@@ -254,7 +255,7 @@ function StorefrontApp() {
       case 'event-products': return <EventProductsPage user={user} setCart={setCart} onSelectProduct={openEventProduct} products={eventProducts} productsStatus={eventStatus} productsError={eventErrorText} promotions={promotions} />;
       case 'event-product': return <ProductPage onSelectProduct={openProduct} cart={cart} productSlug={eventProductSlugFromPath(productLocation.path)} products={eventProducts} productsStatus={eventStatus} productsError={eventErrorText} user={user} setCart={setCart} promotions={promotions} onBack={closeEventProduct} onShop={closeEventProduct} routeBase="/events/limited" noIndex />;
       case 'cart':     return <CartPage cart={cart} setCart={setCart} setPage={setPage} user={user} promotions={promotions} onClose={() => setPage('shop')} />;
-      case 'checkout': return <CheckoutPage key={`${user?.uid || 'guest'}:${checkoutNavigation}`} checkoutPaymentOrderNo={window.history.state?.checkoutPaymentOrderNo} cart={cart} cartReady={cartCatalogReady && cart.every(item => item.nameZh && Number.isFinite(Number(item.price)))} onCartPurchased={consumeCart} setCart={setCart} setPage={setPage} user={user} promotions={promotions} products={products} />;
+      case 'checkout': return <CheckoutPage key={`${user?.uid || 'guest'}:${checkoutNavigation}`} checkoutPaymentOrderNo={window.history.state?.checkoutPaymentOrderNo} checkoutReplacement={window.history.state?.checkoutReplacement} cart={cart} cartReady={cartCatalogReady && (Boolean(window.history.state?.checkoutReplacement) || cart.every(item => item.nameZh && Number.isFinite(Number(item.price))))} onCartPurchased={consumeCart} setCart={setCart} setPage={setPage} user={user} promotions={promotions} products={products} />;
       case 'login':    return <LoginPage setPage={setPage} sessionExpired={sessionExpired} />;
       case 'pro-login': return <LoginPage setPage={setPage} sessionExpired={sessionExpired} />;
       case 'reset-password': return <ResetPasswordPage key={courseActivationReturnPath(window.location.search) ? user?.uid || 'guest' : 'reset-password'} setPage={setPage} user={user} authReady={authReady} />;
@@ -293,7 +294,7 @@ function StorefrontApp() {
       {showPromoBar && (
         <PromoDiagnosticBar status={promoFetchStatus} errorText={promoFetchError} />
       )}
-      {showProBanner && !authPage && !cartOpen && page !== 'checkout' && (
+      {showProBanner && !authPage && !cartOpen && !['checkout','payment-result','order-lookup'].includes(page) && (
         <div className="storefront-pro-banner" style={{ position:'fixed', bottom:24, left:'50%', transform:'translateX(-50%)', zIndex:200, background:'var(--black)', color:'var(--white)', padding:'16px 20px', display:'flex', alignItems:'center', gap:16, boxShadow:'0 4px 24px rgba(0,0,0,0.25)', maxWidth:'calc(100vw - 32px)', width:440 }}>
           <div style={{ flex:1 }}>
             <div style={{ fontSize:11, letterSpacing:'0.14em', color:'var(--accent-on-dark-text)', textTransform:'uppercase', marginBottom:4 }}>美容師專業會員</div>

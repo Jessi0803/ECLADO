@@ -65,6 +65,128 @@ const adminProductVariants = [
   { id: 701, product_id: 7, sku: 'NK-10', size: '3.5ml×10', price: 8800, pro_price: 6600, stock: 0, is_default: true, sort_order: 0, active: true },
 ];
 
+test('只有已確認重複付款的訂單詳情顯示多收款與退款紀錄', async ({ page }, testInfo) => {
+  const regular = adminOrderRows[0];
+  const duplicate = adminOrderRows[1];
+  let state = 'pending';
+  let reference = '';
+  await mockAdminApis(page, {
+    backofficeAccess:{ role:'admin',permissions:['orders.read','orders.write'] },
+    getOrderRefundAttention:id=>id !== duplicate.id || state === 'complete' ? null : state === 'submitted' ? 'processing' : 'pending',
+  });
+  const reads: string[] = [];
+  const saves: Array<any> = [];
+  await page.route('**/rest/v1/rpc/get_admin_storefront_payment_followups', route => {
+    const { p_order_id } = route.request().postDataJSON();
+    reads.push(p_order_id);
+    return route.fulfill({ json: p_order_id === duplicate.id ? {
+      reviews:[], issues:[],
+      retained:{ order_id:duplicate.id,provider_order_no:duplicate.id,payment_method:'card',amount_cents:660000 },
+      refunds:[{ order_id:duplicate.id,provider_order_no:duplicate.id+'-R2',payment_method:'apple',amount_cents:660000,
+        state,refund_reference:reference }],
+    } : { reviews:[],issues:[],refunds:[],retained:null } });
+  });
+  await page.route('**/rest/v1/rpc/record_storefront_payment_refund', route => {
+    const payload=route.request().postDataJSON();
+    saves.push(payload);
+    state=payload.p_state;
+    reference=payload.p_reference;
+    return route.fulfill({ json:true });
+  });
+  await page.goto('/admin');
+  await openAdminSection(page,/訂單管理/);
+  await expect(page.getByText('付款核對與退款追蹤',{exact:true})).toHaveCount(0);
+  await expect(page.getByText('最近付款異常',{exact:false})).toHaveCount(0);
+  expect(reads).toEqual([]);
+  const duplicateRow = page.getByRole('row').filter({ hasText:duplicate.id });
+  const regularRow = page.getByRole('row').filter({ hasText:regular.id });
+  await expect(duplicateRow.getByText('付款成功',{exact:true})).toBeVisible();
+  await expect(duplicateRow.getByText('重複收款・待退款',{exact:true})).toBeVisible();
+  await expect(regularRow.locator('.order-refund-attention')).toHaveCount(0);
+  if (process.env.STOREFRONT_REFUND_SCREENSHOTS) {
+    await duplicateRow.screenshot({path:testInfo.outputPath('order-refund-awaiting.png'),scale:'css'});
+  }
+
+  const detail=page.getByRole('dialog',{name:'訂單詳情'});
+  const closeDetail=detail.getByRole('button',{name:'關閉訂單詳情'}).or(detail.getByRole('button',{name:'← 返回'})).filter({ visible:true }).first();
+  await page.getByText(regular.id,{exact:true}).click();
+  await expect.poll(() => reads.at(-1)).toBe(regular.id);
+  await expect(detail.getByRole('region',{ name:'重複付款與退款紀錄' })).toHaveCount(0);
+  await closeDetail.click();
+
+  await page.getByText(duplicate.id,{exact:true}).click();
+  const panel=detail.getByRole('region',{ name:'重複付款與退款紀錄' });
+  await expect(panel.getByRole('heading',{name:'已確認重複付款'})).toBeVisible();
+  await expect(panel.getByText('訂單有效收款 NT$ 6,600')).toBeVisible();
+  await expect(panel.getByText('多收款項 NT$ 6,600')).toBeVisible();
+  await panel.getByLabel('退款參考編號').fill('TEST-REFUND');
+  await panel.getByRole('button',{name:'儲存退款紀錄'}).click();
+  await expect(panel.locator('.order-extra-receipt-heading').getByText('退款已受理',{exact:true})).toBeVisible();
+  await expect(panel).toHaveCount(1);
+  await panel.screenshot({ path:`/tmp/eclado-payment-refund-detail-${testInfo.project.name}.png`,scale:'css' });
+  await closeDetail.click();
+  await expect(duplicateRow.getByText('退款處理中',{exact:true})).toBeVisible();
+  await duplicateRow.getByText(duplicate.id,{exact:true}).click();
+  await panel.getByRole('button',{name:'儲存退款紀錄'}).click();
+  await expect(panel.getByRole('heading',{name:'重複付款已退款'})).toBeVisible();
+  await expect(panel.getByText('訂單有效收款 NT$ 6,600')).toBeVisible();
+  expect(saves).toEqual(['submitted','complete'].map(next=>({ p_provider:duplicate.id+'-R2',p_state:next,p_reference:'TEST-REFUND' })));
+  await closeDetail.click();
+  await expect(duplicateRow.locator('.order-refund-attention')).toHaveCount(0);
+  await expect(duplicateRow.getByText('付款成功',{exact:true})).toBeVisible();
+});
+
+for (const canWrite of [true, false]) {
+  test(`跨訂單重複款回到多收款項所屬明細才可登記退款，${canWrite ? '可寫' : '唯讀'}權限`, async ({ page }, testInfo) => {
+    const source = adminOrderRows[0].id;
+    const retained = adminOrderRows[1].id;
+    await mockAdminApis(page, {
+      backofficeAccess:{ role:'admin',permissions:canWrite ? ['orders.read','orders.write'] : ['orders.read'] },
+      getOrderRefundAttention:id=>[source,retained].includes(id) ? 'review' : null,
+    });
+    const reads: string[] = [];
+    await page.route('**/rest/v1/rpc/get_admin_storefront_payment_followups', route => {
+      reads.push(route.request().postDataJSON().p_order_id);
+      return route.fulfill({ json:{ reviews:[],issues:[],
+        retained:{ order_id:retained,provider_order_no:retained,payment_method:'card',amount_cents:660000 },
+        refunds:[{ order_id:source,provider_order_no:source+'-R2',payment_method:'atm',amount_cents:398000,
+          state:'returning',refund_reference:'TEST-ATM-RETURN',bank_observation:'2A290' }],
+      } });
+    });
+    await page.goto('/admin');
+    await openAdminSection(page,/訂單管理/);
+    const retainedRow = page.getByRole('row').filter({ hasText:retained });
+    await expect(retainedRow.getByText('退款待核對',{exact:true})).toBeVisible();
+    if (canWrite && process.env.STOREFRONT_REFUND_SCREENSHOTS) {
+      await retainedRow.screenshot({path:testInfo.outputPath('order-refund-review.png'),scale:'css'});
+    }
+    await page.getByText(retained,{exact:true}).click();
+    const detail=page.getByRole('dialog',{name:'訂單詳情'});
+    const panel=detail.getByRole('region',{name:'重複付款與退款紀錄'});
+    await expect(panel.getByText('訂單有效收款 NT$ 6,600')).toBeVisible();
+    await expect(panel.getByText('多收款項 NT$ 3,980')).toBeVisible();
+    await expect(panel.getByText('退款失敗，返還中',{exact:true})).toBeVisible();
+    await expect(panel.getByText('永豐回傳退款失敗。請核對退款參考編號，確認是否為本筆退款。',{exact:true})).toBeVisible();
+    await expect(panel.getByRole('button',{name:'儲存退款紀錄'})).toHaveCount(0);
+    await panel.getByRole('button',{name:'查看關聯訂單 '+source,exact:true}).click();
+    await expect.poll(() => reads.at(-1)).toBe(source);
+    await expect(panel.getByText('退款參考編號 TEST-ATM-RETURN',{exact:true})).toBeVisible();
+    if (canWrite) {
+      await expect(panel.getByRole('button',{name:'儲存退款紀錄'})).toBeDisabled();
+      await expect(panel.getByLabel('退款參考編號',{exact:true})).toHaveAttribute('readonly','');
+      const result = panel.getByRole('combobox',{name:'銀行退款結果',exact:true});
+      await expect(result).toHaveValue('');
+      if (process.env.STOREFRONT_REFUND_SCREENSHOTS) {
+        await panel.screenshot({ path:testInfo.outputPath('refund-detail.png') });
+      }
+      await result.selectOption('failed');
+      await expect(panel.getByRole('button',{name:'儲存退款紀錄'})).toBeEnabled();
+    } else {
+      await expect(panel.getByRole('button',{name:'儲存退款紀錄'})).toHaveCount(0);
+    }
+  });
+}
+
 test('系統設定重新載入沿用白底框線按鈕且只重新讀取設定', async ({ page }) => {
   await mockAdminApis(page, { backofficeAccess: { role:'admin', permissions:['member_pricing.manage'] } });
   let reads = 0; let saves = 0;
@@ -316,6 +438,22 @@ test('商品小編只載入商品且無法看到營運、會員、叫貨與進�
     '提升肌膚保水度',
   ]);
   expect(savedRequest?.p_variants?.[0]).not.toHaveProperty('procurement_unit_cost_usd');
+});
+
+test('尚未確認重複收款時，詳情只顯示該筆的收款核對紀錄', async ({ page }) => {
+  const order = adminOrderRows[0];
+  await mockAdminApis(page);
+  await page.route('**/rest/v1/rpc/get_admin_storefront_payment_followups', route => route.fulfill({json:{
+    retained:null,refunds:[],reviews:[],issues:[{ order_id:order.id,provider_order_no:order.id,issue:'late_payment' }],
+  }}));
+  await page.goto('/admin');
+  await openAdminSection(page,/訂單管理/);
+  await page.getByText(order.id,{exact:true}).click();
+  const detail=page.getByRole('dialog',{name:'訂單詳情'});
+  await detail.getByText('收款核對紀錄',{exact:true}).click();
+  await expect(detail.getByText('訂單結束後收到款項',{exact:false})).toBeVisible();
+  await expect(detail.getByRole('region',{name:'重複付款與退款紀錄'})).toHaveCount(0);
+  await expect(detail.getByRole('button',{name:'儲存退款紀錄'})).toHaveCount(0);
 });
 
 test('訂單管理以 user_id 區分訪客與一般會員', async ({ page }) => {
