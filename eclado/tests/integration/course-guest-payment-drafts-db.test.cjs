@@ -7,12 +7,17 @@ const cap=()=>crypto.randomBytes(32).toString('hex');
 test('guest draft lifecycle preserves identity, bank history, recovery privacy, paid fulfillment and credits',{skip:!process.env.PGLITE_MODULE},async()=>{
   const f=await guestDatabase(),{db,rpc,query,scalar,as,admin}=f;
   try {
+    await db.exec(readFileSync(resolve(__dirname,'../../supabase-course-after-class-notifications.sql'),'utf8'));
     const c=await f.course(),session=cap(),other=cap();
     const prepare=(email='student@example.test',token=session)=>rpc('prepare_course_guest_payment',{
       p_code:c.code,p_name:'上課學員',p_email:email,p_session_hash:token});
     const first=await prepare(' Student@example.test '),id=first.draft.id;
     await db.exec('reset role');assert.equal((await query('select count(*) n from auth.users'))[0].n,0);
     assert.equal((await query('select count(*) n from course_orders'))[0].n,0);
+    await as(admin);
+    assert.deepEqual((await scalar('select get_admin_course_roster($1) value',[c.id])).registrations,[]);
+    assert.equal(await scalar("select queue_manual_course_notification($1,$2,$3,'報名通知',null,false,true,true) value",
+      [c.id,crypto.randomUUID(),[id]]),0,'A payment draft does not become a manual notification recipient');
     assert.equal((await prepare()).draft.id,id);
     assert.deepEqual(await prepare('student@example.test',other),{recovery_required:true});
     assert.equal((await rpc('get_course_guest_draft',{p_id:id,p_session_hash:other})),null);
@@ -35,6 +40,7 @@ test('guest draft lifecycle preserves identity, bank history, recovery privacy, 
     await db.exec('reset role');await query("update course_guest_payment_drafts set fulfillment_at=now()-interval '3 minutes',fulfillment_attempts=5 where id=$1",[id]);
     assert.equal(await rpc('claim_course_guest_fulfillment',{p_id:id}),null,'A crash at the retry limit must stop automatic work');
     await as(admin);assert.equal((await scalar('select get_admin_course_guest_payment_issues($1) value',[c.id])).length,1);
+    assert.deepEqual((await scalar('select get_admin_course_roster($1) value',[c.id])).registrations,[]);
     assert.equal(await scalar('select retry_course_guest_fulfillment($1) value',[id]),true);
     const job2=await rpc('claim_course_guest_fulfillment',{p_id:id});
     const uid=await f.member('student@example.test','consumer',false);
@@ -47,6 +53,14 @@ test('guest draft lifecycle preserves identity, bank history, recovery privacy, 
     await as(uid);assert.equal((await scalar('select get_my_course_orders(null) value')).courses.length,1,'Consumer member center includes paid invitation');
     await as(admin);assert.equal((await scalar('select get_admin_course_guest_payment_issues($1) value',[c.id])).length,0);
     await db.exec('reset role');await query("update courses set starts_at=now()-interval '2 hours',ends_at=now()-interval '1 hour' where id=$1",[c.id]);
+    await as(admin);
+    const [registration]=(await scalar('select get_admin_course_roster($1) value',[c.id])).registrations;
+    assert.equal(registration.kind,'invited_self');assert.equal(registration.payment_status,'paid');
+    assert.equal(await scalar("select queue_manual_course_notification($1,$2,$3,'課後通知',null,true,true) value",
+      [c.id,crypto.randomUUID(),[registration.id]]),1);
+    const manual=await rpc('claim_course_notification',{p_line_available:true,p_email_from:'sender@example.test'});
+    assert.equal(manual.channel,'email');assert.equal(manual.target,'student@example.test');
+    assert.equal(await rpc('complete_course_notification',{p_id:manual.id,p_token:manual.lease_token,p_result:'accepted'}),true);
     await db.exec('set role service_role');assert.equal((await scalar('select grant_finished_course_shopping_credit() value')).granted,1);
     assert.equal((await scalar('select grant_finished_course_shopping_credit() value')).granted,0);
     await db.exec('reset role');assert.equal((await query('select user_id from shopping_credit_ledger'))[0].user_id,uid);

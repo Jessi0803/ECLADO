@@ -50,6 +50,58 @@ test('course deadlines, four-method renewals and reminder schedule execute real 
  const confirm=async(provider,tx)=>{await service();return scalar('select public.confirm_course_payment($1,120000,$2) value',[provider,tx]);};
  const notice=async()=>{await service();return scalar("select public.claim_course_payment_reminder(true,'sender@example.test') value");};
  const complete=async n=>{await service();return scalar("select public.complete_course_notification($1,$2,'accepted') value",[n.id,n.lease_token]);};
+
+ await t.test('manual course notices preserve the class cutoff and accept a reviewed follow-up', async () => {
+  await db.exec('reset role');
+  await db.exec(readFileSync(resolve(__dirname, '../../supabase-course-after-class-notifications.sql'), 'utf8'));
+  const courseId = await createCourse();
+  await query("insert into course_meeting_details values ($1,'https://zoom.us/j/123')", [courseId]);
+  await member(teacher);
+  const free = await scalar('select public.create_course_registration($1,$2,true,$3,1200) value', [courseId, randomUUID(), '[]']);
+  const unpaid = await enroll(courseId, pro);
+  const selected = [free.registrations[0].id, unpaid.registrations[0].id];
+  const queue = (message, title, afterClass, key = randomUUID()) => scalar(
+    'select public.queue_manual_course_notification($1,$2,$3,$4,$5,$6) value', [courseId, key, selected, message, title, afterClass]);
+  const queueFull = (message, title, afterClass, key = randomUUID()) => scalar(
+    'select public.queue_manual_course_notification($1,$2,$3,$4,$5,$6,true) value', [courseId, key, selected, message, title, afterClass]);
+  await assert.rejects(queue('課後通知', null, false), { code: '42501' });
+  await member(admin);
+  const editedBody = '請提早登入。';
+  assert.equal(await queueFull(editedBody, null, false), 1);
+  await service();
+  const edited = await scalar("select public.claim_course_notification(true,'sender@example.test') value");
+  assert.deepEqual(edited.payload, { kind: 'course', after_class: false, full_message: true,
+    name: '隔離課程', message: editedBody, delegated: false });
+  assert.equal(await complete(edited), true);
+  await member(admin);
+  const preClassKey = randomUUID();
+  assert.equal(await queue('', null, false, preClassKey), 1);
+  await db.exec('reset role');
+  await query("update courses set starts_at=now()-interval '2 hours',ends_at=now()-interval '1 hour' where id=$1", [courseId]);
+  await member(admin);
+  assert.equal(await queue('', null, false, preClassKey), 1);
+  await assert.rejects(queue('課後通知', null, false), { code: '22023', message: '課程狀態已變更，請重新預覽通知' });
+  await assert.rejects(queue(' \n\t ', null, true), { code: '22023', message: '請填寫課後通知內容' });
+  await assert.rejects(queue('課後通知', '多行\n標題', true), { code: '22023' });
+  const title = '金箔學員專屬｜半微米課免費報名';
+  const message = '報名：https://example.test/course\n優惠碼：TESTFREE';
+  const followUpKey = randomUUID();
+  assert.equal(await queueFull(message, title, true, followUpKey), 1);
+  assert.equal(await queueFull(message, title, true, followUpKey), 1);
+  await service();
+  const job = await scalar("select public.claim_course_notification(true,'sender@example.test') value");
+  assert.equal(job.target, 'teacher-line');
+  assert.deepEqual(job.payload, { kind: 'course', after_class: true, full_message: true, name: '隔離課程', message, title, delegated: false });
+  assert.equal(await complete(job), true);
+  assert.equal(await scalar("select public.claim_course_notification(true,'sender@example.test') value"), null);
+  await member(admin);
+  const history = await scalar('select public.get_admin_course_notifications($1,0) value', [courseId]);
+  assert.deepEqual(history.map(({ after_class, status, title }) => ({ after_class, status, title })), [
+    { after_class: true, status: 'sent', title }, { after_class: false, status: 'skipped', title: null },
+    { after_class: false, status: 'sent', title: null },
+  ]);
+ });
+
  const start=await createCourse();const o=await enroll(start,pro);
  await db.exec('reset role');
  const data=await query('select payment_due_at=(select starts_at from courses where id=$1) ok from course_orders where id=$2',[start,o.id]);assert.equal(data[0].ok,true);

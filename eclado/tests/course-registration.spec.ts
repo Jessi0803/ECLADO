@@ -276,7 +276,7 @@ test('課程後台可選取有效報名發送通知、查看結果及收入摘�
   await page.route('**/rest/v1/rpc/get_admin_course_roster', route => route.fulfill({ json: { registrations, cases: [] } }));
   await page.route('**/rest/v1/rpc/queue_manual_course_notification', route => {
     expect(route.request().postDataJSON()).toMatchObject({
-      p_course_id: courseId, p_registration_ids: ['0', '1'], p_message: '請提早登入',
+      p_course_id: courseId, p_registration_ids: ['0', '1'], p_message: '請提早登入', p_full_message: true,
     });
     state = 'pending';
     return route.fulfill({ json: 1 });
@@ -317,14 +317,21 @@ test('課程後台可選取有效報名發送通知、查看結果及收入摘�
   const recipient = page.getByRole('checkbox', { name: /王小美.*寄給 師資甲/ });
   await expect(recipient).toBeVisible();
   await expect(recipient.locator('..')).toHaveCSS('font-size', await exceptionFilter.locator('..').evaluate(label => getComputedStyle(label).fontSize));
-  await page.getByRole('button', { name: '全選有效報名' }).click();
-  await page.getByLabel('補充說明（選填）').fill('請提早登入');
+  await page.getByRole('button', { name: '全選有效報名', exact: true }).click();
+  await expect(page.getByLabel('通知標題（選填）')).toHaveValue('ECLADO｜課程通知｜專業護膚課程');
+  await expect(page.getByLabel('通知內容（選填）')).toHaveValue(/上課時間.*（台北時間）/);
+  await expect(page.getByLabel('通知內容（選填）')).not.toHaveValue(/Zoom/);
+  await page.getByLabel('通知內容（選填）').fill('請提早登入');
   await page.getByRole('tab', { name: '通知與發送紀錄' }).press('ArrowLeft');
   await expect(page.getByText('NT$ 3,800', { exact: true })).toBeVisible();
   await expect(page.getByRole('tabpanel', { name: '通知與發送紀錄' })).not.toBeVisible();
   await page.getByRole('tab', { name: '通知與發送紀錄' }).click();
-  await expect(page.getByLabel('補充說明（選填）')).toHaveValue('請提早登入');
-  await page.getByRole('button', { name: '排入通知' }).click();
+  await expect(page.getByLabel('通知內容（選填）')).toHaveValue('請提早登入');
+  await page.getByRole('button', { name: '預覽通知' }).click();
+  await expect(page.getByRole('heading', { name: '發送預覽' })).toBeFocused();
+  await expect(page.locator('.admin-course-notice-preview')).not.toContainText('上課時間');
+  await expect(page.locator('.admin-course-notice-preview')).toContainText('請提早登入');
+  await page.getByRole('button', { name: '確認排入通知' }).click();
   await expect(page.getByText('已排入 1 位收件人的通知。')).toBeVisible();
   await expect(page.getByText('待發送', { exact: true })).toBeVisible();
   state = 'sent';
@@ -332,6 +339,102 @@ test('課程後台可選取有效報名發送通知、查看結果及收入摘�
   await expect(page.getByText('服務商已接受', { exact: true })).toBeVisible();
   await rosterTab.click();
   await expect(page.getByText('NT$ 3,800', { exact: true })).toBeVisible();
+});
+
+test('課程結束後保留勾選和通知草稿，自訂標題經預覽確認才排入', async ({ page }, testInfo) => {
+  await mockMember(page, 'staff');
+  const now = Date.now();
+  const endsAt = now + 5 * 60 * 1000;
+  await page.route('**/rest/v1/rpc/get_admin_courses', route => route.fulfill({ json: [{
+    ...course, published: true, version: 1,
+    starts_at: new Date(now - 45 * 60 * 1000).toISOString(), ends_at: new Date(endsAt).toISOString(),
+    zoom_url: 'https://zoom.us/j/123',
+  }] }));
+  const registrations = [
+    ['到課學員', 'active', 'paid'], ['未到課學員', 'active', 'paid'], ['簡易註冊待付款學員', 'pending', 'pending'],
+    ['已逾期學員', 'pending', 'expired'], ['全額折抵學員', 'active', 'free'], ['收款待確認學員', 'pending', 'review'],
+  ].map(([name, status, payment_status], index) => ({ id: String(index), name, status, payment_status,
+    kind: index === 2 || index === 4 ? 'invited_self' : 'pro_self', full_discount: index === 4,
+    payer_name: name, order_id: `${orderId}-${index}`, order_total_twd: 1200,
+  }));
+  await page.route('**/rest/v1/rpc/get_admin_course_roster', route => route.fulfill({ json: { registrations, cases: [] } }));
+  let notice;
+  await page.route('**/rest/v1/rpc/get_admin_course_notifications', route => route.fulfill({ json: notice ? [notice] : [] }));
+  const title = '金箔學員專屬｜半微米課免費報名';
+  const message = '謝謝你參加金箔課程！\n報名連結：https://ecladotaiwan.com/courses/half-micron/register\n優惠碼：TESTFREE';
+  let queued = 0;
+  await page.route('**/rest/v1/rpc/queue_manual_course_notification', route => {
+    expect(route.request().postDataJSON()).toMatchObject({ p_course_id: courseId, p_registration_ids: ['0', '2'],
+      p_title: title, p_message: message, p_after_class: true, p_full_message: true, p_include_unpaid: true });
+    queued++;
+    notice = { id: 'after-class-notice', title, kind: 'manual', after_class: true, status: 'pending',
+      payer_name: '到課學員', created_at: new Date().toISOString() };
+    return route.fulfill({ json: 1 });
+  });
+  if ((page.viewportSize()?.width || 0) <= 900) await page.getByRole('button', { name: '開啟選單' }).click();
+  await page.locator('.app-sidebar button:not(.sidebar-star)').filter({ hasText: /^課程管理$/ }).click();
+  await page.getByRole('button', { name: '查看 專業護膚課程 報名名單' }).click();
+  await page.getByRole('tab', { name: '通知與發送紀錄' }).click();
+  const attended = page.getByRole('checkbox', { name: /^到課學員.*已付款/ });
+  const unpaid = page.getByRole('checkbox', { name: /^簡易註冊待付款學員.*邀請報名.*待付款/ });
+  const expired = page.getByRole('checkbox', { name: /^已逾期學員.*付款已逾期/ });
+  const free = page.getByRole('checkbox', { name: /^全額折抵學員.*全額折抵/ });
+  await page.getByRole('button', { name: '全選有效報名', exact: true }).click();
+  await expect(attended).toBeChecked();
+  await expect(free).toBeChecked();
+  await expect(unpaid).not.toBeChecked();
+  await expect(page.getByRole('button', { name: '取消全選有效報名', exact: true })).toBeVisible();
+  await page.getByRole('checkbox', { name: /^未到課學員/ }).uncheck();
+  await free.uncheck();
+  await expect(page.getByRole('checkbox', { name: /收款待確認學員/ })).toHaveCount(0);
+  const noticeForm = page.locator('form').filter({ has: page.getByRole('heading', { name: '手動通知', exact: true }) });
+  await noticeForm.screenshot({ path: testInfo.outputPath('course-notification-payment-groups.png') });
+  const originalTitle = 'ECLADO｜課程通知｜專業護膚課程';
+  await expect(page.getByLabel('通知標題（選填）')).toHaveValue(originalTitle);
+  const originalMessage = await page.getByLabel('通知內容（選填）').inputValue();
+  expect(originalMessage).toMatch(/上課時間.*（台北時間）\n\nZoom 會議：https:\/\/zoom\.us\/j\/123/);
+  await page.getByRole('button', { name: '預覽通知' }).click();
+  await expect(page.locator('.admin-course-notice-preview')).toHaveText(`${originalTitle}\n\n${originalMessage}`);
+  await page.getByRole('button', { name: '返回編輯' }).click();
+  await page.getByRole('button', { name: '全選未付款報名', exact: true }).click();
+  await expect(unpaid).toBeChecked();
+  await expect(expired).toBeChecked();
+  await expect(attended).toBeChecked();
+  await expect(page.getByLabel('通知內容（選填）')).not.toHaveValue(/Zoom/);
+  await page.getByRole('button', { name: '取消全選未付款報名', exact: true }).click();
+  await expect(expired).not.toBeChecked();
+  await expect(attended).toBeChecked();
+  await unpaid.check();
+  await page.getByLabel('通知標題（選填）').fill(title);
+  const messageWithZoom = `${message}\n\nZoom 會議：https://zoom.us/j/123`;
+  await page.getByLabel('通知內容（選填）').fill(messageWithZoom);
+  await page.getByRole('button', { name: '預覽通知' }).click();
+  await expect(page.locator('.admin-course-notice-preview')).not.toContainText('https://zoom.us/j/123');
+  expect(queued).toBe(0);
+
+  await page.clock.setFixedTime(new Date(endsAt + 1000));
+  await expect(page.getByRole('heading', { name: '手動課後通知' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: '發送預覽' })).toHaveCount(0);
+  await expect(page.getByRole('checkbox', { name: /^到課學員/ })).toBeChecked();
+  await expect(page.getByLabel('通知內容（必填）')).toHaveValue(messageWithZoom);
+  await expect(page.getByLabel('通知標題（選填）')).toHaveValue(title);
+  await page.getByRole('button', { name: '預覽通知' }).click();
+  await expect(page.locator('.admin-course-notice-preview')).toHaveText(`${title}\n\n${message}`);
+  expect(queued).toBe(0);
+  const form = page.locator('form').filter({ has: page.getByRole('heading', { name: '手動課後通知' }) });
+  await form.screenshot({ path: testInfo.outputPath('after-class-preview.png') });
+  await page.getByRole('button', { name: '返回編輯' }).click();
+  await page.getByLabel('通知內容（必填）').fill('Zoom 會議：https://zoom.us/j/123');
+  await expect(page.getByRole('button', { name: '預覽通知' })).toBeDisabled();
+  await page.getByLabel('通知內容（必填）').fill(message);
+  await page.getByRole('button', { name: '預覽通知' }).click();
+  await page.getByRole('button', { name: '確認排入通知' }).click();
+  await expect(page.getByRole('row', { name: /到課學員.*課後通知/ })).toContainText(title);
+  expect(queued).toBe(1);
+  await expect(page.getByLabel('通知標題（選填）')).toHaveValue('ECLADO｜課後通知｜專業護膚課程');
+  await expect(page.getByLabel('通知內容（必填）')).toHaveValue(originalMessage);
+  const afterClassForm = page.locator('form').filter({ has: page.getByRole('heading', { name: '手動課後通知' }) });
+  await afterClassForm.screenshot({ path: testInfo.outputPath('after-class-notice-defaults.png') });
 });
 
 test('會員中心可直接從我的課程開啟 Zoom 並查看報名', async ({ page }) => {

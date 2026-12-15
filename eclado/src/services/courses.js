@@ -62,9 +62,10 @@ export const resolveCourseManualCase = (id, resolution) => courseRpc('resolve_co
   p_case_id: id, p_resolution: resolution,
 });
 
-export const queueCourseNotification = (courseId, requestId, registrationIds, message) =>
+export const queueCourseNotification = (courseId, requestId, registrationIds, { title, message, afterClass, includeUnpaid }) =>
   courseRpc('queue_manual_course_notification', {
     p_course_id: courseId, p_request_id: requestId, p_registration_ids: registrationIds, p_message: message,
+    p_title: title, p_after_class: afterClass, p_full_message: true, p_include_unpaid: includeUnpaid,
   });
 export const getAdminCourseNotifications = (courseId, offset = 0, onlyExceptions = false) =>
   courseRpc('get_admin_course_notifications', {

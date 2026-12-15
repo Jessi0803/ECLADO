@@ -1,4 +1,4 @@
-const { courseNoticeMessage, coursePaymentReminderMessage } = require('./_course-notice.js');
+const { coursePaymentReminderMessage } = require('./_course-notice.js');
 const { buildBrandedEmailHtml } = require('./_email-template.js');
 const { instructorStudentNoticeMessage } = require('./_instructor-student-notice.js');
 
@@ -56,10 +56,11 @@ async function deliverRewardNotice(job, { env = process.env, fetchImpl = fetch, 
   let message;
   switch (job.payload.kind) {
     case 'course_payment': message = coursePaymentReminderMessage(job.payload, env.COURSE_STOREFRONT_ORIGIN); break;
-    case 'course': message = courseNoticeMessage(job.payload); break;
+    case 'course': message = (await import('./_course-notice-content.mjs')).courseNoticeMessage(job.payload); break;
     case 'instructor_student': message = instructorStudentNoticeMessage(job.payload, job.audience); break;
     default: message = rewardNoticeMessage(job.payload, job.audience);
   }
+  const linkify = job.payload.kind === 'course' && (job.payload.after_class === true || job.payload.full_message === true || job.payload.without_zoom === true || job.payload.title);
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), timeoutMs);
   try {
@@ -68,7 +69,7 @@ async function deliverRewardNotice(job, { env = process.env, fetchImpl = fetch, 
       headers: { Authorization: `Bearer ${credential}`, 'Content-Type': 'application/json',
         [line ? 'X-Line-Retry-Key' : 'Idempotency-Key']: String(job.key) },
       body: JSON.stringify(line ? { to: job.target, messages: [{ type: 'text', text: message.text }] }
-        : { from: job.from || env.ORDER_EMAIL_FROM, to: [job.target], ...message, html: buildBrandedEmailHtml(message.text) }),
+        : { from: job.from || env.ORDER_EMAIL_FROM, to: [job.target], ...message, html: buildBrandedEmailHtml(message.text, { linkify }) }),
     });
     const acceptedId = line ? response.headers.get('x-line-accepted-request-id') : null;
     if (response.ok || (line && response.status === 409 && acceptedId)) {

@@ -1,5 +1,6 @@
 const {test}=require('node:test'),assert=require('node:assert/strict');
 const {run,configuration,dailyRunKey}=require('../../scripts/reward-worker-host.cjs');
+const {deliverRewardNotice}=require('../../api/_reward-notification-delivery.js');
 const source={REWARD_WORKER_ENABLED:'true',REWARD_WORKER_PROJECT_REF:'aaaaaaaaaaaaaaaaaaaa',SUPABASE_URL:'https://aaaaaaaaaaaaaaaaaaaa.supabase.co',SUPABASE_SERVICE_ROLE_KEY:'mock-only',RESEND_API_KEY:'mock-email',ORDER_EMAIL_FROM:'sender@example.test',REWARD_NOTIFICATION_ADMIN_EMAILS:'admin@example.test'};
 test('host: default disabled and check mode make zero network requests',async()=>{
  const fetchImpl=()=>{throw Error('must not call');};
@@ -87,6 +88,52 @@ test('host: course payment reminders require independent opt-in and keep the sha
  }});
  assert.deepEqual(calls.sort(),['claim_course_payment_reminder','claim_reward_notifications']);
  assert.deepEqual(result.coursePaymentReminders,{checked:0,accepted:0});
+});
+
+test('course follow-up sends the previewed title and body on LINE and email', async () => {
+ const { courseNoticeClassDetails, courseNoticeMessage } = await import('../../api/_course-notice-content.mjs');
+ const payload = { kind:'course', name:'金箔課程', after_class:true, full_message:true, delegated:true,
+  title:'金箔學員專屬｜半微米課免費報名',
+  message:'報名 https://example.test/half?from=gold&step=1\n優惠碼：TESTFREE',
+  zoom_url:'https://zoom.us/j/123', starts_at:'2030-11-11T02:00:00Z', ends_at:'2030-11-11T04:00:00Z' };
+ const preview = courseNoticeMessage(payload);
+ assert.equal(preview.subject, payload.title);
+ assert.equal(preview.text, `${payload.title}\n\n${payload.message}\n\n請將這則通知轉知您代報名的參加者。`);
+ assert.equal(courseNoticeMessage({...payload, title:''}).subject, 'ECLADO｜課後通知｜金箔課程');
+ const defaultBody = courseNoticeClassDetails({ ...payload, starts_at:'2026-12-16T12:00:00Z', ends_at:'2026-12-16T14:00:00Z' }).join('\n\n');
+ assert.match(defaultBody, /2026\/12\/16.*20:00.*22:00.*台北時間/);
+ for (const afterClass of [false,true]) {
+  const defaultNotice = courseNoticeMessage({ ...payload, title:'', after_class:afterClass, delegated:false, message:defaultBody });
+  assert.equal(defaultNotice.text, `${defaultNotice.subject}\n\n${defaultBody}`);
+ }
+ for (const channel of ['line', 'email']) {
+  const result = await deliverRewardNotice({payload, channel, target:'student@example.test', key:'test-follow-up'}, {
+   env:{...source, LINE_CHANNEL_ACCESS_TOKEN:'mock-line'}, fetchImpl: async (_url, options) => {
+    const body = JSON.parse(options.body);
+    if (channel === 'line') assert.equal(body.messages[0].text, preview.text);
+    else {
+     assert.equal(body.subject, preview.subject);
+     assert.equal(body.text, preview.text);
+     assert.match(body.html, /href="https:\/\/example\.test\/half\?from=gold&amp;step=1"/);
+     assert.doesNotMatch(body.html, /zoom\.us/);
+    }
+    return Response.json({ id:'test-accepted' });
+   },
+  });
+  assert.equal(result.result, 'accepted');
+ }
+ const unpaid = { ...payload, without_zoom:true,
+  message:`${payload.message}\n\nZoom 會議：https://us02web.zoom.us/j/123?pwd=private` };
+ assert.equal(courseNoticeMessage(unpaid).text, preview.text);
+ const unpaidDelivery = await deliverRewardNotice({payload:unpaid, channel:'email', target:'student@example.test', key:'test-unpaid'}, {
+  env:source, fetchImpl:async (_url, options) => {
+   const email = JSON.parse(options.body);
+   assert.doesNotMatch(email.text + email.html, /zoom\.us|pwd=private/);
+   assert.match(email.html, /https:\/\/example\.test\/half/);
+   return Response.json({ id:'test-unpaid-accepted' });
+  },
+ });
+ assert.equal(unpaidDelivery.result, 'accepted');
 });
 
 test('host: expiration dispatch calls the bounded shopping credit RPC when enabled', async () => {

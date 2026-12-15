@@ -1,6 +1,8 @@
 const {test}=require('node:test');
 const assert=require('node:assert/strict');
 const crypto=require('node:crypto');
+const {readFileSync}=require('node:fs');
+const {resolve}=require('node:path');
 const {fixture}=require('../support/course-coupon-db.cjs');
 const {createCourseGuestPayments}=require('../../payment-api/course-guest-payments.cjs');
 const {createCourseInvitations}=require('../../payment-api/course-invitations.cjs');
@@ -29,6 +31,7 @@ async function service(){
 
 test('full discount: direct guest enrollment, one account and activation, no bank or prior email verification',{skip:!process.env.PGLITE_MODULE},async()=>{
  const f=await service();try{
+  await f.db.exec(readFileSync(resolve(__dirname,'../../supabase-course-after-class-notifications.sql'),'utf8'));
   const c=await f.course(),q=await f.coupon(c,{activity:{discount_amount:1200}}),token=cap();
   const body={code:c.code,name:'全額學生',email:'zero@example.test',guestToken:token,requestId:crypto.randomUUID(),guestPaymentFlow:'draft-v1',couponCode:q.code,expectedTotal:0};
   const first=await f.request('/api/courses/invitations/register',body);
@@ -42,6 +45,13 @@ test('full discount: direct guest enrollment, one account and activation, no ban
   await f.as(record.payer_id);const own=await f.scalar('select get_my_course_orders(null) value');
   assert.equal(own.courses[0].orders[0].full_discount,true);
   assert.equal(own.courses[0].orders[0].total_twd,0);
+  await f.as(f.admin);
+  const [registration]=(await f.scalar('select get_admin_course_roster($1) value',[c.id])).registrations;
+  assert.equal(registration.kind,'invited_self');assert.equal(registration.full_discount,true);
+  assert.equal(await f.scalar("select queue_manual_course_notification($1,$2,$3,'簡易報名通知',null,false,true) value",
+   [c.id,crypto.randomUUID(),[registration.id]]),1);
+  const manual=await f.rpc('claim_course_notification',{p_line_available:true,p_email_from:'sender@example.test'});
+  assert.equal(manual.channel,'email');assert.equal(manual.target,'zero@example.test');
   await f.db.exec('reset role');assert.equal((await f.query('select * from pending_course_shopping_credit')).length,0);
   assert.equal((await f.query('select * from course_coupon_redemptions'))[0].state,'redeemed');
  }finally{await f.db.close();}
@@ -68,6 +78,7 @@ test('partial guest discount: all four methods receive net amount; full discount
 
 test('signed-in invited member: coupon uses verified identity, stale quote rolls back, request replay is stable',{skip:!process.env.PGLITE_MODULE},async()=>{
  const f=await service();try{
+  await f.db.exec(readFileSync(resolve(__dirname,'../../supabase-course-after-class-notifications.sql'),'utf8'));
   const c=await f.course(),id=await f.member('line-coupon@example.test','consumer');
   const q=await f.coupon(c,{campaign:{audience_mode:'members',member_ids:[id],audience_roles:[],allow_guest:false}});
   const quoteBody={code:c.code,couponCode:q.code,email:'line-coupon@example.test'};
@@ -84,6 +95,23 @@ test('signed-in invited member: coupon uses verified identity, stale quote rolls
   const replay=await f.request('/api/courses/invitations/register',body,null,{id,email:'line-coupon@example.test'});
   assert.equal(replay.status,409,'Existing enrollment is shown instead of a second order');
   await f.db.exec('reset role');assert.equal((await f.query('select count(*) n from course_orders'))[0].n,1);assert.equal(f.users(),0);
+  await f.query("update profiles set line_user_id='test-line-id' where id=$1",[id]);
+  await f.query("update course_orders set payment_due_at=now()-interval '1 minute' where id=$1",[r.result.order.id]);
+  await f.as(f.admin);
+  const [registration]=(await f.scalar('select get_admin_course_roster($1) value',[c.id])).registrations;
+  assert.equal(registration.kind,'invited_self');assert.equal(registration.payment_status,'expired');
+  assert.equal(await f.scalar("select queue_manual_course_notification($1,$2,$3,'付款提醒',null,false,true) value",
+   [c.id,crypto.randomUUID(),[registration.id]]),0);
+  const claim=()=>f.rpc('claim_course_notification',{p_line_available:true,p_email_from:'sender@example.test'});
+  assert.equal(await claim(),null,'Unpaid invitations do not get an automatic class reminder');
+  const queue=()=>f.scalar("select queue_manual_course_notification($1,$2,$3,'報名通知',null,false,true,true) value",
+   [c.id,crypto.randomUUID(),[registration.id]]);
+  await f.as(f.admin);assert.equal(await queue(),1);
+  const notice=await claim();
+  assert.equal(notice.channel,'line');assert.equal(notice.target,'test-line-id');assert.equal(notice.payload.without_zoom,true);
+  await f.as(f.admin);assert.equal(await queue(),1);
+  await f.scalar('select cancel_course_registration($1,$2) value',[registration.id,'學員要求取消']);
+  assert.equal(await claim(),null,'A cancellation before dispatch suppresses a queued notice');
  }finally{await f.db.close();}
 });
 

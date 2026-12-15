@@ -3,7 +3,7 @@ import {
   cancelCourseRegistration, getAdminCourseRoster, recordCourseAfterClassCase, recordCourseCaseRefund, resolveCourseManualCase,
 } from '../../services/courses.js';
 import {
-  COURSE_PARTICIPANT_LABELS, COURSE_PAYMENT_LABELS, COURSE_REGISTRATION_LABELS, formatCoursePrice,
+  COURSE_PARTICIPANT_LABELS, COURSE_REGISTRATION_LABELS, courseRegistrationPaymentLabel, formatCoursePrice,
 } from '../../domain/courses.js';
 
 import { CourseIncome, CourseNotifications } from './CourseOperations.jsx';
@@ -214,7 +214,7 @@ export default function CourseRoster({ course, destination, canNotify, onClose }
                     <td data-label="訂單"><span title={item.order_id}>{item.order_id.slice(0, 8)}</span><br />{formatCoursePrice(item.order_total_twd)}
                       {item.coupon && <small>訂單原價 {formatCoursePrice(item.original_twd)} · 折抵 {formatCoursePrice(item.discount_twd)}<br />優惠碼 {item.coupon.code}<br />此名額實付 {formatCoursePrice(item.net_amount_twd)}</small>}
                     </td>
-                    <td data-label="付款狀態"><span className={`procurement-status${item.payment_status === 'paid' ? ' status-received' : ''}`}>{item.full_discount ? '全額折抵' : item.kind === 'instructor_self' ? '師資免費報名' : item.benefit_free ? '師資權益免費報名' : COURSE_PAYMENT_LABELS[item.payment_status]}</span></td>
+                    <td data-label="付款狀態"><span className={`procurement-status${item.payment_status === 'paid' ? ' status-received' : ''}`}>{courseRegistrationPaymentLabel(item)}</span></td>
                     <td data-label="報名狀態"><span className={`procurement-status ${item.status === 'active' ? 'status-received' : item.status === 'cancelled' ? 'status-cancelled' : 'status-pending'}`}>{COURSE_REGISTRATION_LABELS[item.status]}</span>{item.cancel_reason && <small>{item.cancel_reason}</small>}</td>
                     <td className="admin-course-table-actions" data-label="操作">
                       {(item.status === 'pending' || (!ended && item.status === 'active')) && (

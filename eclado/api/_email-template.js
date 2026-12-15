@@ -10,10 +10,17 @@ function escapeHtml(value = '') {
     .replaceAll("'", '&#039;');
 }
 
-function textToHtml(text = '') {
+function textToHtml(text = '', linkify = false) {
   return String(text)
     .split('\n')
-    .map(line => line ? escapeHtml(line) : '&nbsp;')
+    .map(line => {
+      if (!line) return '&nbsp;';
+      if (!linkify) return escapeHtml(line);
+      return line.split(/(https?:\/\/[^\s<>"'，。！？、；：）】「」]+)/giu).map((part, index) => {
+        const escaped = escapeHtml(part);
+        return index % 2 ? `<a href="${escaped}">${escaped}</a>` : escaped;
+      }).join('');
+    })
     .join('<br>');
 }
 
@@ -42,7 +49,7 @@ function buildBrandedEmailHtml(text, options = {}) {
             </tr>
             <tr>
               <td style="padding:38px 36px;font-size:14px;line-height:1.9;color:#4b4945;word-break:break-word;">
-                ${textToHtml(text)}
+                ${textToHtml(text, options.linkify)}
                 ${cta}
               </td>
             </tr>

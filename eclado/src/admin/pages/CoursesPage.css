@@ -65,7 +65,26 @@
 .admin-course-notice-selection { max-height: 240px; overflow: auto; margin: 12px 0; border: 1px solid var(--border); background: var(--off); }
 .admin-course-editor .admin-course-notice-selection label { display: flex; flex-direction: row; gap: 8px; padding: 10px 12px; overflow-wrap: anywhere; }
 .admin-course-notice-selection input { flex: none; }
+.admin-course-notice-selection label > .procurement-status {
+  margin-inline-start: auto;
+  flex: none;
+  max-width: 42%;
+  white-space: normal;
+  text-align: end;
+}
 .admin-course-notice-selection label + label { border-top: 1px solid var(--border); }
+.admin-course-notice-preview {
+  margin: 0 0 12px;
+  padding: 12px;
+  border: 1px solid var(--border);
+  background: var(--off);
+  color: var(--dark);
+  font-size: 12px;
+  line-height: 1.7;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.admin-course-notice-title { display: block; overflow-wrap: anywhere; }
 @media (max-width: 550px) {
   .admin-course-time { grid-template-columns: 1fr; gap: 0; }
   .admin-courses .procurement-header { flex-wrap: wrap; gap: 12px; }
