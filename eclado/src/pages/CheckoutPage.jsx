@@ -859,7 +859,7 @@ export default function CheckoutPage({ cart, cartReady = true, checkoutPaymentOr
 
             {(form.name || form.phone || form.address) && <div style={{ background:'var(--off-white)', padding:'24px 28px' }}>
               <p style={{ fontSize:10, letterSpacing:'0.2em', color:'var(--dark)', textTransform:'uppercase', marginBottom:16 }}>{(paymentSummary?.fulfillmentMethod || fulfillmentMethod) === FULFILLMENT_ONSITE_PICKUP ? '取貨資訊' : '配送資訊'}</p>
-              <div style={{ display:'grid', gridTemplateColumns:'auto 1fr', gap:'8px 20px', fontSize:13 }}>
+              <div className="checkout-contact-details">
                 {[
                   ['聯絡人', form.name], ['手機', form.phone],
                   ...((paymentSummary?.fulfillmentMethod || fulfillmentMethod) === FULFILLMENT_DELIVERY ? [['地址', form.city + form.district + form.address]] : []),
@@ -1030,7 +1030,7 @@ export default function CheckoutPage({ cart, cartReady = true, checkoutPaymentOr
                       <p style={{ fontSize:10, letterSpacing:'0.2em', color:'var(--dark)', textTransform:'uppercase' }}>收件資訊</p>
                       <button type="button" onClick={() => setStep(1)} style={{ background:'none', border:'none', fontSize:11, color:'var(--dark)', cursor:'pointer', textDecoration:'underline', fontFamily:'var(--font-body)', padding:0 }}>修改</button>
                     </div>
-                    <div style={{ display:'grid', gridTemplateColumns:'auto 1fr', gap:'8px 20px', fontSize:13 }}>
+                    <div className="checkout-contact-details">
                       {[
                         ['收件人', form.name], ['手機', form.phone], ['Email', form.email],
                         ...(fulfillmentMethod === FULFILLMENT_DELIVERY ? [['地址', form.city + form.district + form.address]] : []),

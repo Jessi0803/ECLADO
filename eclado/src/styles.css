@@ -222,6 +222,13 @@
   .gcheckout-flow > .checkout-summary-column { grid-area:summary; min-width:0; }
   .gcheckout-flow > .checkout-fields { grid-area: fields; }
   .gcart > *, .gcheckout > * { min-width:0; }
+  .checkout-contact-details {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr);
+    gap: 8px 20px;
+    font-size: 13px;
+    overflow-wrap: anywhere;
+  }
   .gstats   { display: grid; grid-template-columns: 1fr 1fr; gap: 24px; max-width: 360px; }
   .gabout   { display: grid; grid-template-columns: 1fr 1fr; gap: 80px; align-items: center; margin-bottom: 80px; }
 
