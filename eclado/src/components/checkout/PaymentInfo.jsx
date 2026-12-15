@@ -40,6 +40,7 @@ export default function PaymentInfo({
     failed: '付款尚未完成，訂單仍為你保留。你可以再次確認付款狀態，繼續完成原訂單。',
     error: '付款狀態暫時無法確認，請稍後重新查詢，暫勿重複付款。',
     initiated: '正在確認付款資訊，訂單已為你保留，請稍後再查詢。',
+    retry_available: paymentResult.method === 'atm' ? '尚未取得虛擬帳號，原訂單已保留。' : '尚未取得付款連結，原訂單已保留。',
     link_expired: '付款連結已到期，訂單仍為你保留至原付款期限。點選「繼續付款」，我們會先確認付款狀態，再帶你前往付款。',
   }[paymentState] || '';
 

@@ -48,6 +48,7 @@ export const ORDER_STATUS_LABELS = {
 
 export const PAYMENT_STATE_LABELS = {
   initiated: '正在確認付款資訊',
+  retry_available: '尚未取得付款資訊',
   pending: '等待付款',
   paid: '付款成功',
   failed: '付款失敗',

@@ -221,6 +221,7 @@ export default function CheckoutPage({ cart, cartReady = true, checkoutPaymentOr
   );
 
   const STEPS = ['收件資訊', '確認付款', '完成'];
+  const recoveringCheckoutPayment = step === 2 && Boolean(paymentResult?.attemptNo);
 
   function hydrateStoredPayment(payment, state) {
     activePayment.current = payment;
@@ -243,6 +244,7 @@ export default function CheckoutPage({ cart, cartReady = true, checkoutPaymentOr
       method: payment.method,
       methodLabel: payment.methodLabel || method.label,
       request: { paymentToken: payment.paymentToken },
+      attemptNo: payment.attemptNo,
       response: payment.response || {},
       paymentDeadline: payment.paymentDeadline || null,
       paymentLink: payment.paymentLink || '',
@@ -253,7 +255,7 @@ export default function CheckoutPage({ cart, cartReady = true, checkoutPaymentOr
       insertError: '',
     });
     setPaymentState(state);
-    setStep(3);
+    setStep(payment.attemptNo && ['retry_available', 'initiated', 'error'].includes(state) ? 2 : 3);
   }
 
   function finishOrderCheckout(payment, purchasedItems = []) {
@@ -265,10 +267,12 @@ export default function CheckoutPage({ cart, cartReady = true, checkoutPaymentOr
     else setCart(previous => removePurchasedItems(previous, purchasedItems));
   }
 
-  async function restorePayment(savedPayment = activePayment.current) {
+  async function restorePayment(savedPayment = activePayment.current, { background = false } = {}) {
     if (!savedPayment) return;
-    setRestoringPayment(true);
-    setPaymentError('');
+    if (!background) {
+      setRestoringPayment(true);
+      setPaymentError('');
+    }
     try {
       const result = await querySinopacPayment(savedPayment);
       if (!recoveryMounted.current) return;
@@ -281,16 +285,19 @@ export default function CheckoutPage({ cart, cartReady = true, checkoutPaymentOr
         || (gatewayState !== 'pending' ? gatewayState : deadlineExpired ? 'expired' : 'pending');
       const wasUnconfirmed = isCheckoutPaymentUnconfirmed(savedPayment);
       const instruction = result.instruction;
+      const attemptNo = instruction?.attempt_no || savedPayment.attemptNo;
+      const sameAttempt = !instruction?.attempt_no || instruction.attempt_no === savedPayment.attemptNo;
       const payment = {
         ...savedPayment,
+        attemptNo,
         linkExpiresAt: result.linkExpiresAt || savedPayment.linkExpiresAt,
         paymentDueAt: result.order?.payment_due_at || savedPayment.paymentDueAt,
-        paymentLink: instruction?.payment_url || extractPaymentLink(result.response) || savedPayment.paymentLink,
+        paymentLink: instruction?.payment_url || extractPaymentLink(result.response) || (sameAttempt ? savedPayment.paymentLink : ''),
         lookupCode: result.guestLookupCode || savedPayment.lookupCode,
         orderEmailSent: result.guestLookupCode ? Boolean(instruction?.order_email_sent_at) : savedPayment.orderEmailSent,
         response: {
           ...result.response,
-          ...savedPayment.response,
+          ...(sameAttempt ? savedPayment.response : {}),
           ...(instruction?.atm_account ? { ATMParam: { AtmPayNo: instruction.atm_account } } : {}),
           ...(instruction?.provider_transaction_no ? { TSNo: instruction.provider_transaction_no } : {}),
         },
@@ -300,7 +307,7 @@ export default function CheckoutPage({ cart, cartReady = true, checkoutPaymentOr
       if (wasUnconfirmed && state === 'pending' && !hasPaymentInstructions) {
         state = 'initiated';
       }
-      payment.checkoutIncomplete = wasUnconfirmed && state === 'initiated';
+      payment.checkoutIncomplete = (wasUnconfirmed && state === 'initiated') || state === 'retry_available';
       if (result.order?.shopping_credit_amount != null && result.order?.payment_amount != null) {
         const { total, shoppingCreditAmount, rewardCreditAmount, paymentAmount } = getOrderPaymentAmounts(result.order);
         payment.amount = paymentAmount;
@@ -318,13 +325,14 @@ export default function CheckoutPage({ cart, cartReady = true, checkoutPaymentOr
         if (checkoutPaymentOrderNo === undefined && !wasUnconfirmed && cart.length > 0) return;
       }
       const saved = !terminal && savePendingPayment(payment);
-      if (wasUnconfirmed && !payment.checkoutIncomplete && (terminal || saved)) {
+      if (wasUnconfirmed && !payment.checkoutIncomplete && (terminal || saved) && (!attemptNo || payment.checkoutRequestKey)) {
         const purchased = ['pending', 'paid', 'link_expired'].includes(state)
           ? purchasedOrderItems(payment.summary?.items) : [];
         finishOrderCheckout(payment, purchased);
       }
       if (wasUnconfirmed) rememberCheckoutOrder(payment.orderNo);
       hydrateStoredPayment(payment, state);
+      return state;
     } catch (error) {
       if (!recoveryMounted.current) return;
       if (['ORDER_NOT_FOUND', 'PAYMENT_ACCESS_INVALID'].includes(error?.code)) {
@@ -332,9 +340,9 @@ export default function CheckoutPage({ cart, cartReady = true, checkoutPaymentOr
         setPage('shop');
         return;
       }
-      hydrateStoredPayment(savedPayment, 'error');
+      if (!background) hydrateStoredPayment(savedPayment, 'error');
     } finally {
-      setRestoringPayment(false);
+      if (!background) setRestoringPayment(false);
     }
   }
 
@@ -518,8 +526,8 @@ export default function CheckoutPage({ cart, cartReady = true, checkoutPaymentOr
         hydrateStoredPayment(createdPayment, terminal);
         return;
       }
-      if (authoritativeOrder.gateway_created) {
-        await restorePayment(createdPayment);
+      if (authoritativeOrder.gateway_created || (storedPayment?.orderNo === authoritativeOrderNo && storedPayment.attemptNo)) {
+        await restorePayment({ ...createdPayment, ...(storedPayment?.orderNo === authoritativeOrderNo ? storedPayment : {}) });
         return;
       }
 
@@ -549,6 +557,7 @@ export default function CheckoutPage({ cart, cartReady = true, checkoutPaymentOr
         method: paymentMethod,
         methodLabel: method.label,
         request: payload,
+        attemptNo: paymentApiResult.attemptNo,
         response: apiResponse,
         paymentDeadline: paymentApiResult.paymentDeadline,
         paymentLink,
@@ -561,6 +570,7 @@ export default function CheckoutPage({ cart, cartReady = true, checkoutPaymentOr
       const completedPayment = {
         ...createdPayment,
         checkoutIncomplete: false,
+        attemptNo: paymentApiResult.attemptNo,
         paymentLink,
         paymentDeadline: paymentApiResult.paymentDeadline,
         paymentDueAt: paymentApiResult.order?.payment_due_at || authoritativeOrder.payment_due_at,
@@ -582,8 +592,20 @@ export default function CheckoutPage({ cart, cartReady = true, checkoutPaymentOr
       setPaymentState('pending');
       setStep(3);
       checkoutAttempt.record('checkout_ready');
+      if (paymentApiResult.attemptNo && paymentMethod !== 'atm' && paymentLink) window.location.assign(paymentLink);
     } catch (error) {
-      if (createdPayment && recoveryMounted.current) hydrateStoredPayment(createdPayment, 'error');
+      if (createdPayment && recoveryMounted.current) {
+        if (error.attemptNo) {
+          const payment = { ...createdPayment, attemptNo:error.attemptNo, lookupCode:error.guestLookupCode };
+          savePendingPayment(payment);
+          hydrateStoredPayment(payment, error.code === 'PAYMENT_RETRY_AVAILABLE' ? 'retry_available' : 'initiated');
+        } else {
+          hydrateStoredPayment(createdPayment, 'error');
+          if (error.name === 'AbortError' || error.code === 'PAYMENT_CONFIRMING') {
+            void restorePayment(createdPayment, { background:true });
+          }
+        }
+      }
       throw error;
     }
   }
@@ -622,8 +644,30 @@ export default function CheckoutPage({ cart, cartReady = true, checkoutPaymentOr
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
+  useEffect(() => {
+    if (!recoveringCheckoutPayment || paymentState !== 'initiated' || submitting) return undefined;
+    let cancelled = false;
+    let timer;
+    const delays = [2000, 5000, 10000, 15000];
+    function schedule(index) {
+      if (cancelled || index >= delays.length) return;
+      timer = window.setTimeout(async () => {
+        const state = await restorePayment(activePayment.current, { background:true });
+        if (!state || state === 'initiated') schedule(index + 1);
+      }, delays[index]);
+    }
+    schedule(0);
+    return () => {
+      cancelled = true;
+      window.clearTimeout(timer);
+    };
+    // Capture the attempt, not other mutable checkout data that rerenders this page.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [orderNo, recoveringCheckoutPayment, paymentState, paymentResult?.attemptNo, submitting]);
+
   async function handleNext(e) {
     e.preventDefault();
+    if (recoveringCheckoutPayment) return;
     if (!cartReady || recoveringOrder || orderRecoveryError) return;
     if (step === 1) {
       if (invoiceType === 'company') {
@@ -775,18 +819,37 @@ export default function CheckoutPage({ cart, cartReady = true, checkoutPaymentOr
 
   async function goToPayment() {
     if (submittingRef.current) return;
-    if (['link_expired', 'failed'].includes(paymentState)
+    if (['link_expired', 'failed', 'retry_available'].includes(paymentState)
       || (paymentState === 'pending' && Date.parse(paymentResult?.linkExpiresAt) <= Date.now())) {
       submittingRef.current = true;
       setSubmitting(true);
       setPaymentError('');
       try {
-        const savedPayment = getPendingPayment(orderNo) || { paymentToken: paymentResult?.request?.paymentToken };
+        const savedPayment = activePayment.current || getPendingPayment(orderNo);
         const result = await retrySinopacPayment({ ...savedPayment, orderNo });
-        savePendingPayment({ ...savedPayment, orderNo, paymentToken: '', resultAccessToken: result.resultAccessToken,
-          paymentLink: result.paymentLink, response: result.response, linkExpiresAt: result.linkExpiresAt });
-        window.location.assign(result.paymentLink);
+        if (!recoveryMounted.current) return;
+        const payment = { ...savedPayment, orderNo, checkoutIncomplete:false,
+          paymentToken:result.resultAccessToken ? '' : savedPayment?.paymentToken,
+          attemptNo:result.attemptNo, resultAccessToken:result.resultAccessToken,
+          paymentLink:result.paymentLink, response:result.response, linkExpiresAt:result.linkExpiresAt,
+          lookupCode:result.guestLookupCode || savedPayment?.lookupCode,
+          orderEmailSent:result.orderEmailSent ?? savedPayment?.orderEmailSent };
+        const saved = savePendingPayment(payment);
+        if (saved && isCheckoutPaymentUnconfirmed(savedPayment) && (!payment.attemptNo || payment.checkoutRequestKey)) {
+          finishOrderCheckout(payment, purchasedOrderItems(payment.summary?.items));
+        }
+        hydrateStoredPayment(payment, 'pending');
+        if (payment.method !== 'atm') window.location.assign(result.paymentLink);
       } catch (error) {
+        if (!recoveryMounted.current) return;
+        if (error.attemptNo) {
+          const payment = { ...activePayment.current, attemptNo:error.attemptNo, checkoutIncomplete:true,
+            paymentLink:'', response:{}, linkExpiresAt:'' };
+          savePendingPayment(payment);
+          hydrateStoredPayment(payment, error.code === 'PAYMENT_RETRY_AVAILABLE' ? 'retry_available' : 'initiated');
+        } else if (error.code === 'PAYMENT_ATTEMPT_CHANGED' || (recoveringCheckoutPayment && error.name === 'AbortError')) {
+          await restorePayment(activePayment.current, { background:true });
+        }
         setPaymentError(error.message || '正在確認付款狀態，請稍後再試。');
       } finally {
         submittingRef.current = false;
@@ -923,14 +986,14 @@ export default function CheckoutPage({ cart, cartReady = true, checkoutPaymentOr
                 user={user}
                 fulfillmentMethod={paymentSummary?.fulfillmentMethod || fulfillmentMethod}
               />
-              <ProductRecommendations sources={cart} products={products} cart={cart} user={user} compact
+              {!recoveringCheckoutPayment && <ProductRecommendations sources={cart} products={products} cart={cart} user={user} compact
                 disabled={submitting || couponState.loading}
                 onAdd={product => {
                   if (submittingRef.current || couponState.loading || !isRecommendationProductAvailable(product, user)) return;
                   setCouponQuote(null);
                   setPaymentError('');
                   setCart(previous => addRecommendationToCart(previous, product));
-                }} />
+                }} />}
             </div>
             <div ref={checkoutFieldsRef} className="checkout-fields" data-testid="checkout-fields">
               {step === 1 && (
@@ -1023,7 +1086,24 @@ export default function CheckoutPage({ cart, cartReady = true, checkoutPaymentOr
                 </div>
               )}
 
-              {step === 2 && (
+              {recoveringCheckoutPayment && (
+                <div style={{ display:'flex', flexDirection:'column', gap:20 }}>
+                  <PaymentInfo orderNo={orderNo} paymentResult={paymentResult} paymentState={paymentState}
+                    total={paymentSummary?.paymentTotal ?? paymentSummary?.total ?? total} />
+                  {paymentState === 'retry_available' && (
+                    <button type="button" onClick={goToPayment} disabled={submitting}
+                      style={{ background:submitting ? 'var(--dark)' : 'var(--black)', color:'var(--white)', border:0, padding:'16px 0', fontSize:12, letterSpacing:'0.12em', cursor:submitting ? 'wait' : 'pointer', fontFamily:'var(--font-body)', fontWeight:500, width:'100%' }}>
+                      {submitting ? '正在取得付款資訊…' : paymentMethod === 'atm' ? '重新取得虛擬帳號' : `重新取得 ${paymentResult.methodLabel} 付款連結`}
+                    </button>
+                  )}
+                  {paymentError && paymentState !== 'retry_available' && <p role="alert" style={{ fontSize:12, color:'#c0392b', lineHeight:1.6 }}>{paymentError}</p>}
+                  <button type="button" disabled={submitting} onClick={() => restorePayment()}
+                    style={{ border:'1px solid var(--black)', background:'var(--white)', color:'var(--black)', padding:'12px 16px', cursor:submitting ? 'wait' : 'pointer', fontFamily:'var(--font-body)', fontSize:12 }}>
+                    查看訂單狀態
+                  </button>
+                </div>
+              )}
+              {step === 2 && !recoveringCheckoutPayment && (
                 <div style={{ display:'flex', flexDirection:'column', gap:20 }}>
                   <div style={{ border:'1px solid var(--light)', padding:'20px 24px' }}>
                     <div style={{ display:'flex', justifyContent:'space-between', alignItems:'center', marginBottom:14 }}>

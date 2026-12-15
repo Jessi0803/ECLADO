@@ -11,6 +11,15 @@ async function memberAuthorizationHeaders() {
   return accessToken ? { Authorization: `Bearer ${accessToken}` } : {};
 }
 
+function paymentRequestError(response, data, fallback) {
+  const error = new Error(data.error || fallback);
+  error.status = response.status;
+  error.code = data.code || '';
+  error.attemptNo = data.attemptNo;
+  error.guestLookupCode = data.guestLookupCode;
+  return error;
+}
+
 export async function createSinopacPayment(payload) {
   assertPaymentEnabled();
   const controller = new AbortController();
@@ -25,10 +34,7 @@ export async function createSinopacPayment(payload) {
     });
     const data = await response.json().catch(() => ({}));
     if (!response.ok || data.ok === false) {
-      const error = new Error(data.error || `金流建立失敗（HTTP ${response.status}）`);
-      error.status = response.status;
-      error.code = data.code || '';
-      throw error;
+      throw paymentRequestError(response, data, `金流建立失敗（HTTP ${response.status}）`);
     }
     const deadline = data.request?.ATMParam
       ? {
@@ -44,6 +50,7 @@ export async function createSinopacPayment(payload) {
       guestLookupCode: data.guestLookupCode || '',
       orderEmailSent: data.orderEmailSent === true,
       linkExpiresAt: data.linkExpiresAt || '',
+      attemptNo: data.attemptNo,
     };
   } finally {
     clearTimeout(timeout);
@@ -69,10 +76,7 @@ export async function querySinopacPayment({ orderNo, paymentToken, guestAccessTo
     });
     const data = await response.json().catch(() => ({}));
     if (!response.ok || data.ok === false) {
-      const error = new Error(data.error || `付款查詢失敗（HTTP ${response.status}）`);
-      error.code = data.code || '';
-      error.status = response.status;
-      throw error;
+      throw paymentRequestError(response, data, `付款查詢失敗（HTTP ${response.status}）`);
     }
     return {
       response: data.response || {},
@@ -87,7 +91,7 @@ export async function querySinopacPayment({ orderNo, paymentToken, guestAccessTo
   }
 }
 
-export async function retrySinopacPayment({ orderNo, paymentToken, guestAccessToken, resultAccessToken }) {
+export async function retrySinopacPayment({ orderNo, paymentToken, guestAccessToken, resultAccessToken, attemptNo }) {
   assertPaymentEnabled();
   const controller = new AbortController();
   const timeout = setTimeout(() => controller.abort(), PAYMENT_REQUEST_TIMEOUT_MS);
@@ -98,6 +102,7 @@ export async function retrySinopacPayment({ orderNo, paymentToken, guestAccessTo
       headers: { 'Content-Type': 'application/json', ...authHeaders },
       body: JSON.stringify({
         orderNo,
+        attemptNo: attemptNo || undefined,
         paymentToken: paymentToken || undefined,
         guestAccessToken: guestAccessToken || undefined,
         resultAccessToken: resultAccessToken || undefined,
@@ -106,9 +111,9 @@ export async function retrySinopacPayment({ orderNo, paymentToken, guestAccessTo
     });
     const data = await response.json().catch(() => ({}));
     if (!response.ok || data.ok === false) {
-      throw new Error(data.error || '暫時無法繼續付款，請稍後再試。');
+      throw paymentRequestError(response, data, '暫時無法繼續付款，請稍後再試。');
     }
-    if (!data.paymentLink) throw new Error('暫時無法開啟付款頁，請稍後再試。');
+    if (!data.paymentLink && !data.response?.ATMParam?.AtmPayNo) throw new Error('暫時無法開啟付款頁，請稍後再試。');
     return data;
   } finally {
     clearTimeout(timeout);

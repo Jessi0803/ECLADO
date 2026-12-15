@@ -551,11 +551,12 @@ test('付款資訊持久化只選取可恢復的付款連結與付款方式', ()
   assert.equal(server.paymentMethodFromRequest({ payType: 'M', choosePay: 'G' }), 'google');
 });
 
-test('重新付款只允許信用卡與行動支付，並還原正確的永豐付款參數', () => {
+test('重新付款會還原四種永豐付款參數，舊版虛擬帳號仍須有可重試憑據', () => {
   assert.deepEqual(server.paymentRequestFromStoredMethod('card'), { payType:'C' });
   assert.deepEqual(server.paymentRequestFromStoredMethod('apple'), { payType:'M', choosePay:'A' });
   assert.deepEqual(server.paymentRequestFromStoredMethod('google'), { payType:'M', choosePay:'G' });
-  assert.throws(() => server.paymentRequestFromStoredMethod('atm'), /cannot be retried/);
+  assert.deepEqual(server.paymentRequestFromStoredMethod('atm'), { payType:'A' });
+  assert.throws(() => server.paymentRequestFromStoredMethod('unknown'), /cannot be retried/);
   const payable = { status:'unpaid', payment_due_at:'2099-01-01T00:00:00.000Z' };
   assert.equal(server.getPaymentRetryBlockReason(payable, { payment_state:'failed', payment_method:'card' }), '');
   assert.match(server.getPaymentRetryBlockReason({ ...payable, status:'paid' }, { payment_state:'failed', payment_method:'card' }), /not eligible/);

@@ -43,7 +43,7 @@ test('payment creation and renewal use only simulated bank/DB responses', async 
     const target = String(url);
     const body = options.body ? JSON.parse(options.body) : {};
     if (target.endsWith('/rpc/consume_service_rate_limit')) return Response.json(true);
-    if (target.endsWith('/rpc/authorize_order_payment_access')) return Response.json(body.p_payment_token === authorization.token);
+    if (target.endsWith('/rpc/authorize_order_payment_access')) return Response.json(['fake-token', authorization.token].includes(body.p_payment_token));
     if (target.includes('/rest/v1/orders?')) {
       if (options.method === 'PATCH') { Object.assign(order, body); return Response.json([order]); }
       return Response.json([order]);
@@ -72,12 +72,27 @@ test('payment creation and renewal use only simulated bank/DB responses', async 
       authorization.claimed = false;
       return Response.json(true);
     }
+    if (target.endsWith('/rpc/write_storefront_payment_attempt')) {
+      if (body.p_provider_order_no !== authorization.provider_order_no || body.p_payment_token !== authorization.token
+        || instruction?.delivery_state === 'released') return Response.json({code:'55000'}, {status:409});
+      const state = body.p_delivery_state;
+      const rejected = body.p_details.provider_status === 'F';
+      instruction = { ...body.p_details, attempt_no:rotations + 1, delivery_state:state,
+        payment_state:state === 'released' ? 'pending' : rejected ? 'failed' : 'initiated' };
+      if (state === 'released') authorization.created = true;
+      if (rejected) {
+        authorization.claimed = false;
+        releases++;
+      }
+      return Response.json(rotations + 1);
+    }
     if (target.endsWith('/rpc/begin_verified_order_payment_retry')) {
-      assert.equal(body.p_bank_pay_status, bankStatus === 'absent' ? 'NOT_CREATED' : bankStatus);
       if (body.p_provider_order_no !== authorization.provider_order_no) return Response.json({}, {status:409});
+      assert.equal(body.p_bank_pay_status, instruction?.delivery_state === 'retryable' ? 'NOT_DELIVERED' : bankStatus);
       rotations++;
       authorization = {provider_order_no:order.id + '-R' + (rotations + 1), token:'fake-new-token', claimed:false, created:false};
-      instruction = {...instruction, provider_order_no:authorization.provider_order_no, payment_state:'initiated', attempt_no:rotations + 1};
+      instruction = {...instruction, provider_order_no:authorization.provider_order_no, payment_state:'initiated',
+        delivery_state:'preparing', attempt_no:rotations + 1};
       return Response.json({provider_order_no:authorization.provider_order_no, payment_token:authorization.token, attempt_no:rotations + 1});
     }
     if (target.endsWith('/rpc/record_verified_reward_wallet_payment')) return Response.json({applicable:false});
@@ -209,7 +224,7 @@ test('payment creation and renewal use only simulated bank/DB responses', async 
       assert.equal(authorization.claimed, false);
       assert.equal(releases, 1);
     });
-    await t.test('verified absence allows renewal only after a definite bank rejection', async () => {
+    await t.test('a recorded bank rejection offers retry without asking for the absent order', async () => {
       reset();
       authorization.created = false;
       instruction = null;
@@ -218,8 +233,9 @@ test('payment creation and renewal use only simulated bank/DB responses', async 
       assert.equal(instruction.provider_status, 'F');
       bankStatus = 'absent';
       createMode = 'success';
-      assert.equal((await request('retry-payment')).ok, true);
+      assert.equal((await request('retry-payment', { attemptNo:1 })).ok, true);
       assert.equal(rotations, 1);
+      assert.equal(queries, 0);
     });
     for (const status of ['1M200', 'timeout', 'UNKNOWN']) {
       await t.test('does not renew when bank state is ' + status, async () => {
@@ -247,19 +263,21 @@ test('payment creation and renewal use only simulated bank/DB responses', async 
       assert.equal(creates, 1);
     });
     for (const mode of ['timeout','empty','processing','duplicate','missing-url']) {
-      await t.test('preserves unresolved creation for ' + mode, async () => {
+      await t.test('offers a retry for an unissued attempt after ' + mode, async () => {
         reset();
         authorization.created = false;
         instruction = null;
         createMode = mode;
-        assert.equal((await request('create-payment', {payType:'M', choosePay:'A'})).ok, false);
+        const result = await request('create-payment', {payType:'M', choosePay:'A'});
+        assert.equal(result.code, 'PAYMENT_RETRY_AVAILABLE');
         assert.equal(authorization.claimed, true);
         assert.equal(releases, 0);
         assert.equal(instruction.payment_state, 'initiated');
-        // Reconcile the original reference after it has really expired.
+        assert.equal(instruction.delivery_state, 'retryable');
         createMode = 'success';
-        assert.equal((await request('retry-payment')).ok, true);
+        assert.equal((await request('retry-payment', { attemptNo:1 })).ok, true);
         assert.equal(rotations, 1);
+        assert.equal(queries, 0);
       });
     }
     await t.test('48-hour expiry blocks renewal before any bank request', async () => {

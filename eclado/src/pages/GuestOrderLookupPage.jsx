@@ -130,6 +130,7 @@ export default function GuestOrderLookupPage({ setPage }) {
       orderNo: order.id,
       accessType: 'guest',
       guestAccessToken: result.guestAccessToken,
+      attemptNo: instruction.attempt_no,
       lookupCode: result.lookupCode,
       orderEmailSent: instruction.order_email_sent_at ? true : null,
       amount: total,
@@ -173,6 +174,7 @@ export default function GuestOrderLookupPage({ setPage }) {
       const retry = await retrySinopacPayment({
         orderNo:order.id,
         guestAccessToken:result.guestAccessToken,
+        attemptNo:instruction?.attempt_no,
       });
       const authoritativeOrder = retry.order || order;
       const subtotal = Number(authoritativeOrder.subtotal ?? order.subtotal) || 0;
@@ -238,11 +240,13 @@ export default function GuestOrderLookupPage({ setPage }) {
   const items = Array.isArray(order?.items) ? order.items : [];
   const dueTime = new Date(instruction?.payment_due_at || order?.payment_due_at || '').getTime();
   const paymentExpired = Number.isFinite(dueTime) && dueTime <= Date.now();
-  const canResumePayment = result?.paymentState === 'pending'
+  const canResumePayment = (result?.paymentState === 'pending'
+    || (instruction?.attempt_no && ['retry_available', 'initiated'].includes(result?.paymentState)))
     && ['awaiting_confirm', 'unpaid'].includes(order?.status)
     && !paymentExpired
     && !!instruction;
   const canRetryPayment = ['failed', 'link_expired', 'initiated'].includes(result?.paymentState)
+    && !canResumePayment
     && order?.status === 'unpaid'
     && !paymentExpired
     && ['card', 'apple', 'google'].includes(String(instruction?.payment_method || '').toLowerCase());

@@ -399,11 +399,12 @@ async function claimSupabaseOrder(orderNo, paymentToken) {
   return order;
 }
 
-async function beginSupabasePaymentRetry(orderNo, providerOrderNo, bankPayStatus) {
+async function beginSupabasePaymentRetry(orderNo, providerOrderNo, bankPayStatus, storefrontHandoff) {
   const retry = await callSupabaseRpc('begin_verified_order_payment_retry', {
     p_order_id: orderNo,
     p_provider_order_no: providerOrderNo,
     p_bank_pay_status: bankPayStatus,
+    ...(storefrontHandoff ? { p_storefront_handoff:true } : {}),
   });
   if (!retry?.payment_token || !retry?.provider_order_no) {
     throw new Error('Payment retry authorization is incomplete');
@@ -581,7 +582,8 @@ function toPublicGuestPaymentInstruction(instruction, paymentState) {
     gateway_created_at: instruction.gateway_created_at,
     order_email_sent_at: instruction.order_email_sent_at,
   };
-  if (paymentState === 'pending') {
+  if (instruction.delivery_state) result.attempt_no = instruction.attempt_no;
+  if (paymentState === 'pending' && (!instruction.delivery_state || instruction.delivery_state === 'released')) {
     result.atm_bank_code = instruction.atm_bank_code;
     result.atm_account = instruction.atm_account;
     result.payment_url = instruction.payment_url;
@@ -671,6 +673,7 @@ function paymentMethodFromRequest(input) {
 
 function paymentRequestFromStoredMethod(method) {
   switch (String(method || '').trim().toLowerCase()) {
+    case 'atm': return { payType: 'A' };
     case 'card': return { payType: 'C' };
     case 'apple': return { payType: 'M', choosePay: 'A' };
     case 'google': return { payType: 'M', choosePay: 'G' };
@@ -678,13 +681,23 @@ function paymentRequestFromStoredMethod(method) {
   }
 }
 
+function storefrontRetryAvailable(instruction, now = Date.now()) {
+  return instruction?.delivery_state === 'retryable'
+    || (instruction?.delivery_state === 'preparing' && Date.parse(instruction.gateway_created_at) <= now - 30000);
+}
+
 function getPaymentRetryBlockReason(order, instruction, now = Date.now()) {
-  if (order?.status !== 'unpaid') return 'Order is not eligible for another payment attempt';
+  const storefrontAtm = order?.order_source === 'online' && instruction?.payment_method === 'atm';
+  if (order?.status !== 'unpaid' && !(storefrontAtm && order?.status === 'awaiting_confirm')) {
+    return 'Order is not eligible for another payment attempt';
+  }
   const dueTime = new Date(order?.payment_due_at || '').getTime();
   if (!Number.isFinite(dueTime) || dueTime <= now) return 'Order payment has expired';
+  if (storefrontRetryAvailable(instruction, now)) return '';
+  if (instruction?.delivery_state === 'preparing') return '正在確認付款狀態，請稍後查看原訂單。';
   if (!['failed', 'expired', 'initiated'].includes(instruction?.payment_state)
     && !(instruction?.payment_state === 'pending' && Date.parse(paymentLinkExpiresAt(instruction)) <= now)) return 'Only a failed payment can be retried';
-  if (!['card', 'apple', 'google'].includes(String(instruction?.payment_method || '').toLowerCase())) {
+  if (!storefrontAtm && !['card', 'apple', 'google'].includes(String(instruction?.payment_method || '').toLowerCase())) {
     return 'This payment method cannot be retried';
   }
   return '';
@@ -700,6 +713,7 @@ function paymentLinkExpiresAt(instruction) {
 function paymentPresentationState(order, instruction) {
   const terminal = resolveStoredTerminalPaymentState(order);
   if (terminal) return terminal;
+  if (storefrontRetryAvailable(instruction)) return 'retry_available';
   const linkExpired = instruction?.payment_state === 'expired'
     || (instruction?.payment_state === 'pending' && Date.parse(paymentLinkExpiresAt(instruction)) <= Date.now());
   if (['card', 'apple', 'google'].includes(instruction?.payment_method) && linkExpired) return 'link_expired';
@@ -726,10 +740,22 @@ function requireCreatedPayment(response, inner) {
   }
 }
 
-async function saveOrderPaymentInstruction(order, input, gatewayResponse, paymentState = 'pending') {
+function storefrontPaymentResponse(response, payType) {
+  const { Status, Description, ShopNo, OrderNo, Amount, PayType, TSNo } = response;
+  const result = { Status, Description, ShopNo, OrderNo, Amount, PayType, TSNo };
+  if (payType === 'A') {
+    const { AtmPayNo, WebAtmURL, ExpireDate, ExpireTime } = response.ATMParam;
+    return { ...result, ATMParam: { AtmPayNo, WebAtmURL, ExpireDate, ExpireTime } };
+  }
+  return payType === 'M'
+    ? { ...result, MobileParam: { MobilePayURL: response.MobileParam.MobilePayURL } }
+    : { ...result, CardParam: { CardPayURL: response.CardParam.CardPayURL } };
+}
+
+function orderPaymentInstructionRecord(order, input, gatewayResponse, paymentState) {
   const now = new Date();
   const minutes = Number(input.expMinutes ?? 10);
-  const record = {
+  return {
     order_id: order.id,
     provider_order_no: String(input.providerOrderNo || input.orderNo || order.id),
     attempt_no: Math.max(Number(input.attemptNo) || 1, 1),
@@ -747,6 +773,32 @@ async function saveOrderPaymentInstruction(order, input, gatewayResponse, paymen
     gateway_created_at: now.toISOString(),
     updated_at: new Date().toISOString(),
   };
+}
+
+async function writeStorefrontPaymentAttempt(order, input, gatewayResponse, deliveryState) {
+  const record = orderPaymentInstructionRecord(order, input, gatewayResponse, deliveryState === 'released' ? 'pending' : 'initiated');
+  return callSupabaseRpc('write_storefront_payment_attempt', {
+    p_order_id: record.order_id, p_provider_order_no: record.provider_order_no,
+    p_payment_token: input.paymentToken, p_method: record.payment_method,
+    p_delivery_state: deliveryState, p_details: record,
+  });
+}
+
+async function storefrontPaymentError(order, input, response = {}) {
+  const details = {
+    attemptNo: input.attemptNo, guestLookupCode: order.user_id ? '' : normalizeLookupCode(order.public_lookup_code),
+  };
+  try {
+    await writeStorefrontPaymentAttempt(order, input, response, 'retryable');
+    return { ...details, code: 'PAYMENT_RETRY_AVAILABLE', error: '尚未取得付款資訊，原訂單已保留。' };
+  } catch {
+    // The release may have committed, or a different request may already be current.
+    return { ...details, code: 'PAYMENT_CONFIRMING', error: '正在確認付款資訊，請稍後查看原訂單。' };
+  }
+}
+
+async function saveOrderPaymentInstruction(order, input, gatewayResponse, paymentState = 'pending') {
+  const record = orderPaymentInstructionRecord(order, input, gatewayResponse, paymentState);
   const response = await fetch(`${supabaseUrl}/rest/v1/order_payment_instructions?on_conflict=order_id`, {
     method: 'POST',
     headers: {
@@ -856,7 +908,7 @@ async function persistVerifiedRewardPayment(orderNo,providerOrderNo,payment) {
 async function getOrderPaymentInstruction(orderNo) {
   const params = new URLSearchParams({
     order_id: `eq.${orderNo}`,
-    select: 'order_id,provider_order_no,attempt_no,payment_method,provider_transaction_no,provider_status,provider_description,payment_state,atm_bank_code,atm_account,payment_url,payment_due_at,link_expires_at,gateway_created_at,order_email_sent_at',
+    select: 'order_id,provider_order_no,attempt_no,payment_method,provider_transaction_no,provider_status,provider_description,payment_state,atm_bank_code,atm_account,payment_url,payment_due_at,link_expires_at,gateway_created_at,order_email_sent_at,delivery_state',
     limit: '1',
   });
   const response = await fetch(`${supabaseUrl}/rest/v1/order_payment_instructions?${params}`, {
@@ -885,7 +937,7 @@ async function getMemberOrderPaymentSummaries(req) {
   const user = await getSupabaseAuthUser(req);
   const orderParams = new URLSearchParams({
     user_id: `eq.${user.id}`,
-    select: 'id,status,payment_due_at',
+    select: 'id,status,payment_due_at,order_source',
     order: 'created_at.desc',
     limit: '100',
   });
@@ -900,7 +952,7 @@ async function getMemberOrderPaymentSummaries(req) {
   const orderIds = orders.map(order => String(order.id)).filter(Boolean);
   const instructionParams = new URLSearchParams({
     order_id: `in.(${orderIds.join(',')})`,
-    select: 'order_id,payment_method,payment_state,payment_due_at,link_expires_at,gateway_created_at',
+    select: 'order_id,payment_method,payment_state,payment_due_at,link_expires_at,gateway_created_at,attempt_no,delivery_state',
   });
   const instructionResponse = await fetch(`${supabaseUrl}/rest/v1/order_payment_instructions?${instructionParams}`, {
     headers: { apikey: supabaseServiceKey, Authorization: `Bearer ${supabaseServiceKey}` },
@@ -918,6 +970,7 @@ async function getMemberOrderPaymentSummaries(req) {
       link_expires_at: paymentLinkExpiresAt(instruction),
       payment_due_at: instruction.payment_due_at || order?.payment_due_at,
       can_retry: !getPaymentRetryBlockReason(order, instruction),
+      ...(instruction.delivery_state ? { attempt_no: instruction.attempt_no } : {}),
     };
   });
 }
@@ -1292,8 +1345,10 @@ async function verifyPaymentForRetry(order, instruction) {
     await updateSupabaseOrder(order.id, { status: 'paid' }, 'payment-retry-verification');
     throw new Error('已確認收到付款，請重新整理訂單查看。');
   }
-  const terminalStatuses = instruction.payment_method === 'card'
-    ? ['1C250', '1C350', '1C351'] : ['1M250', '1M350', '1M351'];
+  const terminalStatuses = {
+    atm: ['1A250'], card: ['1C250', '1C350', '1C351'],
+    apple: ['1M250', '1M350', '1M351'], google: ['1M250', '1M350', '1M351'],
+  }[instruction.payment_method] || [];
   if (!terminalStatuses.includes(bankOrder.PayStatus) || isPaidLike(bankOrder.PayFlag)) {
     throw new Error('正在確認付款狀態，請稍後再試；原訂單會為你保留。');
   }
@@ -1568,6 +1623,7 @@ app.post('/api/sinopac/create-payment', async (req, res) => {
   let claimed = false;
   let gatewaySucceeded = false;
   let bankStarted = false;
+  let storefrontAttempt = null;
   try {
     if (!await enforceSharedRateLimit(req, res, 'payment:create', 20)) return;
     checkoutTrace.record('payment_api_received');
@@ -1575,11 +1631,16 @@ app.post('/api/sinopac/create-payment', async (req, res) => {
     const inner = await buildAuthoritativeCreateBody(req.body || {});
     claimed = true;
     const pendingOrder = await getSupabaseOrderPaymentState(orderNo);
-    const pendingInput = { ...req.body, providerOrderNo: inner.OrderNo,
+    const pendingInput = { ...req.body, payType:inner.PayType, providerOrderNo: inner.OrderNo,
       linkExpiresAt: ['C', 'M', 'P'].includes(inner.PayType)
         ? new Date(Date.now() + Number(inner.CardParam?.ExpMinutes || inner.MobileParam?.ExpMinutes || 10) * 60000).toISOString() : null };
-    await saveOrderPaymentInstruction(pendingOrder, pendingInput, {}, 'initiated');
-    await saveOrderPaymentAttempt(pendingOrder, pendingInput, {}, 'initiated');
+    if (pendingOrder.order_source === 'online' && ['atm','card','apple','google'].includes(paymentMethodFromRequest(pendingInput))) {
+      pendingInput.attemptNo = await writeStorefrontPaymentAttempt(pendingOrder, pendingInput, {}, 'preparing');
+      storefrontAttempt = { order: pendingOrder, input: pendingInput };
+    } else {
+      await saveOrderPaymentInstruction(pendingOrder, pendingInput, {}, 'initiated');
+      await saveOrderPaymentAttempt(pendingOrder, pendingInput, {}, 'initiated');
+    }
     checkoutTrace.record('payment_claimed');
     checkoutTrace.record('gateway_requested');
     void checkoutTrace.flush();
@@ -1590,6 +1651,9 @@ app.post('/api/sinopac/create-payment', async (req, res) => {
     if (sinopacError && result.data?.Status !== 'F') throw new Error('正在確認付款資訊，請稍後查看原訂單。');
     if (sinopacError) {
       checkoutTrace.record('gateway_rejected', { code: /^E\d{4}/.exec(String(result.data?.Description || ''))?.[0] });
+      if (storefrontAttempt) return res.status(400).json({
+        ok:false, ...await storefrontPaymentError(pendingOrder, pendingInput, result.data),
+      });
       await callSupabaseRpc('complete_order_payment_claim', {
         p_order_id: orderNo,
         p_payment_token: paymentToken,
@@ -1602,9 +1666,11 @@ app.post('/api/sinopac/create-payment', async (req, res) => {
       return res.status(400).json({ ok: false, error: '付款暫時無法完成，請稍後再試，或聯繫客服協助。' });
     }
     requireCreatedPayment(result.data, inner);
+    const customerResponse = storefrontAttempt ? storefrontPaymentResponse(result.data, inner.PayType) : result.data;
     gatewaySucceeded = true;
     checkoutTrace.record('gateway_succeeded');
-    await callSupabaseRpc('complete_order_payment_claim', {
+    if (storefrontAttempt) await writeStorefrontPaymentAttempt(pendingOrder, pendingInput, customerResponse, 'released');
+    else await callSupabaseRpc('complete_order_payment_claim', {
       p_order_id: orderNo,
       p_payment_token: paymentToken,
       p_success: true,
@@ -1620,8 +1686,10 @@ app.post('/api/sinopac/create-payment', async (req, res) => {
         providerOrderNo: inner.OrderNo,
         attemptNo: Number(req.body?.attemptNo) || 1,
       };
-      await saveOrderPaymentInstruction(order, paymentInput, result.data);
-      await saveOrderPaymentAttempt(order, paymentInput, result.data);
+      if (!storefrontAttempt) {
+        await saveOrderPaymentInstruction(order, paymentInput, result.data);
+        await saveOrderPaymentAttempt(order, paymentInput, result.data);
+      }
       checkoutTrace.record('payment_saved');
       recoveryStored = true;
       const emailResult = await sendGuestOrderCreatedEmail(order);
@@ -1634,15 +1702,19 @@ app.post('/api/sinopac/create-payment', async (req, res) => {
     res.json({
       ok: true,
       request: inner,
-      response: result.data,
+      response: customerResponse,
       order: toPublicOrderPaymentState(order),
-      recoveryStored,
+      recoveryStored: storefrontAttempt ? true : recoveryStored,
       guestLookupCode: order && !order.user_id ? normalizeLookupCode(order.public_lookup_code) : '',
       orderEmailSent,
       linkExpiresAt: pendingInput.linkExpiresAt,
+      ...(storefrontAttempt ? { attemptNo: pendingInput.attemptNo } : {}),
     });
   } catch (error) {
     checkoutTrace.record('payment_api_error', error);
+    if (storefrontAttempt && bankStarted) return res.status(400).json({
+      ok: false, ...await storefrontPaymentError(storefrontAttempt.order, storefrontAttempt.input),
+    });
     if (claimed && !gatewaySucceeded && !bankStarted) {
       try {
         await callSupabaseRpc('complete_order_payment_claim', {
@@ -1653,6 +1725,16 @@ app.post('/api/sinopac/create-payment', async (req, res) => {
       } catch (releaseError) {
         console.error('[create-payment] claim release failed', releaseError.message);
       }
+    }
+    if (error.rpcCode === '55P03' || error.rpcCode === '23505') {
+      try {
+        await authorizePaymentAccess(orderNo, paymentToken);
+        const instruction = await getOptionalOrderPaymentInstruction(orderNo);
+        if (instruction?.delivery_state) return res.status(409).json({
+          ok:false, code:'PAYMENT_CONFIRMING', attemptNo:instruction.attempt_no,
+          error:'正在確認付款資訊，請稍後查看原訂單。',
+        });
+      } catch { /* An unavailable lookup cannot grant a new payment attempt. */ }
     }
     res.status(400).json({ ok: false, error: bankStarted ? '正在確認付款狀態，請稍後查看原訂單。' : customerPaymentError(error) });
   } finally {
@@ -1666,19 +1748,25 @@ app.post('/api/sinopac/retry-payment', async (req, res) => {
   let claimed = false;
   let gatewaySucceeded = false;
   let bankStarted = false;
+  let storefrontAttempt = null;
   try {
     if (!await enforceSharedRateLimit(req, res, 'payment:retry', 10)) return;
     if (!orderNo) throw new Error('orderNo is required');
     const order = await authorizePaymentRequest(req, orderNo, String(req.body?.paymentToken || '').trim());
     const instruction = await getOrderPaymentInstruction(orderNo);
+    const expectedAttempt = req.body?.attemptNo;
+    const undelivered = storefrontRetryAvailable(instruction);
+    if ((expectedAttempt != null || undelivered) && expectedAttempt !== instruction.attempt_no) {
+      return res.status(409).json({ ok:false, code:'PAYMENT_ATTEMPT_CHANGED', error:'付款資訊已更新，請重新讀取原訂單。' });
+    }
     const retryBlockReason = getPaymentRetryBlockReason(order, instruction);
     if (retryBlockReason) throw new Error(retryBlockReason);
     const methodInput = paymentRequestFromStoredMethod(instruction.payment_method);
-    const bankPayStatus = await verifyPaymentForRetry(order, instruction);
+    const bankPayStatus = undelivered ? 'NOT_DELIVERED' : await verifyPaymentForRetry(order, instruction);
     const deadline = formatSinopacDeadline(order.payment_due_at);
     buildCreateBody({ ...methodInput, orderNo: instruction.provider_order_no || orderNo,
       amount: Number(order.payment_amount), expireDate: deadline?.expireDate, expireTime: deadline?.expireTime });
-    retry = await beginSupabasePaymentRetry(orderNo, instruction.provider_order_no || orderNo, bankPayStatus);
+    retry = await beginSupabasePaymentRetry(orderNo, instruction.provider_order_no || orderNo, bankPayStatus, order.order_source === 'online');
     const publicUrl = process.env.PAYMENT_PUBLIC_URL || 'https://pay.ecladotaiwan.com';
     const retryInput = {
       orderNo,
@@ -1693,8 +1781,12 @@ app.post('/api/sinopac/retry-payment', async (req, res) => {
     };
     const inner = await buildAuthoritativeCreateBody(retryInput);
     retryInput.expMinutes = inner.CardParam?.ExpMinutes || inner.MobileParam?.ExpMinutes || 10;
-    retryInput.linkExpiresAt = new Date(Date.now() + retryInput.expMinutes * 60000).toISOString();
+    retryInput.linkExpiresAt = methodInput.payType === 'A' ? null : new Date(Date.now() + retryInput.expMinutes * 60000).toISOString();
     claimed = true;
+    if (order.order_source === 'online') {
+      await writeStorefrontPaymentAttempt(order, retryInput, {}, 'preparing');
+      storefrontAttempt = { order, input: retryInput };
+    }
     bankStarted = true;
     const result = await callOrderApi('OrderCreate', inner, { orderId:orderNo, providerOrderNo:inner.OrderNo, source:'retry' });
     if (isAmbiguousGatewayFailure(result.data)) {
@@ -1703,6 +1795,9 @@ app.post('/api/sinopac/retry-payment', async (req, res) => {
     const sinopacError = getSinopacPaymentError(result.data);
     if (sinopacError && result.data?.Status !== 'F') throw new Error('正在確認付款資訊，請稍後查看原訂單。');
     if (sinopacError) {
+      if (storefrontAttempt) return res.status(400).json({
+        ok:false, ...await storefrontPaymentError(order, retryInput, result.data),
+      });
       await callSupabaseRpc('complete_order_payment_claim', {
         p_order_id: orderNo,
         p_payment_token: retry.payment_token,
@@ -1715,27 +1810,47 @@ app.post('/api/sinopac/retry-payment', async (req, res) => {
       return res.status(400).json({ ok: false, error: '付款暫時無法完成，請稍後再試，或聯繫客服協助。' });
     }
     requireCreatedPayment(result.data, inner);
+    const customerResponse = storefrontAttempt ? storefrontPaymentResponse(result.data, inner.PayType) : result.data;
     gatewaySucceeded = true;
-    await callSupabaseRpc('complete_order_payment_claim', {
+    if (storefrontAttempt) await writeStorefrontPaymentAttempt(order, retryInput, customerResponse, 'released');
+    else await callSupabaseRpc('complete_order_payment_claim', {
       p_order_id: orderNo,
       p_payment_token: retry.payment_token,
       p_success: true,
     });
     claimed = false;
-    await saveOrderPaymentInstruction(order, retryInput, result.data);
-    await saveOrderPaymentAttempt(order, retryInput, result.data);
-    const paymentLink = extractServerPaymentLink(result.data);
+    if (!storefrontAttempt) {
+      await saveOrderPaymentInstruction(order, retryInput, result.data);
+      await saveOrderPaymentAttempt(order, retryInput, result.data);
+    }
+    const paymentLink = extractServerPaymentLink(customerResponse);
     if (!paymentLink) throw new Error('Payment gateway did not return a payment URL');
+    let guestRecovery = {};
+    if (storefrontAttempt && !order.user_id) {
+      let orderEmailSent = Boolean(instruction.order_email_sent_at);
+      if (undelivered && !orderEmailSent) {
+        try {
+          orderEmailSent = (await sendGuestOrderCreatedEmail(order)).sent === true;
+        } catch (emailError) {
+          console.error('[retry-payment] order email failed', emailError.message);
+        }
+      }
+      guestRecovery = { guestLookupCode:normalizeLookupCode(order.public_lookup_code), orderEmailSent };
+    }
     res.json({
       ok: true,
       order: toPublicOrderPaymentState(order),
-      response: result.data,
+      response: customerResponse,
       paymentLink,
       resultAccessToken: createPaymentResultAccessToken(orderNo),
       attemptNo: retry.attempt_no,
       linkExpiresAt: retryInput.linkExpiresAt,
+      ...guestRecovery,
     });
   } catch (error) {
+    if (storefrontAttempt && bankStarted) return res.status(400).json({
+      ok: false, ...await storefrontPaymentError(storefrontAttempt.order, storefrontAttempt.input),
+    });
     if (claimed && retry?.payment_token && !gatewaySucceeded && !bankStarted) {
       try {
         await callSupabaseRpc('complete_order_payment_claim', {
@@ -1746,6 +1861,9 @@ app.post('/api/sinopac/retry-payment', async (req, res) => {
       } catch (releaseError) {
         console.error('[retry-payment] claim release failed', releaseError.message);
       }
+    }
+    if (error.rpcCode === '55000' || error.rpcCode === '55P03') {
+      return res.status(409).json({ ok:false, code:'PAYMENT_ATTEMPT_CHANGED', error:'付款資訊已更新，請重新讀取原訂單。' });
     }
     res.status(400).json({ ok: false, error: bankStarted ? '正在確認付款狀態，請稍後查看原訂單。' : customerPaymentError(error) });
   }
@@ -1769,6 +1887,14 @@ app.post('/api/sinopac/query-payment', async (req, res) => {
       });
     }
     const instruction = await getOptionalOrderPaymentInstruction(orderNo);
+    if (instruction?.delivery_state && instruction.delivery_state !== 'released') {
+      const paymentState = paymentPresentationState(order, instruction);
+      // The storefront can safely replace a fenced unissued attempt without
+      // treating an empty OrderQuery as proof that the bank never created it.
+      return res.json({ ok:true, response:{}, order:toPublicOrderPaymentState(order), paymentState,
+        instruction:toPublicGuestPaymentInstruction(instruction, paymentState),
+        guestLookupCode:paymentToken && !order.user_id ? normalizeLookupCode(order.public_lookup_code) : '' });
+    }
     const providerOrderNo = instruction?.provider_order_no || orderNo;
     const inner = buildQueryBody({ ...(req.body || {}), orderNo: providerOrderNo });
     const result = await callOrderApi('OrderQuery', inner, { orderId:orderNo, providerOrderNo, source:'query' });
@@ -1791,7 +1917,10 @@ app.post('/api/sinopac/query-payment', async (req, res) => {
     }
     const presentationState = paymentState === 'pending' && paymentPresentationState(order, instruction) === 'link_expired'
       ? 'link_expired' : paymentState;
-    res.json({ ok: true, request: inner, response: result.data, order: toPublicOrderPaymentState(order),
+    const response = order.order_source === 'online' || instruction?.delivery_state
+      ? { Status:result.data.Status, OrderList:[{ PayStatus:result.data.OrderList[0].PayStatus, PayFlag:result.data.OrderList[0].PayFlag }] }
+      : result.data;
+    res.json({ ok: true, request: inner, response, order: toPublicOrderPaymentState(order),
       instruction: toPublicGuestPaymentInstruction(instruction, presentationState),
       guestLookupCode: paymentToken && !order.user_id ? normalizeLookupCode(order.public_lookup_code) : '',
       paymentState: presentationState,
@@ -1827,7 +1956,7 @@ app.post('/api/orders/payment-instructions', async (req, res) => {
     res.json({
       ok: true,
       order: toPublicOrderPaymentState(order),
-      instruction,
+      instruction: instruction.delivery_state ? toPublicGuestPaymentInstruction(instruction, paymentState) : instruction,
       paymentState,
     });
   } catch (error) {

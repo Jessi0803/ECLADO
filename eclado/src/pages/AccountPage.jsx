@@ -164,7 +164,8 @@ export default function AccountPage({ user, setPage, onSignOut, onUserUpdated })
     setPaymentErrors(current => ({ ...current, [order.id]: '' }));
     try {
       const result = await getMemberPaymentInstructions(order.id);
-      if (['failed', 'link_expired', 'initiated'].includes(result.paymentState)) {
+      if (['failed', 'link_expired', 'initiated'].includes(result.paymentState)
+        && !(result.paymentState === 'initiated' && result.instruction?.attempt_no)) {
         await retryFailedPayment(order, result.instruction);
         return;
       }
@@ -185,6 +186,7 @@ export default function AccountPage({ user, setPage, onSignOut, onUserUpdated })
         orderNo: order.id,
         checkoutOwner: user.uid,
         accessType: 'member',
+        attemptNo: instruction.attempt_no,
         amount: paymentAmount,
         method: instruction.payment_method || authoritativeOrder.payment_method || order.payment_method || 'atm',
         paymentLink: instruction.payment_url || '',
@@ -245,7 +247,7 @@ export default function AccountPage({ user, setPage, onSignOut, onUserUpdated })
     setPaymentErrors(current => ({ ...current, [order.id]: '' }));
     try {
       getOrderPaymentAmounts(order);
-      const result = await retrySinopacPayment({ orderNo:order.id });
+      const result = await retrySinopacPayment({ orderNo:order.id, attemptNo:instruction.attempt_no || paymentSummaries[order.id]?.attempt_no });
       const authoritativeOrder = result.order || order;
       const subtotal = Number(authoritativeOrder.subtotal ?? order.subtotal) || 0;
       const discount = Number(authoritativeOrder.discount ?? order.discount) || 0;
@@ -258,12 +260,14 @@ export default function AccountPage({ user, setPage, onSignOut, onUserUpdated })
         || paymentAmount !== listedAmounts.paymentAmount) {
         throw new Error('訂單付款資料前後不一致，請勿付款並聯繫客服確認。');
       }
+      const method = instruction.payment_method || paymentSummaries[order.id]?.payment_method || 'card';
       const saved = savePendingPayment({
         orderNo:order.id,
         accessType:'member',
         resultAccessToken:result.resultAccessToken,
         amount:paymentAmount,
-        method:instruction.payment_method || paymentSummaries[order.id]?.payment_method || 'card',
+        method,
+        attemptNo:result.attemptNo,
         paymentLink:result.paymentLink,
         linkExpiresAt:result.linkExpiresAt,
         paymentDueAt:authoritativeOrder.payment_due_at || order.payment_due_at,
@@ -283,6 +287,10 @@ export default function AccountPage({ user, setPage, onSignOut, onUserUpdated })
         },
       });
       if (!saved) throw new Error('瀏覽器無法保存新的付款資訊');
+      if (method === 'atm') {
+        setPage('checkout', order.id);
+        return;
+      }
       window.location.assign(result.paymentLink);
     } catch (paymentError) {
       setPaymentErrors(current => ({
@@ -611,7 +619,7 @@ export default function AccountPage({ user, setPage, onSignOut, onUserUpdated })
                     : ['awaiting_confirm', 'unpaid'].includes(order.status)
                       ? 'pending'
                       : order.status === 'cancelled' ? 'cancelled' : '');
-                const canRetryPayment = !isAssisted && paymentSummary?.can_retry === true;
+                const canRetryPayment = !isAssisted && paymentSummary?.can_retry === true && paymentState !== 'retry_available';
                 const canResumePayment = ['awaiting_confirm', 'unpaid'].includes(order.status)
                   && !paymentExpired
                   && !canRetryPayment;

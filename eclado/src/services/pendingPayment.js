@@ -51,6 +51,7 @@ export function savePendingPayment(payment) {
       checkoutOwner: payment.checkoutOwner,
       checkoutRequestKey: payment.checkoutRequestKey,
       checkoutIncomplete: payment.checkoutIncomplete,
+      attemptNo: payment.attemptNo,
       paymentToken: String(payment.paymentToken || ''),
       accessType: String(payment.accessType || (payment.paymentToken ? 'token' : '')),
       guestAccessToken: String(payment.guestAccessToken || ''),

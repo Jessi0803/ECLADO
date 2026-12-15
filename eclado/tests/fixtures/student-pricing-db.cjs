@@ -251,4 +251,4 @@ async function runStudentPricingDatabaseScenario(extraChecks){
     if(extraChecks)await extraChecks({db,read,fn,base,create,quote,normal,ordinaryQuote,ordinaryCreate,one,actor,student,teacher});
   }finally{await db.close();}
 }
-module.exports = { runStudentPricingDatabaseScenario };
+module.exports = { isolatedDb, runStudentPricingDatabaseScenario };
