@@ -226,7 +226,10 @@ test('後台取消一人、保留同單其他報名並可記錄人工處理', as
   }));
   const cases: { id: string; order_id: string; registration_id: string; kind: string; reason: string;
     resolved_at?: string; resolution?: string }[] = [];
-  await page.route('**/rest/v1/rpc/get_admin_courses', route => route.fulfill({ json: [{ ...course, published: true, version: 1, open_case_count: 1, notification_exception_count: 2 }] }));
+  await page.route('**/rest/v1/rpc/get_admin_courses', route => route.fulfill({ json: [{
+    ...course, published: true, version: 1,
+    registration_count: registrations.filter(item => item.status === 'active').length, pending_payment_count: 0,
+  }] }));
   await page.route('**/rest/v1/rpc/get_admin_course_roster', route => route.fulfill({ json: { registrations, cases } }));
   await page.route('**/rest/v1/rpc/get_admin_course_income', route => route.fulfill({ json: { paid_orders: 1, paid_twd: 2400, review_twd: 0, refund_twd: 0, net_twd: 2400 } }));
   await page.route('**/rest/v1/rpc/cancel_course_registration', route => {
@@ -263,6 +266,8 @@ test('後台取消一人、保留同單其他報名並可記錄人工處理', as
   await page.getByLabel('處理結果').fill('已人工聯繫並記錄');
   await page.getByRole('button', { name: '儲存處理紀錄' }).click();
   await expect(page.getByText('已結案 · 已人工聯繫並記錄')).toBeVisible();
+  await page.getByRole('button', { name: /返回課程列表/ }).click();
+  await expect(page.getByRole('button', { name: '查看 專業護膚課程 報名人數 1 人' })).toBeVisible();
 });
 
 test('課程後台可選取有效報名發送通知、查看結果及收入摘要', async ({ page }) => {
@@ -271,8 +276,14 @@ test('課程後台可選取有效報名發送通知、查看結果及收入摘�
     id: String(index), name, kind: 'delegated', status: index === 2 ? 'cancelled' : 'active', payer_name: '師資甲',
     order_id: orderId, order_total_twd: 3600, payment_status: 'paid',
   }));
+  registrations.push({
+    id: '3', name: '尚未付款學員', kind: 'pro_self', status: 'pending', payer_name: '尚未付款學員',
+    order_id: 'c0ea0000-0000-4000-8000-000000000003', order_total_twd: 1200, payment_status: 'pending',
+  });
   let state = '';
-  await page.route('**/rest/v1/rpc/get_admin_courses', route => route.fulfill({ json: [{ ...course, published: true, version: 1, open_case_count: 1, notification_exception_count: 2 }] }));
+  await page.route('**/rest/v1/rpc/get_admin_courses', route => route.fulfill({ json: [{
+    ...course, published: true, version: 1, registration_count: 3, pending_payment_count: 1,
+  }] }));
   await page.route('**/rest/v1/rpc/get_admin_course_roster', route => route.fulfill({ json: { registrations, cases: [] } }));
   await page.route('**/rest/v1/rpc/queue_manual_course_notification', route => {
     expect(route.request().postDataJSON()).toMatchObject({
@@ -291,17 +302,34 @@ test('課程後台可選取有效報名發送通知、查看結果及收入摘�
 
   if ((page.viewportSize()?.width || 0) <= 900) await page.getByRole('button', { name: '開啟選單' }).click();
   await page.locator('.app-sidebar button:not(.sidebar-star)').filter({ hasText: /^課程管理$/ }).click();
-  const cases = page.getByRole('button', { name: '查看 專業護膚課程 待人工處理' });
-  await expect(cases).toHaveAccessibleName('查看 專業護膚課程 待人工處理 1 筆');
-  await cases.click();
-  await expect(page.getByRole('heading', { name: '人工處理案件' })).toBeFocused();
+  const courseList = page.locator('.admin-course-table');
+  const enrolled = courseList.getByRole('button', { name: '查看 專業護膚課程 報名人數 3 人' });
+  const unpaid = courseList.getByRole('button', { name: '查看 專業護膚課程 待付款人數 1 人' });
+  await expect(enrolled).toHaveText('3 人 ›');
+  await expect(unpaid).toHaveText('1 人 ›');
+  await expect(courseList.locator('thead')).toContainText('報名人數');
+  await expect(courseList.locator('thead')).toContainText('待付款人數');
+  await expect(courseList.locator('thead')).not.toContainText(/待人工處理|通知異常/);
+  const registeredCell = await courseList.locator('td[data-label="報名人數"]').boundingBox();
+  const unpaidCell = await courseList.locator('td[data-label="待付款人數"]').boundingBox();
+  expect(registeredCell?.y).toBe(unpaidCell?.y);
+  expect(registeredCell!.x).toBeLessThan(unpaidCell!.x);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+  await unpaid.click();
+  const paymentFilter = page.getByLabel('付款狀態篩選');
+  await expect(paymentFilter).toHaveValue('unpaid');
+  await expect(page.getByRole('row', { name: /尚未付款學員/ })).toBeVisible();
+  await expect(page.getByRole('row', { name: /王小美/ })).toHaveCount(0);
   await page.getByRole('button', { name: /返回課程列表/ }).click();
-  const exceptions = page.getByRole('button', { name: '查看 專業護膚課程 通知異常' });
-  await expect(exceptions).toHaveAccessibleName('查看 專業護膚課程 通知異常 2 筆');
-  const filteredRequest = page.waitForRequest('**/rest/v1/rpc/get_admin_course_notifications');
-  await exceptions.click();
-  expect((await filteredRequest).postDataJSON()).toMatchObject({ p_only_exceptions: true });
+  await enrolled.click();
+  await expect(paymentFilter).toHaveValue('all');
+  await expect(page.getByRole('heading', { name: '人工處理案件' })).toBeVisible();
+  await page.getByRole('tab', { name: '通知與發送紀錄' }).click();
   const exceptionFilter = page.getByRole('checkbox', { name: '只顯示通知異常' });
+  await expect(exceptionFilter).not.toBeChecked();
+  const filteredRequest = page.waitForRequest('**/rest/v1/rpc/get_admin_course_notifications');
+  await exceptionFilter.check();
+  expect((await filteredRequest).postDataJSON()).toMatchObject({ p_only_exceptions: true });
   await expect(exceptionFilter).toBeChecked();
   await exceptionFilter.uncheck();
   await expect(exceptionFilter).not.toBeChecked();

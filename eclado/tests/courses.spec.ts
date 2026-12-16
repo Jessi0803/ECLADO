@@ -293,7 +293,7 @@ test('後台僅在課程上架後顯示複製連結，排程到時自動出現�
   const base = {
     version:1,description:'課程介紹',overview:'課程概述',image_path:'c0ea0000-0000-4000-8000-000000000010.webp',instructor_name:'April',
     starts_at:'2030-11-11T02:00:00Z',ends_at:'2030-11-11T04:00:00Z',price_twd:1200,
-    zoom_url:'https://zoom.us/j/123',open_case_count:0,notification_exception_count:0,
+    zoom_url:'https://zoom.us/j/123',registration_count:0,pending_payment_count:0,
   };
   const courses = [
     {...base,id:'c0ea0000-0000-4000-8000-000000000011',name:'已下架課程',published:false,publish_at:null},
@@ -310,6 +310,9 @@ test('後台僅在課程上架後顯示複製連結，排程到時自動出現�
   await page.getByRole('button',{name:'進入後台'}).click();
   if ((page.viewportSize()?.width || 0) <= 900) await page.getByRole('button',{name:'開啟選單'}).click();
   await page.locator('.app-sidebar button:not(.sidebar-star)').filter({hasText:/^課程管理$/}).click();
+  const draftRow = page.getByRole('row', { name: /已下架課程/ });
+  await expect(draftRow.locator('td[data-label="報名人數"]')).toHaveText('0 人');
+  await expect(draftRow.locator('td[data-label="待付款人數"]')).toHaveText('0 人');
   await expect(page.getByRole('button',{name:'複製 已下架課程 的課程連結'})).toHaveCount(0);
   const scheduled = page.getByRole('button',{name:'複製 排程分享課程 的課程連結'});
   await expect(scheduled).toHaveCount(0);

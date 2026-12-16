@@ -16,3 +16,5 @@ Preview 付款測試須使用隔離的付款服務、測試 Supabase 和永豐�
 正式上線時，課程付款模組須隨付款服務部署，並驗證課程建立、返回及銀行回呼路由。通知與購物金跟隨現有 reward dispatch timer。部署更新後的 worker 並安裝第 7、8 份 SQL，再按需啟用 `COURSE_NOTIFICATIONS_ENABLED` 與 `COURSE_SHOPPING_CREDIT_ENABLED`，並確認送信和 LINE 設定。
 
 課後手動通知須先更新既有通知 worker 的 `_course-notice.js`、`_course-notice-content.mjs`、`_reward-notification-delivery.js` 與 `_email-template.js`，再套用 `supabase-course-after-class-notifications.sql`。此 SQL 須接在 `supabase-course-payment-reminders.sql` 之後，支援舊版四參數的通知請求。最後發布後台，核對預覽、自訂標題、付款狀態分組、權限及發送紀錄。手動選取未付款報名時，預覽和通知會移除這批訊息中的 Zoom 連結。
+
+課程管理列表的人數統計須先套用 `supabase-course-admin-enrollment-counts.sql`，再發布後台。此 SQL 接在 `supabase-course-notifications.sql` 與 `supabase-course-enrollment-retention.sql` 之後。

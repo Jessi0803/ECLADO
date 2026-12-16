@@ -72,16 +72,15 @@ function CancelRegistrationDialog({ registration, note, setNote, busy, error, on
   );
 }
 
-export default function CourseRoster({ course, destination, canNotify, onClose }) {
+export default function CourseRoster({ course, initialPaymentFilter = 'all', canNotify, onClose }) {
   const [data, setData] = useState(null);
-  const [paymentFilter, setPaymentFilter] = useState('all');
+  const [paymentFilter, setPaymentFilter] = useState(initialPaymentFilter);
   const [action, setAction] = useState(null);
   const [note, setNote] = useState('');
   const [refund, setRefund] = useState('');
   const [incomeVersion, setIncomeVersion] = useState(0);
-  const [tab, setTab] = useState(destination === 'exceptions' ? 'notifications' : 'roster');
-  const [notificationsOpened, setNotificationsOpened] = useState(destination === 'exceptions');
-  const caseHeading = useRef(null);
+  const [tab, setTab] = useState('roster');
+  const [notificationsOpened, setNotificationsOpened] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
@@ -94,12 +93,6 @@ export default function CourseRoster({ course, destination, canNotify, onClose }
       .catch(failure => { if (active.current) setError(failure.message || '無法載入課程名單'); });
     return () => { active.current = false; };
   }, [course.id]);
-
-  const rosterLoaded = data !== null;
-  useEffect(() => {
-    if (!rosterLoaded || destination !== 'cases' || !caseHeading.current) return;
-    caseHeading.current.focus();
-  }, [rosterLoaded, destination]);
 
   function openTab(id) {
     setTab(id);
@@ -187,7 +180,7 @@ export default function CourseRoster({ course, destination, canNotify, onClose }
           ))}
         </div>
         <div role="tabpanel" id="course-panel-notifications" aria-labelledby="course-tab-notifications" hidden={tab !== 'notifications'} tabIndex={0}>
-          {notificationsOpened && <CourseNotifications course={course} registrations={data.registrations} canSend={canNotify} initialOnlyExceptions={destination === 'exceptions'} />}
+          {notificationsOpened && <CourseNotifications course={course} registrations={data.registrations} canSend={canNotify} />}
         </div>
         <div role="tabpanel" id="course-panel-roster" aria-labelledby="course-tab-roster" hidden={tab !== 'roster'} tabIndex={0}>
           <CourseGuestPaymentIssues courseId={course.id} />
@@ -256,7 +249,7 @@ export default function CourseRoster({ course, destination, canNotify, onClose }
           )}
 
           <section className="procurement-section-card admin-course-case-panel">
-            <h3 ref={caseHeading} tabIndex={-1}>人工處理案件</h3>
+            <h3>人工處理案件</h3>
             {!data.cases.length ? <p className="admin-message">目前沒有案件。</p> : <ul className="admin-course-cases">
               {[...data.cases].sort((a, b) => Number(Boolean(a.resolved_at)) - Number(Boolean(b.resolved_at))).map(item => (
                 <li key={item.id}>

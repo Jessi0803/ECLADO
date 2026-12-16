@@ -308,7 +308,7 @@ export default function AdminCoursesPage({ canNotify }) {
             <button className="admin-primary-btn" type="button" disabled={!courses} onClick={event => openEditor(event)}>新增課程</button>
           </div>}
         </header>
-        {roster ? <CourseRoster key={roster.course.id} course={roster.course} destination={roster.destination} canNotify={canNotify} onClose={() => { setRoster(null); reload(); }} /> : (
+        {roster ? <CourseRoster key={roster.course.id} course={roster.course} initialPaymentFilter={roster.paymentFilter} canNotify={canNotify} onClose={() => { setRoster(null); reload(); }} /> : (
           <>
             <CourseGuestPaymentIssues onOpenCourse={id => { const course = courses?.find(item => item.id === id); if (course) setRoster({ course }); }} />
             {notice && <p className="admin-course-feedback" role="status">{notice}</p>}
@@ -318,30 +318,30 @@ export default function AdminCoursesPage({ canNotify }) {
             {courses?.length > 0 && (
               <div className="table-scroll procurement-list-wrap admin-course-table">
                 <table className="responsive-admin-table procurement-items-table">
-                  <thead><tr><th>課程名稱</th><th>上課時間（台北時間）</th><th>費用</th><th>狀態</th><th>待人工處理</th><th>通知異常</th><th>操作</th></tr></thead>
+                  <thead><tr><th>課程名稱</th><th>上課時間（台北時間）</th><th>費用</th><th>狀態</th><th>報名人數</th><th>待付款人數</th><th>操作</th></tr></thead>
                   <tbody>
                     {courses.map(course => (
                       <tr key={course.id}>
                         <td data-label="課程名稱"><strong>{course.name}</strong></td><td data-label="上課時間（台北時間）">{formatCourseTime(course)}</td>
                         <td data-label="費用">{formatCoursePrice(course.price_twd)}</td>
-                        <td data-label="狀態"><span className={`procurement-status${course.published ? ' status-received' : ''}`}>{course.published ? (Date.parse(course.publish_at) > now ? '排程上架' : Date.parse(course.registration_opens_at) > now ? '尚未開放報名' : '已上架') : '已下架'}</span></td>
-                        <td data-label="待人工處理">
-                          {course.open_case_count > 0 ? (
+                        <td className="admin-course-list-status" data-label="狀態"><span className={`procurement-status${course.published ? ' status-received' : ''}`}>{course.published ? (Date.parse(course.publish_at) > now ? '排程上架' : Date.parse(course.registration_opens_at) > now ? '尚未開放報名' : '已上架') : '已下架'}</span></td>
+                        <td data-label="報名人數">
+                          {course.registration_count > 0 ? (
                             <button className="admin-course-count-link" type="button"
-                              aria-label={`查看 ${course.name} 待人工處理 ${course.open_case_count} 筆`}
-                              onClick={() => setRoster({ course, destination: 'cases' })}>
-                              {course.open_case_count} 筆 <span aria-hidden="true">›</span>
+                              aria-label={`查看 ${course.name} 報名人數 ${course.registration_count} 人`}
+                              onClick={() => setRoster({ course })}>
+                              {course.registration_count} 人 <span aria-hidden="true">›</span>
                             </button>
-                          ) : <span className="admin-course-count-empty">{course.open_case_count == null ? '—' : '0 筆'}</span>}
+                          ) : <span className="admin-course-count-empty">{course.registration_count == null ? '—' : '0 人'}</span>}
                         </td>
-                        <td data-label="通知異常">
-                          {course.notification_exception_count > 0 ? (
+                        <td data-label="待付款人數">
+                          {course.pending_payment_count > 0 ? (
                             <button className="admin-course-count-link" type="button"
-                              aria-label={`查看 ${course.name} 通知異常 ${course.notification_exception_count} 筆`}
-                              onClick={() => setRoster({ course, destination: 'exceptions' })}>
-                              {course.notification_exception_count} 筆 <span aria-hidden="true">›</span>
+                              aria-label={`查看 ${course.name} 待付款人數 ${course.pending_payment_count} 人`}
+                              onClick={() => setRoster({ course, paymentFilter: 'unpaid' })}>
+                              {course.pending_payment_count} 人 <span aria-hidden="true">›</span>
                             </button>
-                          ) : <span className="admin-course-count-empty">{course.notification_exception_count == null ? '—' : '0 筆'}</span>}
+                          ) : <span className="admin-course-count-empty">{course.pending_payment_count == null ? '—' : '0 人'}</span>}
                         </td>
                         <td className="admin-course-table-actions" data-label="操作">
                           <div className="admin-course-row-actions"><button className="admin-secondary-btn" type="button" aria-label={`編輯 ${course.name}`} onClick={event => openEditor(event, course)}>編輯</button>{' '}

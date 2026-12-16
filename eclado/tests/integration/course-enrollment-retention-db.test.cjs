@@ -35,7 +35,7 @@ test('unpaid enrollments survive expiry/start/end; only staff cancellation chang
     await query("update public.profiles set email = 'teacher@example.test', line_user_id = 'teacher-line' where id=$1", [teacher]);
     await query("update public.profiles set email = 'student@example.test' where id=$1", [student]);
     for (const file of ['supabase-courses-foundation.sql', 'supabase-course-listing-details.sql', 'supabase-course-description-images.sql', 'supabase-course-registration.sql', 'supabase-course-payments.sql',
-      'supabase-course-notifications.sql', 'supabase-course-income.sql', 'supabase-course-publication-schedule.sql', 'supabase-course-image-jpeg-fallback.sql', 'supabase-course-slugs.sql', 'supabase-course-payment-resume.sql', 'supabase-course-payment-reminders.sql', 'supabase-course-enrollment-retention.sql', 'supabase-course-expiry-recovery.sql']) {
+      'supabase-course-notifications.sql', 'supabase-course-income.sql', 'supabase-course-publication-schedule.sql', 'supabase-course-image-jpeg-fallback.sql', 'supabase-course-slugs.sql', 'supabase-course-payment-resume.sql', 'supabase-course-payment-reminders.sql', 'supabase-course-enrollment-retention.sql', 'supabase-course-expiry-recovery.sql', 'supabase-course-admin-enrollment-counts.sql']) {
       await db.exec(readFileSync(resolve(__dirname, '../..', file), 'utf8'));
     }
 
@@ -46,7 +46,18 @@ test('unpaid enrollments survive expiry/start/end; only staff cancellation chang
  const mine=async(c,who=pro)=>{await member(who);return scalar('select get_my_course_orders($1) value',[c]);};
  const cancel=async(id,reason='客人來訊要求取消')=>{await member(admin);return query('select cancel_course_registration($1,$2)',[id,reason]);};
  const notice=async()=>{await service();return scalar("select claim_course_payment_reminder(true,'sender@example.test') value");};
- const c=await newCourse(),o=await enroll(c);const seat=o.registrations[0].id;
+ const list = () => scalar('select get_admin_courses() value');
+ const assertCounts = async (courseId, registered, pending) => {
+   await member(admin);
+   const course = (await list()).find(item => item.id === courseId);
+   assert.equal(course.registration_count, registered);
+   assert.equal(course.pending_payment_count, pending);
+ };
+ const c=await newCourse();
+ await assertCounts(c, 0, 0);
+ const o=await enroll(c);const seat=o.registrations[0].id;
+ await assert.rejects(list(), { code: '42501' });
+ await assertCounts(c, 1, 1);
  await owner();await query("update course_orders set payment_due_at=now()-interval '1 minute' where id=$1",[o.id]);
  await service();assert.equal(await scalar('select expire_course_registrations() value'),0);
  let read=(await mine(c)).orders[0];assert.equal(read.status,'expired');assert.equal(read.registrations[0].status,'pending');
@@ -55,15 +66,20 @@ test('unpaid enrollments survive expiry/start/end; only staff cancellation chang
  assert.equal(await notice(),null);read=(await mine(c)).orders[0];assert.equal(read.status,'expired');assert.equal(read.registrations[0].status,'pending');
  await member(admin);let roster=await scalar('select get_admin_course_roster($1) value',[c]);
  assert.equal(roster.registrations[0].status,'pending');assert.equal(roster.registrations[0].payment_status,'expired');
+ await assertCounts(c, 1, 1);
  await member(pro);await assert.rejects(query('select cancel_course_registration($1,$2)',[seat,'不能自行取消']),{code:'42501'});
  await assert.rejects(cancel(seat,''),{code:'22023'});await cancel(seat);await cancel(seat);
+ await assertCounts(c, 0, 0);
  read=(await mine(c)).orders[0];assert.equal(read.status,'cancelled');assert.equal(read.registrations[0].status,'cancelled');
  await owner();assert.equal((await query('select cancelled_by from course_registrations where id=$1',[seat]))[0].cancelled_by,admin);
  // Partial unpaid cancellation retains other seats and pauses the original full-price payment.
  const mc=await newCourse();const multi=await enroll(mc,teacher,[{family_name:'甲',given_name:'同學'},{family_name:'乙',given_name:'同學'}]);
+ await assertCounts(mc, 3, 2);
+ await assertCounts(c, 0, 0);
  await service();const a=await scalar("select claim_course_payment($1,$2,true,'atm') value",[multi.id,teacher]);
  await query('select store_course_payment_link($1,$2,$3,$4)',[a.provider_order_no,'https://bank.example.test/original','multi-tx','12345678901234']);
  const delegated=multi.registrations.filter(r=>r.kind==='delegated');await cancel(delegated[0].id);await cancel(delegated[0].id);
+ await assertCounts(mc, 2, 1);
  read=(await mine(mc,teacher)).orders[0];assert.equal(read.status,'hold');assert.equal(read.total_twd,2400);
  assert.equal(read.registrations.find(r=>r.id===delegated[1].id).status,'pending');
  assert.equal(read.registrations.find(r=>r.kind==='instructor_self').status,'active');
@@ -71,6 +87,8 @@ test('unpaid enrollments survive expiry/start/end; only staff cancellation chang
  const review=await scalar('select confirm_course_payment($1,240000,$2) value',[a.provider_order_no,'multi-tx']);
  assert.equal(review.status,'review');assert.equal(review.registrations.find(r=>r.id===delegated[1].id).status,'pending');
  assert.equal(review.registrations.find(r=>r.id===delegated[0].id).status,'cancelled');
+ await assertCounts(mc, 2, 0);
+ await service();
  await scalar('select confirm_course_payment($1,240000,$2) value',[a.provider_order_no,'multi-tx']);
  await owner();assert.equal((await query("select count(*)::int n from course_manual_cases where registration_id=$1",[delegated[0].id]))[0].n,1);
  // Verified receipt after the deadline also does not cancel an enrollment or reveal Zoom.

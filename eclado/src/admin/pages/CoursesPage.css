@@ -112,6 +112,7 @@ dialog.course-cancel-dialog {
   border: 1px solid var(--border);
 }
 @media (max-width: 900px) {
+  .admin-course-list-status { grid-column: span 2; }
   .admin-course-table-actions { grid-column: 1 / -1; }
   .admin-course-table-actions .admin-secondary-btn { max-width: 100%; white-space: normal; }
   .detail-panel.detail-panel-wide.admin-course-editor-panel {

@@ -48,12 +48,12 @@ export function CourseIncome({ courseId }) {
   );
 }
 
-export function CourseNotifications({ course, registrations, canSend, initialOnlyExceptions }) {
+export function CourseNotifications({ course, registrations, canSend }) {
   const [selected, setSelected] = useState([]);
   const [titleDraft, setTitleDraft] = useState(null);
   const [messageDraft, setMessageDraft] = useState(null);
   const [reviewedMode, setReviewedMode] = useState(null);
-  const [onlyExceptions, setOnlyExceptions] = useState(Boolean(initialOnlyExceptions));
+  const [onlyExceptions, setOnlyExceptions] = useState(false);
   const [history, setHistory] = useState([]);
   const [more, setMore] = useState(false);
   const [historyLoading, setHistoryLoading] = useState(true);
@@ -61,7 +61,6 @@ export function CourseNotifications({ course, registrations, canSend, initialOnl
   const [sending, setSending] = useState(false);
   const [notice, setNotice] = useState('');
   const [error, setError] = useState('');
-  const historyHeading = useRef(null);
   const previewHeading = useRef(null);
   const messageHint = useId();
   const request = useRef(null);
@@ -105,10 +104,6 @@ export function CourseNotifications({ course, registrations, canSend, initialOnl
     void loadHistory();
     return () => { loadSequence.current++; };
   }, [course.id, onlyExceptions]);
-
-  useEffect(() => {
-    if (initialOnlyExceptions) historyHeading.current?.focus();
-  }, [initialOnlyExceptions]);
 
   useEffect(() => {
     if (reviewing) previewHeading.current?.focus();
@@ -211,7 +206,7 @@ export function CourseNotifications({ course, registrations, canSend, initialOnl
       )}
 
       <div className="admin-course-actions">
-        <h3 ref={historyHeading} tabIndex={-1}>發送紀錄</h3>
+        <h3>發送紀錄</h3>
         <div className="admin-course-history-controls">
           <label>
             <input type="checkbox" checked={onlyExceptions} disabled={sending}
