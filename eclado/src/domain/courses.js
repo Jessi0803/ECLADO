@@ -27,9 +27,23 @@ export function formatCoursePrice(value) {
   return `NT$ ${Number(value).toLocaleString('zh-TW')}`;
 }
 
-export const COURSE_PARTICIPANT_LABELS = {
+const COURSE_PARTICIPANT_LABELS = {
   pro_self: '美容師本人', instructor_self: '師資本人', delegated: '師資代報', invited_self: '邀請報名',
 };
+
+export function courseParticipantLabel(item, payerRole = item.payer_role) {
+  if (payerRole === 'distributor' && item.kind === 'instructor_self') return '經銷商本人';
+  if (payerRole === 'distributor' && item.kind === 'delegated') return '經銷商代報';
+  return COURSE_PARTICIPANT_LABELS[item.kind];
+}
+
+export function canDelegateCourseRegistration(role) {
+  return role === 'instructor' || role === 'distributor';
+}
+
+export function canRegisterForCourses(role) {
+  return role === 'pro' || canDelegateCourseRegistration(role);
+}
 
 export const COURSE_REGISTRATION_LABELS = {
   pending: '已報名', active: '已報名', cancelled: '已取消', expired: '付款已逾期',
@@ -41,7 +55,7 @@ export const COURSE_PAYMENT_LABELS = {
 
 export function courseRegistrationPaymentLabel(item) {
   if (item.full_discount) return '全額折抵';
-  if (item.kind === 'instructor_self') return '師資免費報名';
+  if (item.kind === 'instructor_self') return item.payer_role === 'distributor' ? '經銷商免費報名' : '師資免費報名';
   if (item.benefit_free) return '師資權益免費報名';
   return COURSE_PAYMENT_LABELS[item.payment_status];
 }

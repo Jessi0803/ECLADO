@@ -56,6 +56,7 @@ import useMemberCart from '../hooks/useMemberCart.js';
 import { goProfessionalApply } from '../services/membership.js';
 import { pauseStorefrontAnalytics } from '../services/storefrontAnalytics.js';
 import useNoIndex from '../hooks/useNoIndex.js';
+import { canRegisterForCourses } from '../domain/courses.js';
 import { getMemberTier } from '../domain/catalog.jsx';
 
 export default function App() {
@@ -249,7 +250,7 @@ function StorefrontApp() {
       case 'course-invitation': return <CourseInvitationPage user={user} authReady={authReady} />;
       case 'course-register': return <CourseRegistrationPage courseId={courseId} user={user} authReady={authReady} />;
       case 'courses': return <CoursesPage onOpenCourse={openCourse} memberId={user?.uid} />;
-      case 'course-detail': return <CoursesPage courseId={courseId} user={authReady ? user : null} memberId={authReady ? user?.uid : null} canRegister={['pro', 'instructor'].includes(user?.role)} />;
+      case 'course-detail': return <CoursesPage courseId={courseId} user={authReady ? user : null} memberId={authReady ? user?.uid : null} canRegister={canRegisterForCourses(user?.role)} />;
       case 'shop':     return <ShopPage onSelectProduct={(product, shopBreadcrumb) => openProduct(product, 'shop', shopBreadcrumb)} user={user} cart={cart} setCart={setCart} promotions={promotions} products={products} memberProducts={memberProducts} memberLabel={memberShopLabel} memberStatus={memberStatus} productsStatus={productsStatus} productsError={productsError} salesStats={salesStats} />;
       case 'product':  return <ProductPage onSelectProduct={openProduct} cart={cart} productSlug={productSlugFromPath(productLocation.path)} entryBreadcrumb={productLocation.shopBreadcrumb} products={products} memberProducts={memberProducts} productsStatus={memberStatus} productsError={productsError} user={user} setCart={setCart} promotions={promotions} onBack={closeProduct} onShop={() => setPage('shop')} />;
       case 'event-products': return <EventProductsPage user={user} setCart={setCart} onSelectProduct={openEventProduct} products={eventProducts} productsStatus={eventStatus} productsError={eventErrorText} promotions={promotions} />;

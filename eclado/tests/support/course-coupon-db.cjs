@@ -6,7 +6,7 @@ const {guestDatabase}=require('./course-guest-db.cjs');
 async function fixture(){
  const f=await guestDatabase();
  await f.db.exec('reset role; grant usage on schema auth to authenticated');
- for(const name of ['supabase-course-coupons.sql','supabase-course-coupon-enrollment.sql','supabase-course-coupon-guests.sql'])await f.db.exec(readFileSync(resolve(__dirname,'../..',name),'utf8'));
+ for(const name of ['supabase-course-coupons.sql','supabase-course-coupon-enrollment.sql','supabase-course-coupon-guests.sql','supabase-course-distributor-registration.sql'])await f.db.exec(readFileSync(resolve(__dirname,'../..',name),'utf8'));
  async function coupon(course,options={}){
   await f.as(f.admin);
   const activity=await f.scalar('select save_course_discount_activity($1) value',[{name:'課程活動',course_ids:[course.id],benefit_type:'fixed_discount',discount_rate:1,discount_amount:200,...options.activity}]);

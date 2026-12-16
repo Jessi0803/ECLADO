@@ -3,6 +3,144 @@ const assert=require('node:assert/strict');
 const {randomUUID}=require('node:crypto');
 const {fixture}=require('../support/course-coupon-db.cjs');
 
+test('distributor: free self, paid guests, coupon allocation and instructor-only student rights',
+  { skip: !process.env.PGLITE_MODULE }, async () => {
+    const f = await fixture();
+    try {
+      const distributor = await f.member('distributor@example.test', 'distributor');
+      const student = await f.member('student@example.test', 'pro');
+      const binding = randomUUID();
+      await f.db.exec('reset role');
+      await f.query('insert into instructor_student_bindings(id,student_id,instructor_id) values($1,$2,$3)',
+        [binding, student, distributor]);
+      const course = await f.course();
+      await assert.rejects(f.register(distributor, course, null, 0, { self: false }), { code: '22023' });
+      await assert.rejects(f.register(distributor, course, null, 1200, { people: [{ binding_id: binding }] }), { code: '42501' });
+      await assert.rejects(f.register(distributor, course, null, 0, {
+        people: [{ full_name: '參加者', benefit_free: true }],
+      }), { code: '42501' });
+      await assert.rejects(f.scalar('select get_my_course_students($1) value', [course.id]), { code: '42501' });
+
+      const coupon = await f.coupon(course, { campaign: { audience_roles: ['distributor'] } });
+      await f.as(distributor);
+      assert.equal((await f.scalar('select quote_course_coupon($1,2,$2) value', [course.id, coupon.code])).total_twd, 2200);
+      const people = [{ full_name: '王同學' }, { full_name: '陳同學' }];
+      const requestId = randomUUID();
+      const order = await f.register(distributor, course, coupon.code, 2200, { people, requestId });
+      assert.equal(order.payer_role, 'distributor');
+      assert.equal(order.status, 'pending');
+      assert.equal(order.total_twd, 2200);
+      assert.equal((await f.register(distributor, course, coupon.code, 2200, { people, requestId })).id, order.id);
+      const own = order.registrations.find(registration => registration.kind === 'instructor_self');
+      assert.equal(own.status, 'active');
+      assert.equal(own.net_amount_twd, 0);
+      const guests = order.registrations.filter(registration => registration.kind === 'delegated');
+      assert.deepEqual(guests.map(registration => [registration.net_amount_twd, registration.status]), [[1100, 'pending'], [1100, 'pending']]);
+      await assert.rejects(f.register(distributor, course, null, 0), { code: '23505' });
+
+      await f.db.exec('reset role');
+      assert.deepEqual(await f.query('select registration_id from course_notice_recipients where course_id=$1', [course.id]),
+        [{ registration_id: own.id }]);
+      await f.as(f.admin);
+      const roster = await f.scalar('select get_admin_course_roster($1) value', [course.id]);
+      assert.equal(roster.registrations.find(registration => registration.id === own.id).payment_status, 'free');
+      assert.ok(roster.registrations.every(registration => registration.payer_role === 'distributor'));
+
+      const payment = await f.rpc('claim_course_payment', {
+        p_order_id: order.id, p_payer_id: distributor, p_create: true, p_method: 'card',
+      });
+      assert.equal(payment.summary.total_twd, 2200);
+      const paid = await f.rpc('confirm_course_payment', {
+        p_provider_order_no: payment.provider_order_no, p_amount_cents: 220000, p_transaction_no: 'distributor-payment',
+      });
+      assert.ok(paid.registrations.every(registration => registration.status === 'active'));
+      await f.db.exec('reset role');
+      assert.equal(await f.scalar('select count(*)::int value from course_notice_recipients where course_id=$1', [course.id]), 3);
+      const credits = await f.query('select payer_id, credit_amount, reason_code from pending_course_shopping_credit where order_id=$1', [order.id]);
+      assert.deepEqual(credits, Array.from({ length: 2 }, () => ({
+        payer_id: distributor, credit_amount: 1100, reason_code: 'course_delegated_grant',
+      })));
+      await f.as(f.admin);
+      await f.scalar('select cancel_course_registration($1,$2) value', [own.id, '依本人要求取消']);
+      const afterCancel = await f.scalar('select get_admin_course_roster($1) value', [course.id]);
+      assert.equal(afterCancel.registrations.find(registration => registration.id === own.id).status, 'cancelled');
+      assert.ok(afterCancel.registrations.filter(registration => registration.kind === 'delegated')
+        .every(registration => registration.status === 'active'));
+      assert.ok(!afterCancel.cases.some(item => item.registration_id === own.id));
+
+      const closeToClass = await f.course(10);
+      await assert.rejects(f.register(distributor, closeToClass, null, 1200, { people }), /付款截止/);
+      const free = await f.register(distributor, closeToClass, null, 0);
+      assert.equal(free.status, 'free');
+      assert.ok(free.registrations.every(registration => registration.status === 'active'));
+
+      const delegatedOnly = await f.register(distributor, course, null, 2400, {
+        self: false, people: [{ full_name: '另一位參加者' }, { full_name: '第二位參加者' }],
+      });
+      assert.equal(delegatedOnly.total_twd, 2400);
+      assert.ok(delegatedOnly.registrations.every(registration => registration.kind === 'delegated'));
+      await f.db.exec('reset role');
+      await f.query("update courses set starts_at=now()-interval '2 hours',ends_at=now()-interval '1 hour' where id=$1", [course.id]);
+      assert.equal((await f.rpc('grant_finished_course_shopping_credit')).granted, 2);
+      assert.equal((await f.rpc('grant_finished_course_shopping_credit')).granted, 0);
+      await f.db.exec('reset role');
+      assert.equal(await f.scalar('select available_balance value from shopping_credit_accounts where user_id=$1', [distributor]), 2200);
+    } finally {
+      await f.db.close();
+    }
+  });
+
+test('distributor: invitation codes work for members and guest drafts; records stay with their inviter',
+  { skip: !process.env.PGLITE_MODULE }, async () => {
+    const f = await fixture();
+    try {
+      const distributor = await f.member('inviter@example.test', 'distributor');
+      const other = await f.member('other-inviter@example.test', 'distributor');
+      const participant = await f.member('invitee@example.test', 'consumer');
+      const course = await f.course();
+      const getCode = () => f.scalar('select get_or_create_course_invitation($1) value', [course.id]);
+      const records = () => f.scalar('select get_my_course_invitation_records($1) value', [course.id]);
+      await f.as(distributor);
+      const invite = await getCode();
+      assert.deepEqual(await getCode(), invite);
+      assert.notEqual(invite.code, course.code);
+      await f.as(other);
+      assert.notEqual((await getCode()).code, invite.code);
+      await f.as(participant);
+      await assert.rejects(getCode(), { code: '42501' });
+      await assert.rejects(records(), { code: '42501' });
+      assert.equal((await f.scalar('select get_course_invitation($1) value', [invite.code])).course_id, course.id);
+      const draft = await f.rpc('prepare_course_guest_payment', {
+        p_code: invite.code, p_name: '測試訪客', p_email: 'invitee-guest@example.test', p_session_hash: 'a'.repeat(64),
+      });
+      assert.equal(draft.draft.total_twd, 1200);
+      const order = await f.rpc('create_invited_course_registration', {
+        p_code: invite.code, p_member_id: participant, p_name: '測試學員', p_request_id: randomUUID(),
+      });
+      assert.equal(order.total_twd, 1200);
+      await f.as(distributor);
+      const list = await records();
+      assert.equal(list.total, 1);
+      assert.equal(list.rows[0].name, '測試學員');
+      assert.equal(list.rows[0].payment_status, 'pending');
+      assert.deepEqual(Object.keys(list.rows[0]).sort(), ['name', 'payment_status', 'registered_at']);
+      await f.as(other);
+      assert.deepEqual(await records(), { total: 0, rows: [] });
+
+      await f.db.exec('reset role');
+      await f.query("update profiles set role='distributor' where id=$1", [f.teacher]);
+      await f.as(f.teacher);
+      assert.equal((await getCode()).code, course.code);
+      await f.db.exec('reset role');
+      await f.query("update profiles set role='consumer' where id=$1", [distributor]);
+      await f.as(distributor);
+      assert.equal(await f.scalar('select get_course_invitation($1) value', [invite.code]), null);
+      await assert.rejects(records(), { code: '42501' });
+    } finally {
+      await f.db.close();
+    }
+  });
+
 test('course coupon: server quote, atomic reservation, request replay and stale totals',{skip:!process.env.PGLITE_MODULE},async()=>{
  const f=await fixture();try{
   const c=await f.course(),p=await f.member('buyer@example.test','pro'),q=await f.coupon(c,{campaign:{total_usage_limit:1}});

@@ -74,19 +74,19 @@ test('課程代稱網址、識別碼轉向與登入返回仍以正確識別碼�
   expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);
 });
 
-for (const scenario of ['consumer', 'pending', 'consumer-pending', 'distributor', 'status-error'] as const) {
+for (const scenario of ['consumer', 'pending', 'consumer-pending', 'status-error'] as const) {
   test(`課程報名資格提示與申請入口 ${scenario}`, async ({ page }) => {
     const role = ['consumer-pending', 'status-error'].includes(scenario) ? 'consumer' : scenario;
     await mockMember(page, role);
     await page.route('**/rest/v1/rpc/get_my_course_orders', route => route.fulfill({ json: { orders: [] } }));
     let failed = scenario === 'status-error';
     await page.route('**/rest/v1/professional_applications**', route => route.fulfill(
-      failed ? { status: 503, json: { message: 'Temporary outage' } }
+      failed ? { status: 403, json: { message: 'Unable to check application status' } }
         : { json: scenario === 'consumer-pending' ? { status: 'pending' } : null },
     ));
     await page.goto(`/courses/${courseId}/register`);
     const notice = page.getByRole('region', { name: '報名資格說明' });
-    await expect(notice.getByText('本課程開放美容師及師資會員報名。')).toBeVisible();
+    await expect(notice.getByText('本課程開放美容師、師資及經銷商會員報名。')).toBeVisible();
     const apply = notice.getByRole('link', { name: '申請美容師資格 →' });
     if (scenario === 'consumer') {
       await expect(apply).toHaveAttribute('href', '/professional-apply');
@@ -97,9 +97,6 @@ for (const scenario of ['consumer', 'pending', 'consumer-pending', 'distributor'
       await expect(notice).toContainText('您的美容師資格申請正在審核中');
       await expect(apply).toHaveCount(0);
       await expect(notice.getByRole('link', { name: '查看申請狀態 →' })).toHaveAttribute('href', '/account');
-    } else if (scenario === 'distributor') {
-      await expect(notice).toContainText('您目前為經銷商會員');
-      await expect(apply).toHaveCount(0);
     } else {
       await expect(notice.getByRole('alert')).toContainText('暫時無法確認申請狀態');
       await expect(apply).toHaveCount(0);
@@ -109,6 +106,59 @@ for (const scenario of ['consumer', 'pending', 'consumer-pending', 'distributor'
     }
   });
 }
+
+test('經銷商本人免費及手填多人代報付款，表單只提供手填姓名', async ({ page }) => {
+  await mockMember(page, 'distributor');
+  let studentRequests = 0;
+  await page.route('**/rest/v1/rpc/get_my_course_students', route => {
+    studentRequests += 1;
+    return route.fulfill({ json: [{ binding_id: 'student-binding', student_name: '綁定學生' }] });
+  });
+  await page.route('**/rest/v1/rpc/get_my_course_orders', route => route.fulfill({ json: { orders: [] } }));
+  await page.route('**/rest/v1/rpc/create_course_registration', route => {
+    expect(route.request().postDataJSON()).toMatchObject({
+      p_self: true, p_course_id: courseId, p_expected_price: 1200,
+      p_participants: [{ full_name: '王小美' }, { full_name: '陳同學' }],
+    });
+    return route.fulfill({ json: {
+      id: orderId, course_id: courseId, course_name: course.name, payer_role: 'distributor',
+      status: 'pending', total_twd: 2400, payment_due_at: '2035-11-11T01:30:00Z',
+      registrations: [
+        { id: 'self', name: '會員甲', kind: 'instructor_self', status: 'active' },
+        { id: 'guest1', name: '王小美', kind: 'delegated', status: 'pending' },
+        { id: 'guest2', name: '陳同學', kind: 'delegated', status: 'pending' },
+      ],
+    } });
+  });
+  await page.route('**/api/courses/payment/start', route => {
+    expect(route.request().postDataJSON()).toEqual({ orderId, paymentMethod: 'atm' });
+    return route.fulfill({ json: {
+      paymentMethod: 'atm', atmAccount: '12345678901234', atmDueAt: '2035-11-11T01:30:00Z',
+    } });
+  });
+  await page.goto(`/courses/${courseId}/register`);
+  await page.getByLabel('我本人也要報名（免費）').check();
+  const form = page.locator('form');
+  await expect(form.getByRole('button', { name: '確認報名' })).toBeEnabled();
+  for (const [index, name] of ['王小美', '陳同學'].entries()) {
+    await form.getByRole('button', { name: '新增參加者' }).click();
+    await form.getByRole('group', { name: `參加者 ${index + 1}` }).getByLabel('上課姓名').fill(name);
+  }
+  await expect(form.getByText('從我的學生名單選擇')).toHaveCount(0);
+  await expect(form.getByText('使用師資權益，免費報名')).toHaveCount(0);
+  await expect(form.getByText(/預計回饋 NT\$ 2,400 購物金/)).toBeVisible();
+  await expect(form.locator('strong')).toHaveText('NT$ 2,400');
+  await page.evaluate(() => window.dispatchEvent(new Event('focus')));
+  await expect(form.getByLabel('上課姓名').last()).toHaveValue('陳同學');
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+  await form.getByRole('button', { name: /虛擬帳號匯款/ }).click();
+  await form.getByRole('button', { name: '取得虛擬帳號', exact: true }).click();
+  const order = page.getByRole('article', { name: '接續付款' });
+  await expect(order.getByText(/您的免費名額已成立/)).toBeVisible();
+  await expect(order.getByText('會員甲 · 已報名（經銷商本人免費報名）')).toBeVisible();
+  await expect(order.getByText('12345678901234')).toBeVisible();
+  expect(studentRequests).toBe(0);
+});
 
 for (const scenario of ['instructor', 'pro'] as const) {
   test(`${scenario} 課程報名、付款返回及狀態查詢`, async ({ page }) => {

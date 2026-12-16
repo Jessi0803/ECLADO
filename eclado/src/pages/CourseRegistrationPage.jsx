@@ -4,7 +4,7 @@ import { COURSE_COUPONS_ENABLED } from '../config/runtime.js';
 import useCourseCoupon from '../hooks/useCourseCoupon.js';
 import CourseCouponFields, { CourseDiscountSummary } from '../components/courses/CourseCouponFields.jsx';
 import { coursePayment } from '../services/coursePaymentApi.js';
-import { isCourseRegistrationOpen, courseRegistrationNotice, formatCoursePrice, getCoursePaymentDeadline, COURSE_PAYMENT_LABELS, COURSE_REGISTRATION_LABELS } from '../domain/courses.js';
+import { canDelegateCourseRegistration, canRegisterForCourses, isCourseRegistrationOpen, courseRegistrationNotice, formatCoursePrice, getCoursePaymentDeadline, COURSE_PAYMENT_LABELS, COURSE_REGISTRATION_LABELS } from '../domain/courses.js';
 import { formatShoppingCreditDate } from '../domain/shoppingCredit.js';
 import { PAYMENT_METHODS } from '../domain/payments.js';
 import useCourseClock from '../hooks/useCourseClock.js';
@@ -70,6 +70,8 @@ function MemberRegistration({ courseId, role, userId }) {
   const lastRequest = useRef(null);
   const mounted = useRef(false);
   const instructor = role === 'instructor';
+  const canDelegate = canDelegateCourseRegistration(role);
+  const canEarnCourseCredit = canDelegate || role === 'pro';
   const now = useCourseClock();
 
   useDocumentMeta({
@@ -164,16 +166,16 @@ function MemberRegistration({ courseId, role, userId }) {
   }));
   const delegatedRegistration = account?.delegated_registration;
   const hasDelegatedRegistration = ['active', 'pending'].includes(delegatedRegistration?.status);
-  const invalidStudent = rows.some(row => row.mode === 'binding' && (studentError || students.some(student => student.binding_id === row.binding && student.registration_status)));
+  const invalidStudent = instructor && rows.some(row => row.mode === 'binding' && (studentError || students.some(student => student.binding_id === row.binding && student.registration_status)));
   const hasSelf = hasDelegatedRegistration || orders.some(order => order.registrations.some(reg =>
     reg.kind !== 'delegated' && ['active', 'pending'].includes(reg.status)));
   const hasExpired = orders.some(order => order.status === 'expired' && order.registrations.every(reg => reg.status === 'cancelled'));
   const ended = Date.parse(account?.ends_at || course?.ends_at) <= Date.now();
   const mayRegister = course && isCourseRegistrationOpen(course, now)
-    && (instructor || (role === 'pro' && !hasSelf));
-  const paidSeats = instructor ? rows.filter(row => !(row.mode === 'binding' && row.binding && row.benefitFree)).length : 1;
+    && (canDelegate || (role === 'pro' && !hasSelf));
+  const paidSeats = canDelegate ? rows.filter(row => !(instructor && row.mode === 'binding' && row.binding && row.benefitFree)).length : 1;
   const baseTotal = paidSeats * (course?.price_twd || 0);
-  const coupon = useCourseCoupon({ enabled: COURSE_COUPONS_ENABLED, baseTotal, scopeKey: `${userId}:${courseId}:${paidSeats}`,
+  const coupon = useCourseCoupon({ enabled: COURSE_COUPONS_ENABLED, baseTotal, scopeKey: `${userId}:${role}:${courseId}:${paidSeats}`,
     requestQuote: code => quoteCourseCoupon({ p_course_id: courseId, p_paid_seats: paidSeats, p_coupon_code: code }) });
   const total = coupon.total;
   const paymentCutoffPassed = course && getCoursePaymentDeadline(course) <= now;
@@ -184,10 +186,10 @@ function MemberRegistration({ courseId, role, userId }) {
     if (invalidStudent) { setError('選取的學生已報名，或暫時無法確認報名狀態，請重新選擇後再試。'); return; }
     const payload = {
       p_course_id: courseId,
-      p_self: !instructor || (self && !hasSelf),
-      p_participants: rows.map(row => row.mode === 'binding'
+      p_self: !canDelegate || (self && !hasSelf),
+      p_participants: canDelegate ? rows.map(row => instructor && row.mode === 'binding'
         ? { binding_id: row.binding, ...(row.benefitFree ? { benefit_free: true } : {}) }
-        : { full_name: row.name.trim() }),
+        : { full_name: row.name.trim() }) : [],
       p_expected_price: course.price_twd,
       ...(coupon.code ? { p_coupon_code: coupon.code, p_expected_total: total } : {}),
     };
@@ -211,7 +213,7 @@ function MemberRegistration({ courseId, role, userId }) {
         } catch { if (mounted.current) setStudentError(true); }
       }
       setNotice(order.full_discount ? '您的報名已成立，本次使用優惠碼全額折抵。' : order.status === 'free' ? '您的免費報名已成立。' :
-        payload.p_self && instructor ? '您的免費報名已成立。請為其他參加者完成付款。' : '報名已受理，請於開課前 30 分鐘完成付款。');
+        payload.p_self && canDelegate ? '您的免費報名已成立。請為其他參加者完成付款。' : '報名已受理，請於開課前 30 分鐘完成付款。');
       if (order.status === 'pending') {
         setPaymentChoices(previous => ({ ...previous, [order.id]: paymentChoice }));
         try {
@@ -280,17 +282,17 @@ function MemberRegistration({ courseId, role, userId }) {
         <form className="course-registration-form" onSubmit={submit} ref={registrationFormRef} tabIndex={-1}>
           {hasExpired && <p>原報名付款已逾期。課程仍開放報名，您可以在此重新報名。</p>}
           <fieldset disabled={busy}>
-            {instructor ? (
+            {canDelegate ? (
               <>
                 {hasSelf ? <p>您已有本人的報名紀錄。</p> : (
                   <label className="course-self"><input type="checkbox" checked={self} onChange={e => setSelf(e.target.checked)} /> 我本人也要報名（免費）</label>
                 )}
                 <h3>幫其他人報名</h3>
-                {studentError && <p>暫時無法確認您的學生名單與報名狀態，請重新整理後再選取學生。</p>}
+                {instructor && studentError && <p>暫時無法確認您的學生名單與報名狀態，請重新整理後再選取學生。</p>}
                 {rows.map((row, index) => (
                   <fieldset className="course-participant" key={row.id}>
                     <legend>參加者 {index + 1}</legend>
-                    <div className="course-name-mode" role="group" aria-labelledby={`course-name-mode-${row.id}`}>
+                    {instructor && <div className="course-name-mode" role="group" aria-labelledby={`course-name-mode-${row.id}`}>
                       <p id={`course-name-mode-${row.id}`} className="course-name-mode-title">如何填寫姓名？</p>
                       <div className="course-name-mode-options">
                         <label className="course-name-mode-option">
@@ -302,8 +304,8 @@ function MemberRegistration({ courseId, role, userId }) {
                           <span>從我的學生名單選擇</span>
                         </label>
                       </div>
-                    </div>
-                    {row.mode === 'binding' ? (
+                    </div>}
+                    {instructor && row.mode === 'binding' ? (
                       <>
                         <label>學生姓名
                           <select aria-label="學生姓名" required value={row.binding} onChange={e => updateRow(row.id, { binding: e.target.value, benefitFree: false })}>
@@ -330,7 +332,7 @@ function MemberRegistration({ courseId, role, userId }) {
                         <label>上課姓名<input aria-describedby={`course-name-hint-${row.id}`} value={row.name} required maxLength={121} autoComplete="name" onChange={e => updateRow(row.id, { name: e.target.value })} /></label>
                       </>
                     )}
-                    {row.mode === 'binding' && (studentError || students.some(student => student.binding_id === row.binding && student.registration_status)) && <p role="status">此學生已報名，或暫時無法確認報名狀態。請移除此名額或重新選擇學生。</p>}
+                    {instructor && row.mode === 'binding' && (studentError || students.some(student => student.binding_id === row.binding && student.registration_status)) && <p role="status">此學生已報名，或暫時無法確認報名狀態。請移除此名額或重新選擇學生。</p>}
                     <button type="button" onClick={() => setRows(previous => previous.filter(item => item.id !== row.id))}>移除參加者 {index + 1}</button>
                   </fieldset>
                 ))}
@@ -342,11 +344,12 @@ function MemberRegistration({ courseId, role, userId }) {
             {paymentCutoffPassed && total > 0 && <p role="status">付費報名與付款已於開課前 30 分鐘截止，如需協助請聯繫客服。</p>}
             <CourseCouponFields coupon={coupon} disabled={busy} />
             <CourseDiscountSummary original={baseTotal} discount={coupon.quote?.discount_twd} total={total} />
-            {!instructor && coupon.quote && <p className="course-credit-note">{total===0?'本次全額折抵，無購物金回饋。':`預計回饋 ${formatCoursePrice(total)} 購物金，課程結束後依有效報名發放。`}</p>}
-            {instructor && (
-              <p className="course-credit-note">{coupon.quote&&total===0?'本次全額折抵，無購物金回饋。':`預計回饋 ${formatCoursePrice(total)} 購物金。課程結束後，依已付款且報名有效的付費代報名額發給付款會員；師資本人與使用師資權益的免費名額不計入。`}</p>
+            {role === 'pro' && coupon.quote && <p className="course-credit-note">{total===0?'本次全額折抵，無購物金回饋。':`預計回饋 ${formatCoursePrice(total)} 購物金，課程結束後依有效報名發放。`}</p>}
+            {canDelegate && (
+              <p className="course-credit-note">{coupon.quote && total === 0 ? '本次全額折抵，無購物金回饋。'
+                : `預計回饋 ${formatCoursePrice(total)} 購物金。課程結束後，依有效代報名額的實付金額發給付款會員。`}</p>
             )}
-            {total > 0 && course.shopping_credit_expires_on && (
+            {canEarnCourseCredit && total > 0 && course.shopping_credit_expires_on && (
               <p className="course-credit-note">課程購物金可用至 {formatShoppingCreditDate(course.shopping_credit_expires_on)} 當天（台灣時間）。</p>
             )}
             {total > 0 && <p className="course-credit-note">付款截止：{new Date(getCoursePaymentDeadline(course)).toLocaleString('zh-TW', { timeZone: 'Asia/Taipei', hour12: false })}（開課前 30 分鐘）。</p>}
@@ -355,7 +358,7 @@ function MemberRegistration({ courseId, role, userId }) {
                 <PaymentMethodOptions value={paymentChoice} onChange={setPaymentChoice} />
               </div>
             )}
-            <button className="course-action-primary" type="submit" disabled={coupon.loading || invalidStudent || (baseTotal > 0 && paymentCutoffPassed) || (instructor && !rows.length && (!self || hasSelf))}>
+            <button className="course-action-primary" type="submit" disabled={coupon.loading || invalidStudent || (baseTotal > 0 && paymentCutoffPassed) || (canDelegate && !rows.length && (!self || hasSelf))}>
               {busy ? '處理中…' : total > 0 ? (paymentChoice === 'atm' ? '取得虛擬帳號' : '前往付款') : '確認報名'}
             </button>
           </fieldset>
@@ -363,7 +366,7 @@ function MemberRegistration({ courseId, role, userId }) {
       )}
       {ended && <div className="course-ended-status">課程已結束</div>}
       {course && !ended && !mayRegister && !hasSelf && (
-        ['pro', 'instructor'].includes(role)
+        canRegisterForCourses(role)
           ? <p>{courseRegistrationNotice(course, now) || '此課程目前未開放報名。'}</p>
           : <CourseEligibilityNotice key={`${userId}:${role}`} role={role} userId={userId} />
       )}
@@ -372,7 +375,8 @@ function MemberRegistration({ courseId, role, userId }) {
         {account.zoom_url && Date.parse(account.ends_at || course?.ends_at) > Date.now() && (
           <>
             <CourseMeetingActions url={account.zoom_url} />
-            {instructor && <p>請自行轉知您幫忙報名的參加者。</p>}
+            {canDelegate && orders.some(order => order.registrations.some(reg => reg.kind === 'delegated' && reg.status === 'active'))
+              && <p>請自行轉知您幫忙報名的參加者。</p>}
           </>
         )}
         {orders.map(order => (
@@ -384,9 +388,17 @@ function MemberRegistration({ courseId, role, userId }) {
             <p>{order.full_discount ? '全額折抵' : COURSE_PAYMENT_LABELS[order.status]} · {order.status === 'pending' && '應付金額 '}{formatCoursePrice(order.total_twd)}</p>
             {order.discount_twd > 0 && <p className="course-credit-note">原價 {formatCoursePrice(order.original_twd)} · 優惠折抵 {formatCoursePrice(order.discount_twd)} · 優惠碼 {order.coupon?.code}</p>}
             {order.status === 'pending' && order.payment_link_expires_at && Date.parse(order.payment_link_expires_at) <= now && <p>原付款連結或帳號已到期，訂單仍保留。點選下方按鈕確認付款狀態並繼續付款。</p>}
-            {order.status === 'pending' && <p>您已報名，請於開課前 30 分鐘完成付款。付款完成後可取得上課連結。</p>}
+            {order.status === 'pending' && <p>{order.registrations.some(reg => reg.kind === 'instructor_self' && reg.status === 'active')
+              ? '您的免費名額已成立。請於開課前 30 分鐘為其他參加者完成付款。'
+              : '您已報名，請於開課前 30 分鐘完成付款。付款完成後可取得上課連結。'}</p>}
             {order.status === 'pending' && <p>付款期限 {new Date(order.payment_due_at).toLocaleString('zh-TW', { timeZone: 'Asia/Taipei' })}（台北時間）</p>}
-            <ul>{order.registrations.map(reg => <li key={reg.id}>{reg.name} · {COURSE_REGISTRATION_LABELS[reg.status]}{reg.benefit_free && '（師資權益免費報名）'}</li>)}</ul>
+            <ul>{order.registrations.map(reg => (
+              <li key={reg.id}>
+                {reg.name} · {COURSE_REGISTRATION_LABELS[reg.status]}
+                {reg.benefit_free && '（師資權益免費報名）'}
+                {order.payer_role === 'distributor' && reg.kind === 'instructor_self' && '（經銷商本人免費報名）'}
+              </li>
+            ))}</ul>
             {!ended && order.status === 'pending' && (
               <div className="course-payment-method">
                 {order.payment_method ? <p>付款方式：{PAYMENT_METHODS[order.payment_method]?.label}</p> : (

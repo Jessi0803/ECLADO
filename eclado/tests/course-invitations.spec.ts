@@ -42,16 +42,22 @@ for(const already of [false,true])test(`已登入的一般會員 ${already?'已�
  else{await expect(page.getByLabel('上課姓名',{exact:true})).toHaveValue('原會員');await expect(page.getByLabel('Email',{exact:true})).toHaveCount(0);await page.getByRole('button',{name:'報名並前往付款',exact:true}).click();await expect(page).toHaveURL('https://sandbox-bank.example.test/pay');}
 });
 
-for(const role of ['instructor','staff'])test(`${role} 可展開本人邀請紀錄且無修改入口`,async({page})=>{
+for(const role of ['instructor','staff','distributor'])test(`${role} 可取得專屬連結並展開本人邀請紀錄`,async({page})=>{
  const user={id:'inviter-test',email:'inviter@example.test',user_metadata:{name:'邀請人'},app_metadata:{provider:'email'},aud:'authenticated',role:'authenticated',created_at:'2026-01-01T00:00:00Z'};
  await mockEcladoApis(page,{authUser:user,profiles:[{id:user.id,name:'邀請人',role}]});
  await page.route('**/rest/v1/rpc/get_published_courses',r=>r.fulfill({json:[{...invite,id:cid,description:'課程介紹'}]}));
+ await page.route('**/rest/v1/rpc/get_or_create_course_invitation',r=>{
+  expect(r.request().postDataJSON()).toEqual({p_course_id:cid});
+  return r.fulfill({json:{code,course_id:cid}});
+ });
  let calls=0;
  await page.route('**/rest/v1/rpc/get_my_course_invitation_records',r=>{
   expect(r.request().postDataJSON()).toEqual({p_course_id:cid,p_offset:0});calls++;
   return r.fulfill({json:{rows:[{name:'邀請學生',registered_at:'2026-12-07T03:00:00Z',payment_status:'paid'}],total:1}});
  });
  await page.goto('/courses/'+cid);
+ await page.getByRole('button',{name:'取得專屬報名連結',exact:true}).click();
+ await expect(page.getByLabel('專屬報名連結')).toHaveValue(new URL('/course-invitation?invite='+code,page.url()).href);
  await page.getByRole('button',{name:'查看邀請報名紀錄',exact:true}).click();
  const records=page.getByRole('region',{name:'我的邀請報名紀錄'});
  await expect(records.getByText('邀請學生',{exact:true})).toBeVisible();

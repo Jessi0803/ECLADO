@@ -3,7 +3,7 @@ import {
   cancelCourseRegistration, getAdminCourseRoster, recordCourseAfterClassCase, recordCourseCaseRefund, resolveCourseManualCase,
 } from '../../services/courses.js';
 import {
-  COURSE_PARTICIPANT_LABELS, COURSE_REGISTRATION_LABELS, courseRegistrationPaymentLabel, formatCoursePrice,
+  COURSE_REGISTRATION_LABELS, courseParticipantLabel, courseRegistrationPaymentLabel, formatCoursePrice,
 } from '../../domain/courses.js';
 
 import { CourseIncome, CourseNotifications } from './CourseOperations.jsx';
@@ -152,6 +152,8 @@ export default function CourseRoster({ course, initialPaymentFilter = 'all', can
   const ended = Date.parse(course.ends_at) <= Date.now();
   const effectiveCount = data?.registrations.filter(item => ['active','pending'].includes(item.status)).length;
   const unpaidCount = data?.registrations.filter(item => item.status === 'pending' && ['pending','expired','hold'].includes(item.payment_status)).length;
+  const distributorFreeCount = data?.registrations.filter(item =>
+    item.kind === 'instructor_self' && item.payer_role === 'distributor' && item.status !== 'cancelled').length;
   const visibleRegistrations = data?.registrations.filter(item => paymentFilter === 'all' || (paymentFilter === 'unpaid'
     ? item.status === 'pending' && ['pending','expired','hold'].includes(item.payment_status)
     : paymentFilter === 'coupon_full' ? item.full_discount
@@ -164,7 +166,7 @@ export default function CourseRoster({ course, initialPaymentFilter = 'all', can
           <button className="procurement-back" type="button" disabled={busy} onClick={onClose}>← 返回課程列表</button>
           <h2>{course.name}</h2>
           {data && <p>已報名 {effectiveCount} 人 · 待付款／逾期 {unpaidCount} 人</p>}
-          {data?.registrations.some(item => item.coupon) && <p>全額折抵 {data.registrations.filter(item => item.full_discount && item.status !== 'cancelled').length} 人 · 師資免費 {data.registrations.filter(item => item.kind === 'instructor_self' && item.status !== 'cancelled').length} 人 · 師資權益免費 {data.registrations.filter(item => item.benefit_free && item.status !== 'cancelled').length} 人</p>}
+          {data?.registrations.some(item => item.coupon) && <p>全額折抵 {data.registrations.filter(item => item.full_discount && item.status !== 'cancelled').length} 人 · 師資免費 {data.registrations.filter(item => item.kind === 'instructor_self' && item.payer_role !== 'distributor' && item.status !== 'cancelled').length} 人 · 師資權益免費 {data.registrations.filter(item => item.benefit_free && item.status !== 'cancelled').length} 人{distributorFreeCount > 0 && ` · 經銷商免費 ${distributorFreeCount} 人`}</p>}
         </div>
       </header>
       {notice && <p className="admin-course-feedback" role="status">{notice}</p>}
@@ -201,7 +203,7 @@ export default function CourseRoster({ course, initialPaymentFilter = 'all', can
               <tbody>
                 {visibleRegistrations.map(item => (
                   <tr key={item.id}>
-                    <td data-label="參加者"><strong>{item.name}</strong><small className="admin-course-participant-kind">{COURSE_PARTICIPANT_LABELS[item.kind]}</small></td>
+                    <td data-label="參加者"><strong>{item.name}</strong><small className="admin-course-participant-kind">{courseParticipantLabel(item)}</small></td>
                     <td data-label="報名時間">{formatRegistrationTime(item.created_at)}</td>
                     <td data-label="報名者">{item.payer_name}{item.inviter_name && <small>邀請來源：{item.inviter_name}</small>}</td>
                     <td data-label="訂單"><span title={item.order_id}>{item.order_id.slice(0, 8)}</span><br />{formatCoursePrice(item.order_total_twd)}

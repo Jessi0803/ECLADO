@@ -20,7 +20,7 @@ export default function CourseEligibilityNotice({ role, userId }) {
   const pending = role === 'pending' || (role === 'consumer' && status === 'pending');
   return (
     <section className="course-eligibility-notice" aria-label="報名資格說明">
-      <p>本課程開放美容師及師資會員報名。</p>
+      <p>本課程開放美容師、師資及經銷商會員報名。</p>
       {pending ? (
         <>
           <p>您的美容師資格申請正在審核中，審核通過後即可報名課程。</p>
@@ -39,7 +39,7 @@ export default function CourseEligibilityNotice({ role, userId }) {
               <a href="/professional-apply">申請美容師資格 →</a>
             </>
           )
-      ) : <p>{role === 'distributor' ? '您目前為經銷商會員，此身分不適用課程報名。' : '您目前的會員身分不適用課程報名。'}</p>}
+      ) : <p>您目前的會員身分不適用課程報名。</p>}
     </section>
   );
 }

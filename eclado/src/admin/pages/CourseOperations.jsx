@@ -1,6 +1,6 @@
 import React, { useEffect, useId, useRef, useState } from 'react';
 import { getAdminCourseIncome, getAdminCourseNotifications, queueCourseNotification } from '../../services/courses.js';
-import { courseRegistrationPaymentLabel, formatCoursePrice, COURSE_PARTICIPANT_LABELS } from '../../domain/courses.js';
+import { courseParticipantLabel, courseRegistrationPaymentLabel, formatCoursePrice } from '../../domain/courses.js';
 import useCourseClock from '../../hooks/useCourseClock.js';
 import { COURSE_NOTICE_BODY_LIMIT, courseNoticeBody, courseNoticeClassDetails, courseNoticeMessage, courseNoticeSubject } from '../../../api/_course-notice-content.mjs';
 
@@ -169,7 +169,7 @@ export function CourseNotifications({ course, registrations, canSend }) {
                         const checked = event.currentTarget.checked;
                         setSelected(previous => checked ? [...previous, item.id] : previous.filter(id => id !== item.id));
                       }} />
-                      <span>{item.name} · {COURSE_PARTICIPANT_LABELS[item.kind]}{item.kind === 'delegated' && ` · 寄給 ${item.payer_name}`}</span>
+                      <span>{item.name} · {courseParticipantLabel(item)}{item.kind === 'delegated' && ` · 寄給 ${item.payer_name}`}</span>
                       <span className={`procurement-status ${item.group === 'unpaid' ? 'status-pending' : 'status-received'}`}>
                         {courseRegistrationPaymentLabel(item)}
                       </span>

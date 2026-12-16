@@ -15,10 +15,10 @@ import { coursePath } from '../domain/courseUrls.js';
 import './CoursesPage.css';
 
 const courseQuestions = [
-  ['誰可以報名專業課程？', '開放具美容師資格的會員報名。登入後選擇課程送出報名，並請於開課前 30 分鐘完成付款。'],
-  ['怎麼確認報名成功？', '送出報名後，登入會員中心的「我的課程」，顯示「已報名」即代表報名已受理。付款狀態會另外顯示，請於開課前 30 分鐘完成付款；逾期未付款不會自動取消報名，如需取消請聯繫客服。'],
-  ['報名後如何進入課程？', '完成付款後，登入會員中心，前往「我的課程」並點選「開啟 Zoom 會議」即可加入。也可以從該課程的報名紀錄進入。若由師資代為報名，請向代報師資索取上課連結。Zoom 連結可查看至課程結束。'],
-  ['購物金什麼時候會入帳？', '完成付款且報名仍有效，課程結束後會發放購物金給會員。登入會員中心，前往「我的訂單」上方的「購物金」區塊，點選「查看異動明細」即可確認入帳。'],
+  ['誰可以報名專業課程？', '美容師、師資及經銷商會員可登入報名。師資及經銷商可免費報名本人，也可替其他人報名並付款。收到邀請連結的人可依連結完成報名。'],
+  ['怎麼確認報名成功？', '送出報名後，登入會員中心的「我的課程」，顯示「已報名」即代表報名已受理。付費報名須在開課前 30 分鐘完成付款。付款逾期時仍會保留報名，如需取消請聯繫客服。'],
+  ['報名後如何進入課程？', '報名確認後，可在會員中心的「我的課程」或該課程的報名紀錄開啟 Zoom 會議。若由他人代報，請向代報人索取上課連結。Zoom 連結可查看至課程結束。'],
+  ['購物金什麼時候會入帳？', '符合購物金資格的付費報名，會在課程結束後發放。登入會員中心，前往「我的訂單」上方的「購物金」區塊，點選「查看異動明細」即可確認入帳。'],
 ];
 
 function CourseSchedule({ course }) {
@@ -155,7 +155,7 @@ export default function CoursesPage({ courseId = null, canRegister, memberId, on
               <p className="course-store-price">{formatCoursePrice(course.price_twd)}</p>
               {course.price_twd > 0 && (registrationOpen || course.shopping_credit_expires_on) && (
                 <p className="course-credit-note">
-                  {ended ? '課程購物金' : '課程結束後將發放購物金'}
+                  {ended ? '課程購物金' : '符合資格的付費報名將於課程結束後獲得購物金'}
                   {course.shopping_credit_expires_on
                     && `，可用至 ${formatShoppingCreditDate(course.shopping_credit_expires_on)} 當天（台灣時間）。`}
                 </p>

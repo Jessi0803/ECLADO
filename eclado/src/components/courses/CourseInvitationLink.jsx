@@ -13,7 +13,8 @@ export default function CourseInvitationLink({ courseId, user, canInvite = true 
   const [error, setError] = useState('');
   const mounted = useRef(false);
   useEffect(() => { mounted.current = true; return () => { mounted.current = false; }; }, []);
-  if (!['instructor', 'staff'].includes(user?.role)) return null;
+  if (!['instructor', 'staff', 'distributor'].includes(user?.role)) return null;
+  const inviteeLabel = user.role === 'distributor' ? '參加者' : '學生';
 
   async function create() {
     if (busy) return;
@@ -39,9 +40,9 @@ export default function CourseInvitationLink({ courseId, user, canInvite = true 
   }
 
   return <section className="course-invitation-share" aria-label="專屬課程邀請">
-    <h2>邀請學生報名</h2>
+    <h2>邀請{inviteeLabel}報名</h2>
     {canInvite && <>
-      <p>分享專屬連結，邀請學生自行完成報名與付款。同一連結可供多位學生使用。</p>
+      <p>分享專屬連結，邀請{inviteeLabel}自行完成報名與付款。同一連結可供多人使用。</p>
       {!url ? <button type="button" disabled={busy} onClick={create}>{busy ? '取得中…' : '取得專屬報名連結'}</button>
         : <div className="course-invitation-share-controls">
           <label>專屬報名連結<input readOnly value={url} onFocus={e => e.target.select()} /></label>
