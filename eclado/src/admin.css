@@ -24,6 +24,13 @@ html, body { height: 100%; font-family: var(--font); background: var(--bg); colo
 #root { height: 100%; }
 button { font-family: var(--font); cursor: pointer; }
 input, select, textarea { font-family: var(--font); }
+/* iOS adds padding and borders to the 100% width of native date/time inputs. */
+@supports (-webkit-touch-callout: none) {
+  input:is([type="date"], [type="datetime-local"], [type="time"]) {
+    min-width: 0;
+    max-width: -webkit-fill-available;
+  }
+}
 ::-webkit-scrollbar { width: 4px; height: 4px; }
 ::-webkit-scrollbar-track { background: transparent; }
 ::-webkit-scrollbar-thumb { background: var(--light); border-radius: 2px; }
