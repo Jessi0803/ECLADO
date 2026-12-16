@@ -90,7 +90,13 @@ async function fixture(run) {
 
 function resultUrl(response) {
   assert.equal(response.status, 303);
-  return new URL(response.headers.get('location'));
+  assert.equal(response.headers.get('cache-control'), 'no-store');
+  const url = new URL(response.headers.get('location'));
+  assert.equal(url.searchParams.has('resultToken'), false);
+  return url;
+}
+function resultToken(url) {
+  return new URLSearchParams(url.hash.slice(1)).get('resultToken');
 }
 function assertNoLocalEffects(state) {
   assert.equal(state.calls.some(call => call.url.host !== 'bank.example.test' && call.method !== 'GET'), false);
@@ -108,7 +114,7 @@ test('return rejects a caller-owned PayToken paired with another order, includin
     ];
     for (const [path, body] of cases) {
       state.calls = [];
-      assert.equal(resultUrl(await request(path, body)).searchParams.has('resultToken'), false);
+      assert.equal(resultToken(resultUrl(await request(path, body))), null);
       assertNoLocalEffects(state);
     }
   });
@@ -119,7 +125,7 @@ test('return requires successful bank API identity, even when the request suppli
     for (const [apiStatus, provider] of [['S', ''], ['S', null], ['S', ['ECL-RETURN-A']], ['F', state.site], ['', state.site]]) {
       state.apiStatus = apiStatus; state.provider = provider; state.calls = [];
       const url = resultUrl(await request('/return', { OrderNo: state.site, PayToken: 'own-bank-token' }));
-      assert.equal(url.searchParams.has('resultToken'), false);
+      assert.equal(resultToken(url), null);
       assertNoLocalEffects(state);
     }
   });
@@ -132,7 +138,7 @@ test('verified pending and declined returns retain query authorization for both 
       for (const payStatus of ['N', 'DECLINED']) {
         state.payStatus = payStatus;
         const url = resultUrl(await request(`/return?orderNo=${state.site}`, { PayToken: 'own-bank-token' }));
-        const token = url.searchParams.get('resultToken');
+        const token = resultToken(url);
         assert.equal(server.verifyPaymentResultAccessToken(token, state.site), true);
         assert.equal(url.searchParams.get('result'), payStatus === 'N' ? 'pending' : 'failed');
         state.orderStatus = 'paid'; // Terminal query proves the issued capability is usable without another bank call.
@@ -151,14 +157,14 @@ test('return maps retry provider identity to site order before issuing a result 
     const path = `/return?orderNo=${state.site}`;
     let url = resultUrl(await request(path, { OrderNo: state.provider, PayToken: 'own-bank-token' }));
     assert.equal(url.searchParams.get('orderNo'), state.site);
-    assert.equal(server.verifyPaymentResultAccessToken(url.searchParams.get('resultToken'), state.site), true);
+    assert.equal(server.verifyPaymentResultAccessToken(resultToken(url), state.site), true);
     // A provider-only hint must still map to the site order rather than bypass the lookup.
     url = resultUrl(await request('/return', { OrderNo: state.provider, PayToken: 'own-bank-token' }));
     assert.equal(url.searchParams.get('orderNo'), state.site);
     for (const mapping of [false, true]) {
       state.mapping = mapping; state.calls = [];
       url = resultUrl(await request('/return?orderNo=ECL-RETURN-B', { OrderNo: state.provider, PayToken: 'own-bank-token' }));
-      assert.equal(url.searchParams.has('resultToken'), false);
+      assert.equal(resultToken(url), null);
       assertNoLocalEffects(state);
     }
   });
@@ -169,7 +175,7 @@ test('matching paid return still confirms payment, and code plus phone guest loo
     state.transactionStatus = 'S'; state.payStatus = '1C300';
     const url = resultUrl(await request(`/return?orderNo=${state.site}&payToken=own-bank-token`));
     assert.equal(url.searchParams.get('result'), 'paid');
-    assert.equal(server.verifyPaymentResultAccessToken(url.searchParams.get('resultToken'), state.site), true);
+    assert.equal(server.verifyPaymentResultAccessToken(resultToken(url), state.site), true);
     assert.equal(state.calls.some(call => call.url.pathname === '/rest/v1/orders' && call.method === 'PATCH'), true);
     let response = await request('/api/orders/guest-lookup', { lookupCode: 'ABCDE12345', phone: '+886912345678' });
     const lookup = await response.json();
@@ -269,9 +275,9 @@ test('bank verification uses net tender after wallet credit, not gross order tot
   });
 });
 
-test('authorized result polling accepts verified pending/paid bank states and rejects wrong payment amounts', async () => {
+test('verified guest polling accepts bank pending/paid states and rejects wrong payment amounts', async () => {
   await fixture(async ({ state, request }) => {
-    const access = { orderNo: state.site, resultAccessToken: server.createPaymentResultAccessToken(state.site) };
+    const access = { orderNo: state.site, guestAccessToken: server.createGuestAccessToken(state.site) };
     let response = await request('/api/sinopac/query-payment', access);
     assert.equal(response.status, 200);
     assert.equal((await response.json()).paymentState, 'pending');
@@ -300,11 +306,24 @@ test('querying an existing ATM payment recovers its saved account only for autho
     assert.equal(response.status, 200);
     const pending = await response.json();
     assert.equal(pending.paymentState, 'pending');
-    assert.equal(pending.instruction.atm_account, state.instruction.atm_account);
-    assert.equal(pending.instruction.provider_order_no, undefined);
+    assert.equal(pending.instruction, undefined);
+    assert.deepEqual(Object.keys(pending.order).sort(), ['id', 'payment_amount', 'status']);
+    assert.equal(state.calls.some(call => call.url.host === 'bank.example.test'), false);
+    assert.equal(state.calls.some(call => call.method !== 'GET' && !call.url.pathname.endsWith('/consume_service_rate_limit')), false);
+
+    const review = await request('/api/orders/payment-review', { ...access, report: 'charged' });
+    assert.equal(review.ok, false);
+    assert.equal(state.calls.some(call => call.url.pathname.endsWith('/storefront_payment_review')), false);
+
+    const guestAccess = { orderNo: state.site, guestAccessToken: server.createGuestAccessToken(state.site) };
+    response = await request('/api/sinopac/query-payment', guestAccess);
+    assert.equal(response.status, 200);
+    const authorized = await response.json();
+    assert.equal(authorized.instruction.atm_account, state.instruction.atm_account);
+    assert.equal(authorized.instruction.provider_order_no, undefined);
 
     state.payStatus = '1A400';
-    response = await request('/api/sinopac/query-payment', access);
+    response = await request('/api/sinopac/query-payment', guestAccess);
     assert.equal(response.status, 200);
     const paid = await response.json();
     assert.equal(paid.paymentState, 'paid');

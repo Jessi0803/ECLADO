@@ -2248,19 +2248,18 @@ test('訪客逾期或已取消訂單不可重新付款或建立第二張付款�
   expect(paymentRequests).toHaveLength(0);
 });
 
-test('信用卡、Apple Pay、Google Pay 會送出對應金流 payType', async ({ page }) => {
-  const paymentRequests: Record<string, unknown>[] = [];
-  const orderInserts: Record<string, unknown>[] = [];
-  await mockEcladoApis(page, {
-    onPaymentRequest: request => paymentRequests.push(request),
-    onOrderInsert: order => orderInserts.push(order),
-  });
-
-  for (const method of [
-    { button: /信用卡/, payType: 'C' },
-    { button: /Apple Pay/, payType: 'M' },
-    { button: /Google Pay/, payType: 'M' },
-  ]) {
+for (const method of [
+  { name: '信用卡', button: /信用卡/, payType: 'C', choosePay: undefined },
+  { name: 'Apple Pay', button: /Apple Pay/, payType: 'M', choosePay: 'A' },
+  { name: 'Google Pay', button: /Google Pay/, payType: 'M', choosePay: 'G' },
+]) {
+  test(`${method.name} 會送出對應金流 payType`, async ({ page }) => {
+    const paymentRequests: Record<string, unknown>[] = [];
+    const orderInserts: Record<string, unknown>[] = [];
+    await mockEcladoApis(page, {
+      onPaymentRequest: request => paymentRequests.push(request),
+      onOrderInsert: order => orderInserts.push(order),
+    });
     await page.goto('/shop');
     await page.getByText('胜肽修護精華液').first().click();
     await page.getByRole('heading', { name: '胜肽修護精華液' })
@@ -2282,17 +2281,16 @@ test('信用卡、Apple Pay、Google Pay 會送出對應金流 payType', async (
     await page.getByRole('button', { name: /確認訂單/ }).click();
 
     await expect(page.getByText('請完成付款')).toBeVisible();
-    expect(paymentRequests.at(-1)?.payType).toBe(method.payType);
-    expect(paymentRequests.at(-1)?.Param1).toBe(orderInserts.at(-1)?.id);
-    expect(paymentRequests.at(-1)?.backendUrl).toContain(`orderNo=${encodeURIComponent(String(orderInserts.at(-1)?.id))}`);
-    expect(paymentRequests.at(-1)?.amount).toBe(orderInserts.at(-1)?.total);
-    expect(orderInserts.at(-1)?.status).toBe('unpaid');
-    await page.evaluate(() => {
-      sessionStorage.removeItem('eclado_pending_payment');
-      localStorage.removeItem('eclado_cart_v1');
-    });
-  }
-});
+    expect(paymentRequests).toHaveLength(1);
+    expect(orderInserts).toHaveLength(1);
+    expect(paymentRequests[0]?.payType).toBe(method.payType);
+    expect(paymentRequests[0]?.choosePay).toBe(method.choosePay);
+    expect(paymentRequests[0]?.Param1).toBe(orderInserts[0]?.id);
+    expect(paymentRequests[0]?.backendUrl).toContain(`orderNo=${encodeURIComponent(String(orderInserts[0]?.id))}`);
+    expect(paymentRequests[0]?.amount).toBe(orderInserts[0]?.total);
+    expect(orderInserts[0]?.status).toBe('unpaid');
+  });
+}
 
 test('信用卡付款使用同分頁按鈕，並在付款結果頁權威確認成功', async ({ page }) => {
   await mockEcladoApis(page, { paymentQueryStatus: 'paid' });
@@ -2348,7 +2346,42 @@ test('付款回站即使沒有原分頁 session，仍可用限時結果憑證確
 
   await page.goto('/payment-result?orderNo=ECL-CROSS-TAB-001&result=paid&resultToken=signed-result-token');
   await expect(page.getByRole('heading', { name:'付款成功' })).toBeVisible();
+  await expect(page).toHaveURL(/\/payment-result\?orderNo=ECL-CROSS-TAB-001&result=paid$/);
   expect(queryBody).toMatchObject({ orderNo:'ECL-CROSS-TAB-001', resultAccessToken:'signed-result-token' });
+
+  queryBody = null;
+  await page.reload();
+  await expect(page.getByRole('heading', { name:'付款成功' })).toBeVisible();
+  expect(queryBody).toMatchObject({ orderNo:'ECL-CROSS-TAB-001', resultAccessToken:'signed-result-token' });
+
+  queryBody = null;
+  await page.goto('/payment-result?orderNo=ECL-DIFFERENT-ORDER&result=paid');
+  await expect(page.getByRole('heading', { name:'付款結果仍在確認中' })).toBeVisible();
+  expect(queryBody).toBeNull();
+});
+
+test('付款結果憑證會從網址清除，只有此憑證時仍可查詢但顯示原訂單入口', async ({ page }) => {
+  const requests: unknown[] = [];
+  await page.route('**/api/sinopac/query-payment', async route => {
+    requests.push(route.request().postDataJSON());
+    await route.fulfill({ json: { ok:true, paymentState:'failed', order:{ id:'ECL-RESULT-ONLY', payment_amount:3980 } } });
+  });
+  await page.goto('/payment-result?orderNo=ECL-RESULT-ONLY&result=failed#resultToken=fixture-result');
+  await expect(page.getByRole('heading', { name:'付款未完成' })).toBeVisible();
+  await expect(page).toHaveURL(/\/payment-result\?orderNo=ECL-RESULT-ONLY&result=failed$/);
+  await expect(page.getByRole('button', { name:'重新付款', exact:true })).toHaveCount(0);
+  await expect(page.getByRole('button', { name:'付款核對與進度' })).toHaveCount(0);
+  const orderButton = page.getByRole('button', { name:'查看我的訂單' });
+  const guestButton = page.getByRole('button', { name:'訪客訂單查詢' });
+  await expect(orderButton).toBeVisible();
+  await expect(guestButton).toBeVisible();
+  const heightDifference = await guestButton.evaluate(button => Math.abs(button.getBoundingClientRect().height
+    - button.previousElementSibling!.getBoundingClientRect().height));
+  expect(heightDifference).toBeLessThanOrEqual(2);
+  expect(await guestButton.evaluate(button => button.getBoundingClientRect().right)).toBeLessThanOrEqual(page.viewportSize()!.width);
+  await page.getByRole('button', { name:'重新查詢付款狀態' }).click();
+  await expect.poll(() => requests.length).toBe(2);
+  expect(requests[1]).toMatchObject({ orderNo:'ECL-RESULT-ONLY', resultAccessToken:'fixture-result' });
 });
 
 test('付款結果頁顯示購物金後的實際銀行付款金額', async ({ page }) => {

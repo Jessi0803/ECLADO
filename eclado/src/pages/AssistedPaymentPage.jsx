@@ -22,7 +22,7 @@ export default function AssistedPaymentPage(){
     if(operation.current)return;operation.current=true;setBusy(true);setError('');
     try{
       if(['failed','link_expired','initiated'].includes(details?.paymentState || details?.instruction?.payment_state)){
-        const retry=await retrySinopacPayment({orderNo:access.orderNo,resultAccessToken:details.resultAccessToken});
+        const retry=await retrySinopacPayment({orderNo:access.orderNo,assistedLinkToken:access.linkToken});
         const target=new URL(retry.paymentLink);
         if(target.protocol!=='https:')throw new Error('付款連結格式錯誤');
         window.location.assign(target.href);return;

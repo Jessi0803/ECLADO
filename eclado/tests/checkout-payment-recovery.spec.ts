@@ -27,6 +27,14 @@ async function enterCartCheckout(page: Page) {
   await expect(page).toHaveURL(/\/checkout$/);
 }
 
+async function keepMemberPaymentSession(page: Page, orderNo: string) {
+  await page.addInitScript(({ orderNo, memberId }) => {
+    sessionStorage.setItem('eclado_pending_payment', JSON.stringify({
+      version: 2, orderNo, checkoutOwner: memberId, accessType: 'member',
+    }));
+  }, { orderNo, memberId });
+}
+
 async function confirmCheckoutDetails(page: Page) {
   await page.locator('#checkout-name').fill('測試收件人');
   await page.locator('#checkout-phone').fill('0912345678');
@@ -155,6 +163,7 @@ test('已查到銀行收款時先顯示訂單更新中，入帳後才顯示付�
 
 test('付款結果未知時，自述已扣款只啟動查證', async ({ page }, testInfo) => {
   await setUpCheckout(page);
+  await keepMemberPaymentSession(page, 'ECL-UNKNOWN');
   let creates = 0;
   let reported = '';
   let active = true;
@@ -166,6 +175,8 @@ test('付款結果未知時，自述已扣款只啟動查證', async ({ page }, 
     paymentState:'payment_unverified', order:{ payment_amount:4100 }, response:{},
   } }));
   await page.route('**/api/orders/payment-review', route => {
+    expect(route.request().headers().authorization).toMatch(/^Bearer /);
+    expect(route.request().postDataJSON()).not.toHaveProperty('resultAccessToken');
     reported = route.request().postDataJSON().report || reported;
     return route.fulfill({ json:{ ok:true,review:{ state:'missing',reported,active,reviewDue:true } } });
   });
@@ -191,6 +202,7 @@ test('付款結果未知時，自述已扣款只啟動查證', async ({ page }, 
 
 test('重試時才查到銀行已收款會立即隱藏重新付款', async ({ page }) => {
   await setUpCheckout(page);
+  await keepMemberPaymentSession(page, 'ECL-PAID-DURING-RETRY');
   await page.route('**/api/sinopac/query-payment', route => route.fulfill({ json:{ ok:true,
     paymentState:'link_expired', order:{ payment_amount:4100 }, response:{},
   } }));
@@ -207,6 +219,7 @@ for (const method of methods) {
   test(`${method.label} 付款核對保留原單並須同意才可例外續付`, async ({ page }, testInfo) => {
     await setUpCheckout(page);
     const orderNo = 'ECL-REVIEW-' + method.key;
+    await keepMemberPaymentSession(page, orderNo);
     const paymentLink = 'https://bank.example.test/review-' + method.key;
     let reviewReported = '';
     let issued = false;
@@ -247,6 +260,7 @@ for (const method of methods) {
 
 test('原商品單已結案時，承接結帳使用同一個建單授權並帶回原銀行單', async ({ page }) => {
   const { orders } = await setUpCheckout(page);
+  await keepMemberPaymentSession(page, 'ECL-CLOSED');
   const bankPage = 'https://bank.example.test/replacement';
   const paymentInputs: Array<any> = [];
   const checkoutKey = '22222222-2222-4222-8222-222222222222';

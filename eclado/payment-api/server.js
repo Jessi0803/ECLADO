@@ -636,13 +636,6 @@ async function authorizePaymentRequest(req, orderNo, paymentToken) {
     if (order.user_id) throw new Error('Guest access is not valid for member orders');
     return order;
   }
-  const resultAccessToken = String(req.body?.resultAccessToken || '');
-  if (resultAccessToken) {
-    if (!verifyPaymentResultAccessToken(resultAccessToken, orderNo)) {
-      throw new Error('Payment result access has expired');
-    }
-    return getSupabaseOrderPaymentState(orderNo);
-  }
   return authorizeMemberOrderAccess(req, orderNo);
 }
 
@@ -1731,11 +1724,12 @@ function buildPaymentResultUrl(orderNo, result = 'pending', resultAccessToken = 
   const siteUrl = new URL('https://ecladotaiwan.com/payment-result');
   if (orderNo) siteUrl.searchParams.set('orderNo', String(orderNo));
   siteUrl.searchParams.set('result', ['paid', 'failed'].includes(result) ? result : 'pending');
-  if (resultAccessToken) siteUrl.searchParams.set('resultToken', String(resultAccessToken));
+  if (resultAccessToken) siteUrl.hash = new URLSearchParams({ resultToken: String(resultAccessToken) }).toString();
   return siteUrl.toString();
 }
 
 async function redirectPaymentReturn(req, res) {
+  res.set('Cache-Control', 'no-store');
   const orderNo = req.query.orderNo || req.body?.OrderNo || req.body?.orderNo;
   const input = { ...req.query, ...req.body };
   const payToken = pickFirst(input, ['PayToken', 'payToken', 'TOKEN']);
@@ -1960,7 +1954,15 @@ app.post('/api/sinopac/retry-payment', async (req, res) => {
   try {
     if (!await enforceSharedRateLimit(req, res, 'payment:retry', 10)) return;
     if (!orderNo) throw new Error('orderNo is required');
-    const order = await authorizePaymentRequest(req, orderNo, String(req.body?.paymentToken || '').trim());
+    const assistedLinkToken = String(req.body?.assistedLinkToken || '').trim();
+    let order;
+    if (assistedLinkToken) {
+      const assisted = await callSupabaseRpc('authorize_assisted_link', { p_order_id: orderNo, p_link_token: assistedLinkToken });
+      if (!assisted?.payment_token) throw new Error('Invalid assisted payment authorization');
+      order = await getSupabaseOrderPaymentState(orderNo);
+    } else {
+      order = await authorizePaymentRequest(req, orderNo, String(req.body?.paymentToken || '').trim());
+    }
     const instruction = await getOrderPaymentInstruction(orderNo);
     const expectedAttempt = req.body?.attemptNo;
     const undelivered = storefrontRetryAvailable(instruction);
@@ -2066,6 +2068,9 @@ app.post('/api/sinopac/retry-payment', async (req, res) => {
       response: customerResponse,
       paymentLink,
       resultAccessToken: createPaymentResultAccessToken(orderNo),
+      ...(!assistedLinkToken && (order.user_id ? { accessType: 'member' } : {
+        accessType: 'guest', guestAccessToken: createGuestAccessToken(orderNo),
+      })),
       attemptNo: retry.attempt_no,
       linkExpiresAt: retryInput.linkExpiresAt,
       ...guestRecovery,
@@ -2095,11 +2100,26 @@ app.post('/api/sinopac/retry-payment', async (req, res) => {
 });
 
 app.post('/api/sinopac/query-payment', async (req, res) => {
+  res.set('Cache-Control', 'no-store');
   try {
     if (!await enforceSharedRateLimit(req, res, 'payment:query', 60)) return;
     const orderNo = String(req.body?.orderNo || '').trim();
     const paymentToken = String(req.body?.paymentToken || '').trim();
     if (!orderNo) throw new Error('orderNo is required');
+    const resultAccessToken = String(req.body?.resultAccessToken || '');
+    if (resultAccessToken && !paymentToken && !req.body?.guestAccessToken) {
+      if (!verifyPaymentResultAccessToken(resultAccessToken, orderNo)) {
+        throw new Error('Payment result access has expired');
+      }
+      const order = await getSupabaseOrderPaymentState(orderNo);
+      const stored = resolveStoredTerminalPaymentState(order);
+      const instruction = stored === 'paid' ? null : await getOptionalOrderPaymentInstruction(orderNo);
+      const paymentState = stored !== 'paid' && order.order_source === 'online' && instruction?.payment_state === 'paid'
+        ? 'settling' : paymentPresentationState(order, instruction);
+      return res.json({ ok: true, order: {
+        id: order.id, status: order.status, payment_amount: Number(order.payment_amount ?? order.total) || 0,
+      }, paymentState });
+    }
     const order = await authorizePaymentRequest(req, orderNo, paymentToken);
     const storedState = resolveStoredTerminalPaymentState(order);
     const softTerminal = order.order_source === 'online' && storedState && storedState !== 'paid';

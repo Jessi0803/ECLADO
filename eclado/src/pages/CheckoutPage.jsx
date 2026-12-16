@@ -844,6 +844,8 @@ export default function CheckoutPage({ cart:storeCart, cartReady = true, checkou
         if (!recoveryMounted.current) return;
         const payment = { ...savedPayment, orderNo, checkoutIncomplete:false,
           paymentToken:result.resultAccessToken ? '' : savedPayment?.paymentToken,
+          accessType:result.accessType || savedPayment?.accessType,
+          guestAccessToken:result.guestAccessToken || savedPayment?.guestAccessToken,
           attemptNo:result.attemptNo, resultAccessToken:result.resultAccessToken,
           paymentLink:result.paymentLink, response:result.response, linkExpiresAt:result.linkExpiresAt,
           lookupCode:result.guestLookupCode || savedPayment?.lookupCode,

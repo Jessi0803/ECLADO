@@ -42,6 +42,8 @@ export default function StorefrontPaymentReview({ access, reported = '', setPage
       if (review.canResume) await querySinopacPayment(access);
       const next = await retrySinopacPayment({ ...access, attemptNo:review.attemptNo, exceptionConsent:!review.canResume });
       const saved = savePendingPayment({ ...access, paymentToken:'', resultAccessToken:next.resultAccessToken,
+        accessType:next.accessType || (access.guestAccessToken ? 'guest' : 'member'),
+        guestAccessToken:next.guestAccessToken || access.guestAccessToken,
         method:review.method, amount:next.order?.payment_amount, paymentLink:next.paymentLink,
         paymentDueAt:next.order?.payment_due_at, linkExpiresAt:next.linkExpiresAt,
         attemptNo:next.attemptNo, response:next.response });

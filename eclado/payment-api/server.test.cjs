@@ -475,7 +475,8 @@ test('付款返回網址不洩漏永豐或資料庫付款 token，只帶限時�
   assert.equal(url.searchParams.get('result'), 'paid');
   assert.equal(url.searchParams.has('payToken'), false);
   assert.equal(url.searchParams.has('paymentToken'), false);
-  assert.equal(url.searchParams.get('resultToken'), resultToken);
+  assert.equal(url.searchParams.has('resultToken'), false);
+  assert.equal(new URLSearchParams(url.hash.slice(1)).get('resultToken'), resultToken);
 });
 
 test('resolvePaymentQueryState: 付款成功優先，逾期與取消不可再付款', () => {

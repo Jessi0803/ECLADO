@@ -58,12 +58,13 @@ export async function createSinopacPayment(payload) {
   }
 }
 
-export async function querySinopacPayment({ orderNo, paymentToken, guestAccessToken, resultAccessToken, resume }) {
+export async function querySinopacPayment({ orderNo, paymentToken, guestAccessToken, resultAccessToken, accessType, resume }) {
   assertPaymentEnabled();
   const controller = new AbortController();
   const timeout = setTimeout(() => controller.abort(), PAYMENT_REQUEST_TIMEOUT_MS);
   try {
     const authHeaders = await memberAuthorizationHeaders();
+    const useResultAccess = !paymentToken && !guestAccessToken && !(accessType === 'member' && authHeaders.Authorization);
     const response = await fetch(`${SINOPAC_PAYMENT_API}/api/sinopac/query-payment`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', ...authHeaders },
@@ -71,7 +72,7 @@ export async function querySinopacPayment({ orderNo, paymentToken, guestAccessTo
         orderNo,
         paymentToken: paymentToken || undefined,
         guestAccessToken: guestAccessToken || undefined,
-        resultAccessToken: resultAccessToken || undefined,
+        resultAccessToken: useResultAccess ? resultAccessToken || undefined : undefined,
         resume: resume === true || undefined,
       }),
       signal: controller.signal,
@@ -93,7 +94,7 @@ export async function querySinopacPayment({ orderNo, paymentToken, guestAccessTo
   }
 }
 
-export async function retrySinopacPayment({ orderNo, paymentToken, guestAccessToken, resultAccessToken, attemptNo, exceptionConsent }) {
+export async function retrySinopacPayment({ orderNo, paymentToken, guestAccessToken, assistedLinkToken, attemptNo, exceptionConsent }) {
   assertPaymentEnabled();
   const controller = new AbortController();
   const timeout = setTimeout(() => controller.abort(), PAYMENT_REQUEST_TIMEOUT_MS);
@@ -108,7 +109,7 @@ export async function retrySinopacPayment({ orderNo, paymentToken, guestAccessTo
         exceptionConsent: exceptionConsent === true || undefined,
         paymentToken: paymentToken || undefined,
         guestAccessToken: guestAccessToken || undefined,
-        resultAccessToken: resultAccessToken || undefined,
+        assistedLinkToken: assistedLinkToken || undefined,
       }),
       signal: controller.signal,
     });
@@ -123,12 +124,12 @@ export async function retrySinopacPayment({ orderNo, paymentToken, guestAccessTo
   }
 }
 
-export async function getStorefrontPaymentReview({ orderNo, paymentToken, guestAccessToken, resultAccessToken, report, replacementConsent }) {
+export async function getStorefrontPaymentReview({ orderNo, paymentToken, guestAccessToken, report, replacementConsent }) {
   assertPaymentEnabled();
   const response = await fetch(`${SINOPAC_PAYMENT_API}/api/orders/payment-review`, {
     method:'POST', signal:AbortSignal.timeout(PAYMENT_REQUEST_TIMEOUT_MS),
     headers:{ 'Content-Type':'application/json', ...await memberAuthorizationHeaders() },
-    body:JSON.stringify({ orderNo,paymentToken,guestAccessToken,resultAccessToken,report,replacementConsent }),
+    body:JSON.stringify({ orderNo,paymentToken,guestAccessToken,report,replacementConsent }),
   });
   const data = await response.json().catch(() => ({}));
   if (!response.ok || data.ok === false) throw paymentRequestError(response,data,'暫時無法取得付款核對進度。');

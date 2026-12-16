@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useLayoutEffect, useState } from 'react';
 import { getPaymentResultStatus } from '../domain/payments.js';
 import useIsMobile from '../hooks/useIsMobile.js';
 import { querySinopacPayment, retrySinopacPayment } from '../services/paymentApi.js';
@@ -23,13 +23,33 @@ const CONTENT = {
 
 const PAYMENT_RESULT_QUERY_ATTEMPTS = 6;
 const PAYMENT_RESULT_QUERY_INTERVAL_MS = 2000;
+const RESULT_ACCESS_STORAGE_KEY = 'eclado_payment_result_access';
+const RESULT_ACCESS_STORAGE_TTL_MS = 10 * 60 * 1000;
+
+function readStoredResultAccess(orderNo) {
+  try {
+    const access = JSON.parse(sessionStorage.getItem(RESULT_ACCESS_STORAGE_KEY) || 'null');
+    if (!access) return '';
+    if (!(access.expiresAt > Date.now())) {
+      sessionStorage.removeItem(RESULT_ACCESS_STORAGE_KEY);
+      return '';
+    }
+    return access.orderNo === orderNo && typeof access.token === 'string' ? access.token : '';
+  } catch {
+    return '';
+  }
+}
 
 export default function PaymentResultPage({ setPage }) {
   const isMobile = useIsMobile();
   const params = new URLSearchParams(window.location.search);
   const orderNo = params.get('orderNo') || '';
   const hint = params.get('result');
-  const resultAccessToken = params.get('resultToken') || '';
+  const [resultAccess] = useState(() => ({ orderNo,
+    token: new URLSearchParams(window.location.hash.slice(1)).get('resultToken')
+      || params.get('resultToken') || readStoredResultAccess(orderNo),
+  }));
+  const resultAccessToken = resultAccess.orderNo === orderNo ? resultAccess.token : '';
   const [status, setStatus] = useState('checking');
   const [amount, setAmount] = useState(0);
   const [retrying, setRetrying] = useState(false);
@@ -37,15 +57,37 @@ export default function PaymentResultPage({ setPage }) {
   const [reported, setReported] = useState('');
   const [lookup, setLookup] = useState(0);
   const [instruction, setInstruction] = useState(null);
-  const hasAccess = !!(getPendingPayment(orderNo) || resultAccessToken);
+  const [initialPayment] = useState(() => orderNo ? getPendingPayment(orderNo) : null);
+  const pending = (orderNo && getPendingPayment(orderNo)) || (initialPayment?.orderNo === orderNo ? initialPayment : null);
+  const hasAccess = Boolean(orderNo && (pending || resultAccessToken));
+  const canManagePayment = Boolean(pending?.paymentToken || pending?.guestAccessToken || pending?.accessType === 'member');
+
+  useLayoutEffect(() => {
+    const url = new URL(window.location.href);
+    const fragment = new URLSearchParams(url.hash.slice(1));
+    if (!url.searchParams.has('resultToken') && !fragment.has('resultToken')) return;
+    const token = fragment.get('resultToken') || url.searchParams.get('resultToken');
+    url.searchParams.delete('resultToken');
+    if (fragment.has('resultToken')) {
+      fragment.delete('resultToken');
+      url.hash = fragment.toString();
+    }
+    window.history.replaceState(window.history.state, '', url);
+    if (orderNo && token) {
+      try {
+        sessionStorage.setItem(RESULT_ACCESS_STORAGE_KEY, JSON.stringify({
+          orderNo, token, expiresAt: Date.now() + RESULT_ACCESS_STORAGE_TTL_MS,
+        }));
+      } catch { /* The current page can still use its in-memory access. */ }
+    }
+  }, [orderNo]);
 
   useEffect(() => {
     let cancelled = false;
-    const pendingPayment = getPendingPayment(orderNo);
-    const paymentAccess = pendingPayment || (resultAccessToken ? {
-      orderNo,
-      resultAccessToken,
-    } : null);
+    const pendingPayment = (orderNo && getPendingPayment(orderNo)) || (initialPayment?.orderNo === orderNo ? initialPayment : null);
+    const paymentAccess = orderNo && (pendingPayment || resultAccessToken) ? {
+      ...pendingPayment, orderNo, resultAccessToken: resultAccessToken || pendingPayment?.resultAccessToken,
+    } : null;
     if (!paymentAccess) {
       setStatus(hint === 'paid' ? 'pending' : (hint === 'failed' ? 'failed' : 'pending'));
       return undefined;
@@ -77,7 +119,7 @@ export default function PaymentResultPage({ setPage }) {
       if (isTerminalPaymentState(nextStatus) && nextStatus !== 'failed') clearPendingPayment(orderNo);
     })();
     return () => { cancelled = true; };
-  }, [orderNo, hint, resultAccessToken, lookup, reported]);
+  }, [orderNo, hint, resultAccessToken, initialPayment, lookup, reported]);
 
   function checkStatus(report = reported) {
     setInstruction(null);
@@ -87,10 +129,10 @@ export default function PaymentResultPage({ setPage }) {
   }
 
   function resumeSavedPayment() {
-    const pendingPayment = getPendingPayment(orderNo);
+    if (!canManagePayment) return;
+    const pendingPayment = pending;
     if (!instruction?.payment_url && !instruction?.atm_account) return;
     const saved = savePendingPayment({ ...pendingPayment, orderNo,
-      resultAccessToken:resultAccessToken || pendingPayment?.resultAccessToken,
       method:instruction.payment_method || pendingPayment?.method,
       attemptNo:instruction.attempt_no,
       paymentLink:instruction.payment_url,
@@ -104,22 +146,24 @@ export default function PaymentResultPage({ setPage }) {
   }
 
   async function retryPayment() {
+    if (!canManagePayment) return;
     setRetrying(true);
     setRetryError('');
     try {
-      const pendingPayment = getPendingPayment(orderNo);
+      const pendingPayment = pending;
       const result = await retrySinopacPayment({
         orderNo,
         paymentToken: pendingPayment?.paymentToken,
         guestAccessToken: pendingPayment?.guestAccessToken,
-        resultAccessToken: resultAccessToken || pendingPayment?.resultAccessToken,
         attemptNo: instruction?.attempt_no || pendingPayment?.attemptNo,
       });
       savePendingPayment({
         ...(pendingPayment || {}),
         orderNo,
         paymentToken: '',
-        resultAccessToken: result.resultAccessToken || resultAccessToken,
+        accessType: result.accessType || pendingPayment?.accessType,
+        guestAccessToken: result.guestAccessToken || pendingPayment?.guestAccessToken,
+        resultAccessToken: result.resultAccessToken || pendingPayment?.resultAccessToken,
         paymentLink: result.paymentLink,
         amount: Number(result.order?.payment_amount ?? result.order?.total) || amount,
         response: result.response,
@@ -142,7 +186,7 @@ export default function PaymentResultPage({ setPage }) {
   }
 
   const [title, description] = CONTENT[status] || CONTENT.pending;
-  const canRetry = ['failed', 'link_expired'].includes(status) && reported !== 'charged';
+  const canRetry = canManagePayment && ['failed', 'link_expired'].includes(status) && reported !== 'charged';
   const updating = ['checking', 'settling'].includes(status);
   const accentColor = status === 'paid' ? '#176b3a' : updating || status === 'pending' ? 'var(--accent)' : '#9a4a2b';
   return (
@@ -156,7 +200,8 @@ export default function PaymentResultPage({ setPage }) {
         </h1>
         <p style={{ color:'var(--dark)', fontSize:13, lineHeight:1.8, marginBottom:24 }}>
           {reported === 'charged' && ['pending','failed'].includes(status)
-            ? '若帳務已顯示扣款，請保留訂單編號並聯繫客服協助核對。' : description}
+            ? '若帳務已顯示扣款，請保留訂單編號並聯繫客服協助核對。'
+            : !canManagePayment && status === 'link_expired' ? '請從會員中心或訪客訂單查詢開啟原訂單。' : description}
         </p>
         {orderNo && <p style={{ fontSize:13, marginBottom:8 }}>訂單編號：<strong>{orderNo}</strong></p>}
         {amount > 0 && <p style={{ fontSize:13, marginBottom:30 }}>付款金額：<strong>NT$ {amount.toLocaleString()}</strong></p>}
@@ -165,7 +210,7 @@ export default function PaymentResultPage({ setPage }) {
             付款尚未完成，你可以點選「重新付款」繼續完成原訂單。逾期未付款，訂單將自動取消。
           </div>
         )}
-        {hasAccess && ['pending', 'payment_unverified'].includes(status) && !reported && (
+        {canManagePayment && ['pending', 'payment_unverified'].includes(status) && !reported && (
           <div className="payment-result-report">
             <h2 id="payment-report-title" className="payment-method-name">請選擇目前的付款情況</h2>
             <p id="payment-report-help">選擇後會重新查詢這筆訂單。</p>
@@ -179,18 +224,18 @@ export default function PaymentResultPage({ setPage }) {
             </div>
           </div>
         )}
-        {hasAccess && ['pending','payment_unverified','failed','link_expired','settling','payment_review','expired','cancelled'].includes(status) && (
+        {canManagePayment && ['pending','payment_unverified','failed','link_expired','settling','payment_review','expired','cancelled'].includes(status) && (
           <div className="payment-result-review">
-            <StorefrontPaymentReview key={orderNo} access={{ ...(getPendingPayment(orderNo) || {}), orderNo,
-              resultAccessToken:resultAccessToken || getPendingPayment(orderNo)?.resultAccessToken }} reported={reported} setPage={setPage} />
+            <StorefrontPaymentReview key={orderNo} access={{ ...pending, orderNo }} reported={reported} setPage={setPage} />
           </div>
         )}
         {retryError && <p role="alert" style={{ color:'#9a4a2b', fontSize:13, lineHeight:1.7, marginTop:18 }}>{retryError}</p>}
         <div style={{ display:'flex', gap:12, justifyContent:'center', flexWrap:'wrap', marginTop:30 }}>
           {canRetry && <button onClick={retryPayment} disabled={retrying} style={{ background:'var(--black)', color:'var(--white)', border:'none', padding:'12px 22px', cursor:retrying ? 'wait' : 'pointer', opacity:retrying ? 0.65 : 1 }}>{retrying ? '正在確認付款狀態…' : status === 'link_expired' ? '繼續付款' : '重新付款'}</button>}
-          {status === 'pending' && reported === 'unpaid' && (instruction?.payment_url || instruction?.atm_account) && <button type="button" onClick={resumeSavedPayment} style={{ background:'var(--black)', color:'var(--white)', border:0, padding:'12px 22px', cursor:'pointer' }}>查看原付款資訊</button>}
-          {hasAccess && (['settling', 'payment_review'].includes(status) || (reported && ['pending','failed','payment_unverified'].includes(status))) && <button type="button" onClick={() => checkStatus()} style={{ background:'transparent', color:'var(--black)', border:'1px solid var(--black)', padding:'12px 22px', cursor:'pointer' }}>重新查詢付款狀態</button>}
+          {canManagePayment && status === 'pending' && reported === 'unpaid' && (instruction?.payment_url || instruction?.atm_account) && <button type="button" onClick={resumeSavedPayment} style={{ background:'var(--black)', color:'var(--white)', border:0, padding:'12px 22px', cursor:'pointer' }}>查看原付款資訊</button>}
+          {hasAccess && (['settling', 'payment_review'].includes(status) || ((reported || !canManagePayment) && ['pending','failed','link_expired','payment_unverified'].includes(status))) && <button type="button" onClick={() => checkStatus()} style={{ background:'transparent', color:'var(--black)', border:'1px solid var(--black)', padding:'12px 22px', cursor:'pointer' }}>重新查詢付款狀態</button>}
           <button onClick={() => setPage('account')} style={{ background:status === 'failed' ? 'transparent' : 'var(--black)', color:status === 'failed' ? 'var(--black)' : 'var(--white)', border:'1px solid var(--black)', padding:'12px 22px', cursor:'pointer' }}>查看我的訂單</button>
+          {!canManagePayment && status !== 'paid' && <button type="button" onClick={() => setPage('order-lookup')} style={{ background:'transparent', color:'var(--black)', border:'1px solid var(--black)', padding:'12px 22px', cursor:'pointer' }}>訪客訂單查詢</button>}
           <button onClick={() => setPage('shop')} style={{ background:'transparent', color:'var(--black)', border:'1px solid var(--black)', padding:'12px 22px', cursor:'pointer' }}>繼續購物</button>
           <button onClick={() => setPage('home')} style={{ background:'transparent', color:'var(--dark)', border:'1px solid var(--light)', padding:'12px 22px', cursor:'pointer' }}>返回首頁</button>
         </div>

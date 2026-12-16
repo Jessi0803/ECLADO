@@ -35,6 +35,11 @@ test('retry authorization rejects unauthorized clients and sends legitimate retr
       const valid = JSON.parse(options.body).p_payment_token === 'valid-payment-token';
       return new Response(JSON.stringify(valid));
     }
+    if (target.endsWith('/rpc/authorize_assisted_link')) {
+      const { p_order_id, p_link_token } = JSON.parse(options.body);
+      return p_order_id === id && p_link_token === 'fixture-original-link'
+        ? Response.json({ payment_token: 'fixture-assisted-payment-token' }) : Response.json({}, { status: 403 });
+    }
     if (target.includes('/rest/v1/orders?')) return new Response(JSON.stringify([{
       id, user_id: orderOwner, status: 'unpaid', total: 1000,
       payment_amount: 900, shopping_credit_amount: 100,
@@ -90,6 +95,10 @@ test('retry authorization rejects unauthorized clients and sends legitimate retr
     orderOwner = 'owner';
     assert.match((await request({ resultAccessToken: server.createPaymentResultAccessToken(id) })).error,
       /暫時無法繼續付款/);
+    assert.equal(retryCalls, 3);
+    assert.equal((await request({ assistedLinkToken: 'invalid-link' })).ok, false);
+    assert.equal(retryCalls, 3);
+    assert.match((await request({ assistedLinkToken: 'fixture-original-link' })).error, /暫時無法繼續付款/);
     assert.equal(retryCalls, 4);
   } finally {
     global.fetch = originalFetch;

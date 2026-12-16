@@ -133,60 +133,49 @@ module.exports = async function handler(req, res) {
     const lineEmail = await getLineEmail(id_token, lineUserId);
 
     // 3. Find existing profile by line_user_id
+    const lineId = encodeURIComponent(lineUserId);
     const existing = await expectOk(await sb(
-      `/rest/v1/profiles?line_user_id=eq.${lineUserId}&select=id,email,name`
+      `/rest/v1/profiles?line_user_id=eq.${lineId}&select=id,name,line_user_id`
     ), 'profiles_lookup');
 
-    let email, userId;
-
-    if (existing.length > 0) {
-      ({ id: userId, email } = existing[0]);
-      // Members can edit their name on the account page, so only fill it when empty.
-      if (!String(existing[0].name || '').trim()) {
-        await expectOk(await sb(`/rest/v1/profiles?id=eq.${userId}`, {
-          method: 'PATCH',
-          body: JSON.stringify({ name: displayName }),
-        }), 'profiles_update');
-      }
-    } else {
-      const existingByEmail = lineEmail ? await expectOk(await sb(
-        `/rest/v1/profiles?email=eq.${encodeURIComponent(lineEmail)}&select=id,email,name,line_user_id`
-      ), 'profiles_email_lookup') : [];
-
-      if (existingByEmail.length > 0) {
-        if (existingByEmail[0].line_user_id && existingByEmail[0].line_user_id !== lineUserId) {
-          return res.redirect(`${appUrl}/login?error=line_account_conflict`);
-        }
-        ({ id: userId, email } = existingByEmail[0]);
-        email = email || lineEmail;
-        await expectOk(await sb(`/rest/v1/profiles?id=eq.${userId}`, {
-          method: 'PATCH',
-          body: JSON.stringify({
-            line_user_id: lineUserId,
-            ...(String(existingByEmail[0].name || '').trim() ? {} : { name: displayName }),
-          }),
-        }), 'profiles_link_line');
-      } else {
-        // 4. New user — create Supabase auth user
-        email = lineEmail || `line.${lineUserId}@ecladotaiwan.com`;
-        const created = await expectOk(await sb('/auth/v1/admin/users', {
-          method: 'POST',
-          body: JSON.stringify({ email, email_confirm: true, user_metadata: { full_name: displayName } }),
-        }), 'auth_create_user');
-
-        userId = created.id;
-        if (!userId) return res.redirect(`${appUrl}/login?error=create_failed`);
-
-        // 5. Create profile row
-        await expectOk(await sb('/rest/v1/profiles', {
-          method: 'POST',
-          headers: { Prefer: 'resolution=merge-duplicates' },
-          body: JSON.stringify({ id: userId, email, name: displayName, line_user_id: lineUserId, role: 'consumer' }),
-        }), 'profiles_insert');
-      }
+    let profile = existing[0];
+    if (!profile && lineEmail) {
+      [profile] = await expectOk(await sb(
+        `/rest/v1/profiles?email=eq.${encodeURIComponent(lineEmail)}&select=id,name,line_user_id`
+      ), 'profiles_email_lookup');
     }
 
-    // 6. Generate magic link → auto-login
+    let email, userId;
+    const needsLink = profile != null && profile.line_user_id == null;
+    if (profile) {
+      if (!needsLink && profile.line_user_id !== lineUserId) {
+        return res.redirect(`${appUrl}/login?error=line_account_conflict`);
+      }
+      userId = profile.id;
+      const authData = await expectOk(await sb(`/auth/v1/admin/users/${encodeURIComponent(userId)}`), 'auth_user_lookup');
+      const authUser = authData?.user ?? authData;
+      email = String(authUser?.email || '').trim();
+      if (!userId || authUser?.id !== userId || !email
+          || (needsLink && (!authUser.email_confirmed_at || email.toLowerCase() !== lineEmail))) {
+        return res.redirect(`${appUrl}/login?error=line_account_conflict`);
+      }
+    } else {
+      email = lineEmail || `line.${lineUserId}@ecladotaiwan.com`;
+      const created = await expectOk(await sb('/auth/v1/admin/users', {
+        method: 'POST',
+        body: JSON.stringify({ email, email_confirm: true, user_metadata: { full_name: displayName } }),
+      }), 'auth_create_user');
+      userId = created.id;
+      if (!userId) return res.redirect(`${appUrl}/login?error=create_failed`);
+
+      await expectOk(await sb('/rest/v1/profiles', {
+        method: 'POST',
+        headers: { Prefer: 'resolution=merge-duplicates' },
+        body: JSON.stringify({ id: userId, email, name: displayName, line_user_id: lineUserId, role: 'consumer' }),
+      }), 'profiles_insert');
+    }
+
+    // Auth generates links by email. Check the resulting account before redirecting.
     const linkData = await expectOk(await sb('/auth/v1/admin/generate_link', {
       method: 'POST',
       body: JSON.stringify({
@@ -196,8 +185,26 @@ module.exports = async function handler(req, res) {
       }),
     }), 'auth_generate_link');
 
-    const actionLink = linkData.action_link || linkData.properties?.action_link;
-    if (!actionLink) return res.redirect(`${appUrl}/login?error=link_failed`);
+    const actionLink = linkData?.action_link || linkData?.properties?.action_link;
+    const linkUserId = linkData?.user?.id ?? linkData?.id;
+    if (!actionLink || linkUserId !== userId) return res.redirect(`${appUrl}/login?error=link_failed`);
+
+    const profilePath = `/rest/v1/profiles?id=eq.${encodeURIComponent(userId)}`;
+    if (needsLink) {
+      const linked = await expectOk(await sb(`${profilePath}&line_user_id=is.null&select=id`, {
+        method: 'PATCH',
+        headers: { Prefer: 'return=representation' },
+        body: JSON.stringify({ line_user_id: lineUserId }),
+      }), 'profiles_link_line');
+      if (linked?.[0]?.id !== userId) return res.redirect(`${appUrl}/login?error=line_account_conflict`);
+    }
+    if (profile && !String(profile.name || '').trim()) {
+      const previousName = profile.name == null ? 'is.null' : `eq.${encodeURIComponent(profile.name)}`;
+      await expectOk(await sb(`${profilePath}&line_user_id=eq.${lineId}&name=${previousName}`, {
+        method: 'PATCH',
+        body: JSON.stringify({ name: displayName }),
+      }), 'profiles_update');
+    }
 
     return res.redirect(actionLink);
   } catch (err) {

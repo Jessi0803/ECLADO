@@ -83,7 +83,7 @@ test('LINE callback - 新使用者會建立 auth user、profiles 與 magic link'
       const body = JSON.parse(options.body);
       assert.equal(body.type, 'magiclink');
       assert.equal(body.email, 'line.U1234567890@ecladotaiwan.com');
-      return jsonResponse(200, { action_link: 'https://ecladotaiwan.com/line-callback#access_token=magic' });
+      return jsonResponse(200, { id: 'user-123', action_link: 'https://ecladotaiwan.com/line-callback#access_token=magic' });
     }
 
     throw new Error(`Unexpected fetch: ${url}`);
@@ -127,7 +127,11 @@ test('LINE callback - 已存在會員未填姓名時會補上 LINE 名稱並重�
     }
 
     if (String(url).startsWith(`${SUPABASE_URL}/rest/v1/profiles?line_user_id=eq.U9999999999`)) {
-      return jsonResponse(200, [{ id: 'user-999', email: 'old@example.com' }]);
+      return jsonResponse(200, [{ id: 'user-999', email: 'old@example.com', line_user_id: 'U9999999999' }]);
+    }
+
+    if (url === `${SUPABASE_URL}/auth/v1/admin/users/user-999`) {
+      return jsonResponse(200, { id: 'user-999', email: 'current@example.com' });
     }
 
     if (String(url).startsWith(`${SUPABASE_URL}/rest/v1/profiles?id=eq.user-999`)) {
@@ -137,7 +141,8 @@ test('LINE callback - 已存在會員未填姓名時會補上 LINE 名稱並重�
     }
 
     if (url === `${SUPABASE_URL}/auth/v1/admin/generate_link`) {
-      return jsonResponse(200, { action_link: 'https://ecladotaiwan.com/line-callback#access_token=magic' });
+      assert.equal(JSON.parse(options.body).email, 'current@example.com');
+      return jsonResponse(200, { id: 'user-999', action_link: 'https://ecladotaiwan.com/line-callback#access_token=magic' });
     }
 
     if (url === `${SUPABASE_URL}/auth/v1/admin/users`) {
@@ -162,7 +167,7 @@ test('LINE callback - 已存在會員未填姓名時會補上 LINE 名稱並重�
 
   assert.equal(res.redirectedTo, 'https://ecladotaiwan.com/line-callback#access_token=magic');
   assert.equal(res.statusCode, 200);
-  assert.ok(calls.some(call => call.url === `${SUPABASE_URL}/rest/v1/profiles?id=eq.user-999`));
+  assert.ok(calls.some(call => call.url.startsWith(`${SUPABASE_URL}/rest/v1/profiles?id=eq.user-999`)));
 });
 
 test('LINE callback - 已存在會員已有姓名時不會用 LINE 名稱覆蓋', async () => {
@@ -187,7 +192,11 @@ test('LINE callback - 已存在會員已有姓名時不會用 LINE 名稱覆蓋'
     }
 
     if (String(url).startsWith(`${SUPABASE_URL}/rest/v1/profiles?line_user_id=eq.U9999999999`)) {
-      return jsonResponse(200, [{ id: 'user-999', email: 'old@example.com', name: '會員自訂名稱' }]);
+      return jsonResponse(200, [{ id: 'user-999', name: '會員自訂名稱', line_user_id: 'U9999999999' }]);
+    }
+
+    if (url === `${SUPABASE_URL}/auth/v1/admin/users/user-999`) {
+      return jsonResponse(200, { user: { id: 'user-999', email: 'current@example.com' } });
     }
 
     if (String(url).startsWith(`${SUPABASE_URL}/rest/v1/profiles?id=eq.user-999`)) {
@@ -195,7 +204,7 @@ test('LINE callback - 已存在會員已有姓名時不會用 LINE 名稱覆蓋'
     }
 
     if (url === `${SUPABASE_URL}/auth/v1/admin/generate_link`) {
-      return jsonResponse(200, { action_link: 'https://ecladotaiwan.com/line-callback#access_token=magic' });
+      return jsonResponse(200, { id: 'user-999', action_link: 'https://ecladotaiwan.com/line-callback#access_token=magic' });
     }
 
     if (url === `${SUPABASE_URL}/auth/v1/admin/users`) {
@@ -225,6 +234,7 @@ test('LINE callback - 已存在會員已有姓名時不會用 LINE 名稱覆蓋'
 
 test('LINE callback - LINE email 與既有會員相同時會綁定同一個帳戶', async () => {
   const calls = [];
+  let authEmail = 'sameuser@example.com';
   const originalFetch = global.fetch;
   const originalEnv = {
     SUPABASE_SERVICE_KEY: process.env.SUPABASE_SERVICE_KEY,
@@ -259,17 +269,26 @@ test('LINE callback - LINE email 與既有會員相同時會綁定同一個帳�
       return jsonResponse(200, [{ id: 'same-email-user', email: 'sameuser@example.com', line_user_id: null }]);
     }
 
+    if (url === `${SUPABASE_URL}/auth/v1/admin/users/same-email-user`) {
+      return jsonResponse(200, { id: 'same-email-user', email: authEmail, email_confirmed_at: '2026-01-01T00:00:00Z' });
+    }
+
     if (String(url).startsWith(`${SUPABASE_URL}/rest/v1/profiles?id=eq.same-email-user`)) {
       const body = JSON.parse(options.body);
-      assert.equal(body.name, 'LINE 同信箱');
-      assert.equal(body.line_user_id, 'U-email-match');
+      if (body.line_user_id) {
+        assert.equal(body.line_user_id, 'U-email-match');
+        assert.match(url, /line_user_id=is\.null/);
+        assert.equal(options.headers.Prefer, 'return=representation');
+      } else {
+        assert.equal(body.name, 'LINE 同信箱');
+      }
       return jsonResponse(200, [{ id: 'same-email-user' }]);
     }
 
     if (url === `${SUPABASE_URL}/auth/v1/admin/generate_link`) {
       const body = JSON.parse(options.body);
       assert.equal(body.email, 'sameuser@example.com');
-      return jsonResponse(200, { action_link: 'https://ecladotaiwan.com/line-callback#access_token=magic' });
+      return jsonResponse(200, { id: 'same-email-user', action_link: 'https://ecladotaiwan.com/line-callback#access_token=magic' });
     }
 
     if (url === `${SUPABASE_URL}/auth/v1/admin/users`) {
@@ -284,9 +303,14 @@ test('LINE callback - LINE email 與既有會員相同時會綁定同一個帳�
   };
 
   const res = createRes();
+  const conflictingProfile = createRes();
 
   try {
     await lineCallback(lineCallbackReq({ code: 'line-code' }), res);
+    assert.ok(calls.some(call => call.url === 'https://api.line.me/oauth2/v2.1/verify'));
+    calls.length = 0;
+    authEmail = 'current@example.com';
+    await lineCallback(lineCallbackReq({ code: 'line-code' }), conflictingProfile);
   } finally {
     global.fetch = originalFetch;
     restoreEnv(originalEnv);
@@ -294,7 +318,31 @@ test('LINE callback - LINE email 與既有會員相同時會綁定同一個帳�
 
   assert.equal(res.redirectedTo, 'https://ecladotaiwan.com/line-callback#access_token=magic');
   assert.equal(res.statusCode, 200);
-  assert.ok(calls.some(call => call.url === 'https://api.line.me/oauth2/v2.1/verify'));
+  assert.equal(conflictingProfile.redirectedTo, 'https://ecladotaiwan.com/login?error=line_account_conflict');
+  assert.equal(calls.some(call => call.options.method === 'PATCH' || call.url.endsWith('/generate_link')), false);
+});
+
+test('LINE callback 僅在已綁定會員與登入連結的 Auth ID 一致時轉址', async t => {
+  t.mock.method(global, 'fetch', async url => {
+    if (url === 'https://api.line.me/oauth2/v2.1/token') return jsonResponse(200, { access_token: 'test' });
+    if (url === 'https://api.line.me/v2/profile') return jsonResponse(200, { userId: 'U-bound' });
+    if (url.startsWith(`${SUPABASE_URL}/rest/v1/profiles?line_user_id=`)) {
+      return jsonResponse(200, [{ id: 'bound-user', line_user_id: 'U-bound', name: '會員' }]);
+    }
+    if (url === `${SUPABASE_URL}/auth/v1/admin/users/bound-user`) {
+      return jsonResponse(200, { id: 'bound-user', email: 'current@example.com' });
+    }
+    if (url === `${SUPABASE_URL}/auth/v1/admin/generate_link`) {
+      return jsonResponse(200, { id: 'different-user', action_link: 'https://example.test/auth' });
+    }
+    throw new Error(`Unexpected fetch: ${url}`);
+  });
+  const previous = { SUPABASE_SERVICE_KEY: process.env.SUPABASE_SERVICE_KEY, LINE_LOGIN_CHANNEL_SECRET: process.env.LINE_LOGIN_CHANNEL_SECRET };
+  t.after(() => restoreEnv(previous));
+  Object.assign(process.env, { SUPABASE_SERVICE_KEY: 'test-service-key', LINE_LOGIN_CHANNEL_SECRET: 'test-login-secret' });
+  const res = createRes();
+  await lineCallback(lineCallbackReq({ code: 'line-code' }), res);
+  assert.equal(res.redirectedTo, 'https://ecladotaiwan.com/login?error=link_failed');
 });
 
 test('LINE push 會送出出貨通知', async () => {
