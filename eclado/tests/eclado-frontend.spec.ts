@@ -728,7 +728,9 @@ for (const scenario of [
     await expect(page.getByRole('button', { name: '會員購物須知', exact: true })).toBeVisible();
     await page.getByRole('button', { name: '會員購物須知', exact: true }).click();
     await expect(page.getByRole('heading', { name: `${scenario.noticeLabel}－購物規範` })).toBeVisible();
-    await expect(page.getByText('單筆訂單折扣後商品小計滿 NT$15,000 享免運優惠。')).toBeVisible();
+    await expect(page.getByText('單筆訂單折扣後商品小計滿 NT$10,000 享免運優惠。')).toBeVisible();
+    await page.getByRole('button', { name: '運送方式', exact: true }).click();
+    await expect(page.getByText(/單筆訂單折扣後商品小計滿 NT\$10,000 免運/)).toBeVisible();
   });
 }
 
@@ -878,13 +880,12 @@ test('專業會員購物車即時提示最低訂購與免運門檻', async ({ pa
 
   const increaseQuantity = cartDrawer.getByRole('button', { name: '+' });
   await increaseQuantity.click();
-  await expect(professionalStatus).toHaveText('再消費 NT$9,040 即享免運');
+  await expect(professionalStatus).toHaveText('再消費 NT$4,040 即享免運');
   await expect(professionalStatus).toHaveCSS('border-left-width', '4px');
   await expect(cartDrawer.getByText('NT$ 120', { exact: true })).toBeVisible();
 
   await increaseQuantity.click();
-  await increaseQuantity.click();
-  await increaseQuantity.click();
+  await expect(professionalStatus).toHaveText('再消費 NT$1,060 即享免運');
   await increaseQuantity.click();
   await expect(professionalStatus).toHaveText('✓ 已享免運優惠。');
   await expect(cartDrawer.getByText('免運', { exact: true })).toBeVisible();
@@ -914,8 +915,8 @@ test('專業會員有已付款可追加批次時低於五千仍可結帳且不�
   await page.getByRole('button', { name: /加入購物車/ }).click();
   const cartDrawer = await openCart(page);
   await expect(cartDrawer.getByRole('button', { name: '前往結帳' })).toBeEnabled();
-  await expect(cartDrawer.getByText(/本次可合併出貨/)).toBeVisible();
-  await expect(cartDrawer.getByText('合併出貨免收', { exact: true })).toBeVisible();
+  await expect(cartDrawer.getByText(/本次追加後將達 NT\$10,000 免運門檻/)).toBeVisible();
+  await expect(cartDrawer.getByText('免運', { exact: true })).toBeVisible();
   await cartDrawer.getByRole('button', { name: '前往結帳' }).click();
 
   await page.getByLabel('收件人姓名（請填寫證件上的姓名）').fill('追加測試');

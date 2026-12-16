@@ -1492,7 +1492,7 @@ export async function mockEcladoApis(page: Page, options: MockEcladoApiOptions =
       ? 0
       : role === 'staff'
       ? 0
-      : professionalRole && discountedSubtotal >= 15000
+      : professionalRole && discountedSubtotal >= 10000
       ? 0
       : (authoritativeItems.every(item => item.product_id === 9) ? 0 : 120);
     const orderId = `ECL-E2E-${Date.now()}`;
@@ -1687,7 +1687,7 @@ export async function mockEcladoApis(page: Page, options: MockEcladoApiOptions =
       ? 0
       : role === 'staff'
       ? 0
-      : professionalRole && discountedSubtotal >= 15000
+      : professionalRole && discountedSubtotal >= 10000
       ? 0
       : (authoritativeItems.every(item => item.product_id === 9) ? 0 : 120);
 

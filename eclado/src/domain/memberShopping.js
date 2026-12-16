@@ -1,7 +1,7 @@
 import { getMemberRole } from './catalog.jsx';
 
 export const PROFESSIONAL_ORDER_MINIMUM = 5000;
-export const PROFESSIONAL_FREE_SHIPPING_THRESHOLD = 15000;
+export const PROFESSIONAL_FREE_SHIPPING_THRESHOLD = 10000;
 export const PROFESSIONAL_ORDER_ROLES = new Set(['pro', 'instructor', 'distributor']);
 
 export function hasProfessionalOrderRules(user) {
