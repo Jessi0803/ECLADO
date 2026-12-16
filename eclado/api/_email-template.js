@@ -30,6 +30,9 @@ function buildBrandedEmailHtml(text, options = {}) {
   const cta = ctaUrl && ctaLabel
     ? `<table role="presentation" cellspacing="0" cellpadding="0" border="0" style="margin-top:28px;"><tr><td style="background:#181817;"><a href="${escapeHtml(ctaUrl)}" style="display:inline-block;padding:13px 24px;color:#ffffff;text-decoration:none;font-size:13px;letter-spacing:0.08em;">${escapeHtml(ctaLabel)}</a></td></tr></table>`
     : '';
+  const inlineImages = (options.inlineImageIds || []).map((id, index) =>
+    `<img src="cid:${escapeHtml(id)}" width="524" alt="通知圖片 ${index + 1}" style="display:block;width:100%;max-width:524px;height:auto;margin:16px 0 0;border:0;">`
+  ).join('');
   return `<!doctype html>
 <html lang="zh-Hant">
   <head>
@@ -49,7 +52,7 @@ function buildBrandedEmailHtml(text, options = {}) {
             </tr>
             <tr>
               <td style="padding:38px 36px;font-size:14px;line-height:1.9;color:#4b4945;word-break:break-word;">
-                ${textToHtml(text, options.linkify)}
+                ${textToHtml(text, options.linkify)}${inlineImages}
                 ${cta}
               </td>
             </tr>

@@ -441,9 +441,23 @@ test('課程結束後保留勾選和通知草稿，自訂標題經預覽確認�
   const title = '金箔學員專屬｜半微米課免費報名';
   const message = '謝謝你參加金箔課程！\n報名連結：https://ecladotaiwan.com/courses/half-micron/register\n優惠碼：TESTFREE';
   let queued = 0;
-  await page.route('**/rest/v1/rpc/queue_manual_course_notification', route => {
+  const uploaded = new Set<string>();
+  let uploadAttempts = 0;
+  await page.route('**/storage/v1/object/course-notice-images/**', route => {
+    const path = new URL(route.request().url()).pathname.split('/course-notice-images/')[1];
+    uploadAttempts++;
+    expect(path).toMatch(new RegExp(`^course-test-member/${courseId}/[a-f0-9-]+\\.jpg$`));
+    expect(route.request().headers()['x-upsert']).toBe('false');
+    expect(route.request().postDataBuffer()?.includes(Buffer.from('image/jpeg'))).toBe(true);
+    if (uploadAttempts === 2) return route.fulfill({ status: 503, json: { message: 'Temporary failure' } });
+    if (uploaded.has(path)) return route.fulfill({ status: 409, json: { statusCode: '409', message: 'Object already exists' } });
+    uploaded.add(path);
+    return route.fulfill({ json: { Key: `course-notice-images/${path}` } });
+  });
+  await page.route('**/rest/v1/rpc/queue_manual_course_notification_with_images', route => {
     expect(route.request().postDataJSON()).toMatchObject({ p_course_id: courseId, p_registration_ids: ['0', '2'],
-      p_title: title, p_message: message, p_after_class: true, p_full_message: true, p_include_unpaid: true });
+      p_title: title, p_message: message, p_include_unpaid: true, p_image_paths: [...uploaded] });
+    expect(uploaded.size).toBe(4);
     queued++;
     notice = { id: 'after-class-notice', title, kind: 'manual', after_class: true, status: 'pending',
       payer_name: '到課學員', created_at: new Date().toISOString() };
@@ -466,6 +480,7 @@ test('課程結束後保留勾選和通知草稿，自訂標題經預覽確認�
   await free.uncheck();
   await expect(page.getByRole('checkbox', { name: /收款待確認學員/ })).toHaveCount(0);
   const noticeForm = page.locator('form').filter({ has: page.getByRole('heading', { name: '手動通知', exact: true }) });
+  await expect(page.getByLabel('通知圖片（選填）')).toHaveCount(0);
   await noticeForm.screenshot({ path: testInfo.outputPath('course-notification-payment-groups.png') });
   const originalTitle = 'ECLADO｜課程通知｜專業護膚課程';
   await expect(page.getByLabel('通知標題（選填）')).toHaveValue(originalTitle);
@@ -496,10 +511,41 @@ test('課程結束後保留勾選和通知草稿，自訂標題經預覽確認�
   await expect(page.getByRole('checkbox', { name: /^到課學員/ })).toBeChecked();
   await expect(page.getByLabel('通知內容（必填）')).toHaveValue(messageWithZoom);
   await expect(page.getByLabel('通知標題（選填）')).toHaveValue(title);
+  const picture = await page.evaluate(() => {
+    const canvas = document.createElement('canvas');
+    canvas.width = 320;
+    canvas.height = 160;
+    const context = canvas.getContext('2d')!;
+    context.fillStyle = '#a27551';
+    context.fillRect(0, 0, 320, 160);
+    context.fillStyle = '#fff';
+    context.font = '26px sans-serif';
+    context.fillText('ECLADO', 30, 90);
+    return canvas.toDataURL('image/png').split(',')[1];
+  });
+  const files = Array.from({ length: 5 }, (_, index) => ({
+    name: `課堂照片-${index + 1}.png`, mimeType: 'image/png', buffer: Buffer.from(picture, 'base64'),
+  }));
+  const picker = page.getByLabel('通知圖片（選填）');
+  const fileChooser = page.waitForEvent('filechooser');
+  await page.getByRole('button', { name: '選擇圖片' }).click();
+  await (await fileChooser).setFiles(files);
+  await expect(page.getByRole('alert')).toHaveText('每則通知最多 4 張圖片');
+  await picker.setInputFiles(files.slice(0, 4));
+  await expect(page.getByRole('img', { name: /^通知圖片/ })).toHaveCount(4);
+  await expect(picker).toBeDisabled();
+  await expect(page.getByRole('button', { name: '選擇圖片' })).toBeDisabled();
+  await page.getByRole('button', { name: '移除圖片 2' }).click();
+  await expect(page.getByRole('img', { name: /^通知圖片/ })).toHaveCount(3);
+  await picker.setInputFiles(files.slice(-1));
+  await expect(page.getByRole('img', { name: /^通知圖片/ })).toHaveCount(4);
+  const form = page.locator('form').filter({ has: page.getByRole('heading', { name: '手動課後通知' }) });
+  await form.screenshot({ path: testInfo.outputPath('after-class-image-editor.png') });
   await page.getByRole('button', { name: '預覽通知' }).click();
   await expect(page.locator('.admin-course-notice-preview')).toHaveText(`${title}\n\n${message}`);
+  await expect(page.getByRole('img', { name: /^通知圖片/ })).toHaveCount(4);
   expect(queued).toBe(0);
-  const form = page.locator('form').filter({ has: page.getByRole('heading', { name: '手動課後通知' }) });
+  expect(uploadAttempts).toBe(0);
   await form.screenshot({ path: testInfo.outputPath('after-class-preview.png') });
   await page.getByRole('button', { name: '返回編輯' }).click();
   await page.getByLabel('通知內容（必填）').fill('Zoom 會議：https://zoom.us/j/123');
@@ -507,8 +553,14 @@ test('課程結束後保留勾選和通知草稿，自訂標題經預覽確認�
   await page.getByLabel('通知內容（必填）').fill(message);
   await page.getByRole('button', { name: '預覽通知' }).click();
   await page.getByRole('button', { name: '確認排入通知' }).click();
+  await expect(page.getByRole('alert')).toHaveText('圖片上傳失敗，請再試一次');
+  expect(queued).toBe(0);
+  await expect(page.getByRole('img', { name: /^通知圖片/ })).toHaveCount(4);
+  await page.getByRole('button', { name: '確認排入通知' }).click();
   await expect(page.getByRole('row', { name: /到課學員.*課後通知/ })).toContainText(title);
   expect(queued).toBe(1);
+  expect(uploadAttempts).toBe(6);
+  await expect(page.getByRole('img', { name: /^通知圖片/ })).toHaveCount(0);
   await expect(page.getByLabel('通知標題（選填）')).toHaveValue('ECLADO｜課後通知｜專業護膚課程');
   await expect(page.getByLabel('通知內容（必填）')).toHaveValue(originalMessage);
   const afterClassForm = page.locator('form').filter({ has: page.getByRole('heading', { name: '手動課後通知' }) });

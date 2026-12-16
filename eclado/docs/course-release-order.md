@@ -17,6 +17,8 @@ Preview 付款測試須使用隔離的付款服務、測試 Supabase 和永豐�
 
 課後手動通知須先更新既有通知 worker 的 `_course-notice.js`、`_course-notice-content.mjs`、`_reward-notification-delivery.js` 與 `_email-template.js`，再套用 `supabase-course-after-class-notifications.sql`。此 SQL 須接在 `supabase-course-payment-reminders.sql` 之後，支援舊版四參數的通知請求。最後發布後台，核對預覽、自訂標題、付款狀態分組、權限及發送紀錄。手動選取未付款報名時，預覽和通知會移除這批訊息中的 Zoom 連結。
 
+課後通知圖片功能先發布更新後的通知 worker（包含 `scripts/reward-worker-host.cjs`），再套用 `supabase-course-after-class-notice-images.sql`，最後發布後台。私有儲存空間供 worker 讀取。Email 將圖片嵌入信件內文，LINE 使用有效期 30 天的簽名網址載入圖片。正式驗收請用指定測試收件者確認兩個管道的圖文呈現。
+
 課程管理列表的人數統計須先套用 `supabase-course-admin-enrollment-counts.sql`，再發布後台。此 SQL 接在 `supabase-course-notifications.sql` 與 `supabase-course-enrollment-retention.sql` 之後。
 
 經銷商課程報名與專屬邀請須先套用 `supabase-course-distributor-registration.sql`，再發布前端。此 SQL 接在 `supabase-course-participant-full-name.sql`、`supabase-course-invitation-records.sql` 及 `supabase-course-coupon-enrollment.sql` 之後。經銷商本人可免費報名，也可手填多人名單並付款。學生綁定及免費權益限師資使用。課程結束後，已付款且報名有效的代報名額依實付金額向付款的師資或經銷商發放購物金。

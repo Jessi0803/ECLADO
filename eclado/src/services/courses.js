@@ -1,8 +1,11 @@
 import { supabase } from './supabase.js';
-import { optimizeProductImageFile } from '../utils/imageOptimization.js';
+import { optimizeCourseNoticeImageFile, optimizeProductImageFile } from '../utils/imageOptimization.js';
 import { COURSE_UUID, isCourseSlug } from '../domain/courseUrls.js';
+import { COURSE_NOTICE_IMAGE_BUCKET, COURSE_NOTICE_IMAGE_MAX_BYTES } from '../../api/_course-notice-content.mjs';
 
 const images = supabase.storage.from('course-images');
+const noticeImages = supabase.storage.from(COURSE_NOTICE_IMAGE_BUCKET);
+export const COURSE_NOTICE_SOURCE_IMAGE_MB = 20;
 
 async function courseRpc(name, args) {
   const { data, error } = await supabase.rpc(name, args);
@@ -62,11 +65,38 @@ export const resolveCourseManualCase = (id, resolution) => courseRpc('resolve_co
   p_case_id: id, p_resolution: resolution,
 });
 
-export const queueCourseNotification = (courseId, requestId, registrationIds, { title, message, afterClass, includeUnpaid }) =>
-  courseRpc('queue_manual_course_notification', {
+export async function prepareCourseNoticeImage(file) {
+  if (!['image/jpeg', 'image/png'].includes(file.type) || !file.size) throw new Error('請選擇有效的 JPG 或 PNG 圖片');
+  if (file.size > COURSE_NOTICE_SOURCE_IMAGE_MB * 1_000_000) throw new Error(`單張原圖須在 ${COURSE_NOTICE_SOURCE_IMAGE_MB} MB 以內`);
+  const { file: optimized } = await optimizeCourseNoticeImageFile(file, COURSE_NOTICE_IMAGE_MAX_BYTES);
+  if (optimized.size > COURSE_NOTICE_IMAGE_MAX_BYTES) throw new Error('圖片壓縮後仍超過 1 MB，請改用較小的圖片');
+  return { id: crypto.randomUUID(), file: optimized };
+}
+
+export async function queueCourseNotification(courseId, requestId, registrationIds, { title, message, afterClass, includeUnpaid, images = [] }) {
+  const params = {
     p_course_id: courseId, p_request_id: requestId, p_registration_ids: registrationIds, p_message: message,
-    p_title: title, p_after_class: afterClass, p_full_message: true, p_include_unpaid: includeUnpaid,
-  });
+    p_title: title, p_include_unpaid: includeUnpaid,
+  };
+  if (!images.length) {
+    return courseRpc('queue_manual_course_notification', { ...params, p_after_class: afterClass, p_full_message: true });
+  }
+
+  const { data, error: sessionError } = await supabase.auth.getSession();
+  const userId = data.session?.user?.id;
+  if (sessionError || !userId) throw new Error('請重新登入後再發送通知');
+  const imagePaths = [];
+  for (const image of images) {
+    const path = `${userId}/${courseId}/${image.id}.jpg`;
+    const { error } = await noticeImages.upload(path, image.file, { contentType: 'image/jpeg', upsert: false });
+    // The same draft can retry after a lost upload or queue response.
+    if (error && error.status !== 409 && !['409', 'Duplicate', 'ResourceAlreadyExists'].includes(String(error.statusCode))) {
+      throw new Error('圖片上傳失敗，請再試一次');
+    }
+    imagePaths.push(path);
+  }
+  return courseRpc('queue_manual_course_notification_with_images', { ...params, p_image_paths: imagePaths });
+}
 export const getAdminCourseNotifications = (courseId, offset = 0, onlyExceptions = false) =>
   courseRpc('get_admin_course_notifications', {
     p_course_id: courseId, p_offset: offset, p_only_exceptions: onlyExceptions,

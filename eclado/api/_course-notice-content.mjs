@@ -3,6 +3,9 @@ const classTime = new Intl.DateTimeFormat('zh-TW', {
 });
 
 export const COURSE_NOTICE_BODY_LIMIT = 2300;
+export const COURSE_NOTICE_IMAGE_LIMIT = 4;
+export const COURSE_NOTICE_IMAGE_MAX_BYTES = 1_000_000;
+export const COURSE_NOTICE_IMAGE_BUCKET = 'course-notice-images';
 
 export function courseNoticeSubject(payload) {
   const type = payload.after_class === true ? '課後通知' : payload.automatic ? '課前提醒' : '課程通知';

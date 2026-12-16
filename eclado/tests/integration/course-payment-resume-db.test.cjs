@@ -25,6 +25,9 @@ test('course deadlines, four-method renewals and reminder schedule execute real 
         $$ select auth.uid() = '${admin}'::uuid and $1 in ('courses.manage','notifications.send') $$;
       create table storage.buckets (id text primary key, name text, public boolean, file_size_limit int, allowed_mime_types text[]);
       create table storage.objects (bucket_id text, name text);
+      alter table storage.objects enable row level security;
+      grant usage on schema auth, storage to authenticated;
+      grant select, insert on storage.objects to authenticated;
       create table public.profiles (id uuid primary key, name text, role text);
       create table public.instructor_student_bindings (id uuid primary key, student_id uuid, instructor_id uuid, ended_at timestamptz);
       insert into public.profiles values ('${teacher}','師資甲','instructor'), ('${student}','學生乙','pro'),
@@ -100,6 +103,58 @@ test('course deadlines, four-method renewals and reminder schedule execute real 
     { after_class: true, status: 'sent', title }, { after_class: false, status: 'skipped', title: null },
     { after_class: false, status: 'sent', title: null },
   ]);
+ });
+
+ await t.test('after-class images are private, limited to four and stay with delivery retries', async () => {
+  const courseId = await createCourse();
+  await db.exec('reset role');
+  await db.exec(readFileSync(resolve(__dirname, '../../supabase-course-after-class-notice-images.sql'), 'utf8'));
+  await member(teacher);
+  const registration = await scalar('select public.create_course_registration($1,$2,true,$3,1200) value',
+    [courseId, randomUUID(), '[]']);
+  const path = `${admin}/${courseId}/${randomUUID()}.jpg`;
+  const upload = filename => query("insert into storage.objects values ('course-notice-images',$1)", [filename]);
+  const queue = (paths, key = randomUUID()) => scalar(
+    "select public.queue_manual_course_notification_with_images($1,$2,$3,'課後通知',null,false,$4) value",
+    [courseId, key, [registration.registrations[0].id], paths]);
+  await assert.rejects(upload(`${teacher}/${courseId}/${randomUUID()}.jpg`), { code: '42501' });
+  await assert.rejects(queue([path]), { code: '42501' });
+  await member(admin);
+  await assert.rejects(upload(`${teacher}/${courseId}/${randomUUID()}.jpg`), { code: '42501' });
+  await upload(path);
+  assert.deepEqual(await query("select name from storage.objects where bucket_id = 'course-notice-images'"), []);
+  await assert.rejects(queue([path]), { code: '22023', message: '課程狀態已變更，請重新預覽通知' });
+  await db.exec('reset role');
+  await query("update courses set starts_at=now()-interval '2 hours',ends_at=now()-interval '1 hour' where id=$1", [courseId]);
+  await member(admin);
+  await assert.rejects(queue(Array(5).fill(path)), { code: '22023' });
+  await assert.rejects(queue([path, path]), { code: '22023' });
+  await assert.rejects(queue([`${admin}/${courseId}/${randomUUID()}.jpg`]), { code: '22023' });
+  await assert.rejects(queue([`${admin}/${randomUUID()}/${randomUUID()}.jpg`]), { code: '22023' });
+  const paths = [path];
+  for (let index = 1; index < 4; index++) {
+    const extra = `${admin}/${courseId}/${randomUUID()}.jpg`;
+    await upload(extra);
+    paths.push(extra);
+  }
+  const requestId = randomUUID();
+  assert.equal(await queue(paths, requestId), 1);
+  assert.equal(await queue(paths, requestId), 1);
+  await assert.rejects(queue([path], requestId), { code: '22023' });
+  await service();
+  const claimImages = () => scalar("select public.claim_course_notification(true,'sender@example.test') value");
+  const line = await claimImages();
+  assert.equal(line.channel, 'line');
+  assert.deepEqual(line.payload.image_paths, paths);
+  assert.equal(await scalar("select public.complete_course_notification($1,$2,'line_rejected') value", [line.id, line.lease_token]), true);
+  await db.exec('reset role');
+  await query('update public.course_notifications set next_attempt_at=now() where id=$1', [line.id]);
+  await service();
+  const email = await claimImages();
+  assert.equal(email.id, line.id);
+  assert.equal(email.channel, 'email');
+  assert.deepEqual(email.payload.image_paths, paths);
+  assert.equal(await complete(email), true);
  });
 
  const start=await createCourse();const o=await enroll(start,pro);

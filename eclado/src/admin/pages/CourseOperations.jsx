@@ -1,8 +1,8 @@
 import React, { useEffect, useId, useRef, useState } from 'react';
-import { getAdminCourseIncome, getAdminCourseNotifications, queueCourseNotification } from '../../services/courses.js';
+import { COURSE_NOTICE_SOURCE_IMAGE_MB, getAdminCourseIncome, getAdminCourseNotifications, prepareCourseNoticeImage, queueCourseNotification } from '../../services/courses.js';
 import { courseParticipantLabel, courseRegistrationPaymentLabel, formatCoursePrice } from '../../domain/courses.js';
 import useCourseClock from '../../hooks/useCourseClock.js';
-import { COURSE_NOTICE_BODY_LIMIT, courseNoticeBody, courseNoticeClassDetails, courseNoticeMessage, courseNoticeSubject } from '../../../api/_course-notice-content.mjs';
+import { COURSE_NOTICE_BODY_LIMIT, COURSE_NOTICE_IMAGE_LIMIT, courseNoticeBody, courseNoticeClassDetails, courseNoticeMessage, courseNoticeSubject } from '../../../api/_course-notice-content.mjs';
 
 const statuses = {
   pending: '待發送', sending: '發送中', retry: '等待重試', sent: '服務商已接受',
@@ -48,10 +48,23 @@ export function CourseIncome({ courseId }) {
   );
 }
 
+function CourseNoticeImage({ file, position }) {
+  const [url, setUrl] = useState('');
+  useEffect(() => {
+    const objectUrl = URL.createObjectURL(file);
+    setUrl(objectUrl);
+    return () => URL.revokeObjectURL(objectUrl);
+  }, [file]);
+  return url && <img className="admin-course-image" src={url} alt={`通知圖片 ${position}`} />;
+}
+
 export function CourseNotifications({ course, registrations, canSend }) {
   const [selected, setSelected] = useState([]);
   const [titleDraft, setTitleDraft] = useState(null);
   const [messageDraft, setMessageDraft] = useState(null);
+  const [images, setImages] = useState([]);
+  const [processingImages, setProcessingImages] = useState(false);
+  const [imageError, setImageError] = useState('');
   const [reviewedMode, setReviewedMode] = useState(null);
   const [onlyExceptions, setOnlyExceptions] = useState(false);
   const [history, setHistory] = useState([]);
@@ -62,7 +75,10 @@ export function CourseNotifications({ course, registrations, canSend }) {
   const [notice, setNotice] = useState('');
   const [error, setError] = useState('');
   const previewHeading = useRef(null);
+  const imagePicker = useRef(null);
   const messageHint = useId();
+  const imageHint = useId();
+  const imageLabel = useId();
   const request = useRef(null);
   const submitting = useRef(false);
   const loadSequence = useRef(0);
@@ -78,7 +94,7 @@ export function CourseNotifications({ course, registrations, canSend }) {
   const notification = { name: course.name, title: title.trim(), message: message.trim(), after_class: afterClass,
     full_message: true, without_zoom: includeUnpaid };
   const body = courseNoticeBody(notification);
-  const canQueue = validSelection.length > 0 && message.length <= COURSE_NOTICE_BODY_LIMIT && (!afterClass || body.length > 0);
+  const canQueue = !processingImages && validSelection.length > 0 && message.length <= COURSE_NOTICE_BODY_LIMIT && (!afterClass || body.length > 0);
   const reviewing = reviewedMode === afterClass && canQueue;
   const includesDelegated = selectedRegistrations.some(item => item.kind === 'delegated');
 
@@ -109,6 +125,27 @@ export function CourseNotifications({ course, registrations, canSend }) {
     if (reviewing) previewHeading.current?.focus();
   }, [reviewing]);
 
+  async function addImages(event) {
+    const files = Array.from(event.target.files);
+    event.target.value = '';
+    if (!files.length) return;
+    setImageError('');
+    if (files.length + images.length > COURSE_NOTICE_IMAGE_LIMIT) {
+      setImageError(`每則通知最多 ${COURSE_NOTICE_IMAGE_LIMIT} 張圖片`);
+      return;
+    }
+    setProcessingImages(true);
+    try {
+      const prepared = [];
+      for (const file of files) prepared.push(await prepareCourseNoticeImage(file));
+      setImages(previous => [...previous, ...prepared]);
+    } catch (failure) {
+      setImageError(failure.message || '無法處理圖片，請重試');
+    } finally {
+      setProcessingImages(false);
+    }
+  }
+
   async function submit(event) {
     event.preventDefault();
     if (!canQueue || submitting.current) return;
@@ -118,19 +155,22 @@ export function CourseNotifications({ course, registrations, canSend }) {
       setReviewedMode(afterClass);
       return;
     }
-    const fingerprint = JSON.stringify([validSelection, notification.title, body, afterClass, includeUnpaid]);
+    const noticeImages = afterClass ? images : [];
+    const fingerprint = JSON.stringify([validSelection, notification.title, body, afterClass, includeUnpaid, noticeImages.map(image => image.id)]);
     if (request.current?.fingerprint !== fingerprint) request.current = { fingerprint, id: crypto.randomUUID() };
     submitting.current = true;
     setSending(true);
     try {
       const count = await queueCourseNotification(course.id, request.current.id, validSelection, {
-        title: notification.title, message: body, afterClass, includeUnpaid,
+        title: notification.title, message: body, afterClass, includeUnpaid, images: noticeImages,
       });
       setNotice(count ? `已排入 ${count} 位收件人的通知。` : '所選報名已無有效收件人。');
       request.current = null;
       setSelected([]);
       setTitleDraft(null);
       setMessageDraft(null);
+      setImages([]);
+      setImageError('');
       setReviewedMode(null);
       await loadHistory();
     } catch (failure) {
@@ -140,6 +180,20 @@ export function CourseNotifications({ course, registrations, canSend }) {
       setSending(false);
     }
   }
+
+  const imagePreviews = afterClass && images.length > 0 && (
+    <ul className="admin-course-notice-images" aria-label="通知圖片預覽">
+      {images.map(({ id, file }, index) => (
+        <li key={id}>
+          <CourseNoticeImage file={file} position={index + 1} />
+          {!reviewing && <button className="admin-secondary-btn" type="button" disabled={processingImages}
+            onClick={() => { setImages(previous => previous.filter(image => image.id !== id)); setImageError(''); }}>
+            移除圖片 {index + 1}
+          </button>}
+        </li>
+      ))}
+    </ul>
+  );
 
   return (
     <section className="admin-course-notices">
@@ -188,6 +242,22 @@ export function CourseNotifications({ course, registrations, canSend }) {
             {(afterClass || includeUnpaid) && <p id={messageHint} className="admin-course-field-hint">
               {includeUnpaid ? '本次包含未付款報名，此批通知的預覽與寄出內容會移除 Zoom 連結。' : '請依實際出席名單勾選學員。報名連結和優惠碼可直接貼在通知內容。'}
             </p>}
+            {afterClass && <>
+              <div className="admin-course-field-label">
+                <span id={imageLabel}>通知圖片（選填）</span>
+                <div className="admin-course-actions">
+                  <button className="admin-secondary-btn" type="button" aria-describedby={imageHint}
+                    disabled={processingImages || images.length === COURSE_NOTICE_IMAGE_LIMIT}
+                    onClick={() => imagePicker.current.click()}>選擇圖片</button>
+                </div>
+                <input ref={imagePicker} hidden type="file" accept="image/jpeg,image/png" multiple aria-labelledby={imageLabel}
+                  disabled={processingImages || images.length === COURSE_NOTICE_IMAGE_LIMIT} onChange={addImages} />
+              </div>
+              <p id={imageHint} className="admin-course-field-hint">最多 {COURSE_NOTICE_IMAGE_LIMIT} 張 JPG 或 PNG，單張原圖上限 {COURSE_NOTICE_SOURCE_IMAGE_MB} MB，會壓縮至 1 MB 以內。</p>
+              {processingImages && <p className="admin-course-field-hint" role="status">正在處理圖片…</p>}
+              {imageError && <p className="procurement-error" role="alert">{imageError}</p>}
+              {!reviewing && imagePreviews}
+            </>}
           </fieldset>
           {reviewing ? <>
             <h3 ref={previewHeading} tabIndex={-1}>發送預覽</h3>
@@ -197,6 +267,7 @@ export function CourseNotifications({ course, registrations, canSend }) {
               <p className="admin-course-field-hint">代報人收到的內容</p>
               <p className="admin-course-notice-preview">{courseNoticeMessage({ ...notification, delegated: true }).text}</p>
             </>}
+            {imagePreviews}
             <div className="admin-course-actions">
               <button className="admin-secondary-btn" type="button" disabled={sending} onClick={() => setReviewedMode(null)}>返回編輯</button>
               <button className="admin-primary-btn" type="submit" disabled={sending}>{sending ? '處理中…' : '確認排入通知'}</button>

@@ -43,7 +43,7 @@ export async function readImageDimensions(file) {
   }
 }
 
-async function optimizeImageFile(file, { maxDimension, targetBytes, qualities, jpegFallback = false }) {
+async function optimizeImageFile(file, { maxDimension, targetBytes, qualities, jpegFallback = false, outputType = 'image/webp' }) {
   const { image, url } = await loadImage(file);
   try {
     const sourceWidth = image.naturalWidth || image.width;
@@ -66,6 +66,10 @@ async function optimizeImageFile(file, { maxDimension, targetBytes, qualities, j
       try { context.drawImage(image, 0, 0, width, height); }
       catch { throw new Error('圖片縮放處理失敗，請縮小原圖或重新匯出為 JPG 後重試'); }
     }
+    if (outputType === 'image/jpeg') {
+      context.fillStyle = '#fff';
+      context.fillRect(0, 0, width, height);
+    }
     drawSource();
 
     async function encode(type) {
@@ -78,7 +82,7 @@ async function optimizeImageFile(file, { maxDimension, targetBytes, qualities, j
     }
     let optimizedBlob;
     try {
-      optimizedBlob = await encode('image/webp');
+      optimizedBlob = await encode(outputType);
     } catch (error) {
       if (!jpegFallback) throw error;
       // JPEG has no alpha channel. Redraw on white so transparent scans do not
@@ -123,5 +127,14 @@ export function optimizeDocumentImageFile(file) {
     targetBytes: 1250 * 1024,
     qualities: DOCUMENT_WEBP_QUALITIES,
     jpegFallback: true,
+  });
+}
+
+export function optimizeCourseNoticeImageFile(file, targetBytes) {
+  return optimizeImageFile(file, {
+    maxDimension: 1600,
+    targetBytes,
+    qualities: PRODUCT_WEBP_QUALITIES,
+    outputType: 'image/jpeg',
   });
 }

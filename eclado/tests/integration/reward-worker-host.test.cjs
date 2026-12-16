@@ -79,6 +79,86 @@ test('host: course dispatch sends the payer a single reminder and records provid
  assert.deepEqual(result.courseNotifications, {checked:1, accepted:1});
 });
 
+test('host: after-class notice sends one text plus four LINE images, or embeds the same images in Email', async () => {
+ const id = '10000000-0000-4000-8000-000000000001';
+ const token = '10000000-0000-4000-8000-000000000002';
+ const storage = source.SUPABASE_URL + '/storage/v1/object';
+ const paths = [1, 2, 3, 4].map(number => `${id}/${token}/20000000-0000-4000-8000-00000000000${number}.jpg`);
+ const jpeg = Buffer.from('ffd8ffe0ffd9', 'hex');
+ const channels = ['line', 'email'];
+ const results = [];
+ const report = await run({
+  action: 'dispatch',
+  source: { ...source, COURSE_NOTIFICATIONS_ENABLED: 'true', LINE_CHANNEL_ACCESS_TOKEN: 'mock-line' },
+  fetchImpl: async (url, options) => {
+   if (url.endsWith('/claim_reward_notifications')) return Response.json([]);
+   if (url.endsWith('/claim_course_notification')) {
+    const channel = channels.shift();
+    return Response.json(channel ? {
+     id, lease_token: token, channel, key: id, target: channel === 'line' ? 'teacher-line' : 'student@example.test',
+     payload: { kind: 'course', name: '課程', after_class: true, message: '課後內容', image_paths: paths },
+    } : null);
+   }
+   if (url === storage + '/sign/course-notice-images') {
+    assert.equal(options.headers.apikey, source.SUPABASE_SERVICE_ROLE_KEY);
+    assert.equal(options.redirect, 'error');
+    assert.deepEqual(JSON.parse(options.body).paths, paths);
+    return Response.json(paths.slice().reverse().map(path => ({
+     path, signedURL: `/object/sign/course-notice-images/${path}?token=mock.signed.token`, error: null,
+    })));
+   }
+   if (url.startsWith(storage + '/course-notice-images/')) {
+    assert.ok(paths.includes(url.slice((storage + '/course-notice-images/').length)));
+    assert.equal(options.method, 'GET');
+    return new Response(jpeg, { headers: { 'Content-Type': 'image/jpeg' } });
+   }
+   if (url === 'https://api.line.me/v2/bot/message/push') {
+    assert.equal(options.headers.Authorization, 'Bearer mock-line');
+    assert.equal(options.headers['X-Line-Retry-Key'], id);
+    const body = JSON.parse(options.body);
+    assert.match(body.messages[0].text, /課後內容/);
+    assert.deepEqual(body.messages.slice(1), paths.map(path => {
+     const url = `${storage}/sign/course-notice-images/${path}?token=mock.signed.token`;
+     return { type: 'image', originalContentUrl: url, previewImageUrl: url };
+    }));
+    return new Response('{}', { status: 400 });
+   }
+   if (url === 'https://api.resend.com/emails') {
+    assert.equal(options.headers['Idempotency-Key'], id);
+    const body = JSON.parse(options.body);
+    assert.match(body.html, /課後內容/);
+    assert.equal(body.attachments.length, 4);
+    body.attachments.forEach((image, index) => {
+     assert.equal(image.content, jpeg.toString('base64'));
+     assert.equal(image.content_id, `course-notice-${index + 1}`);
+     assert.ok(body.html.includes(`src="cid:${image.content_id}"`));
+    });
+    return Response.json({ id: 'mock-email-id' });
+   }
+   assert.ok(url.endsWith('/complete_course_notification'));
+   results.push(JSON.parse(options.body).p_result);
+   return Response.json(true);
+  },
+ });
+ assert.deepEqual(results, ['line_rejected', 'accepted']);
+ assert.deepEqual(report.courseNotifications, { checked: 2, accepted: 1 });
+});
+
+test('delivery does not send text alone when an after-class image is missing', async () => {
+ const id = '10000000-0000-4000-8000-000000000001';
+ const paths = [`${id}/${id}/${id}.jpg`];
+ const job = { channel: 'email', target: 'student@example.test', key: id,
+  payload: { kind: 'course', name: '課程', after_class: true, message: '課後內容', image_paths: paths } };
+ const result = await deliverRewardNotice(job, {
+  env: source,
+  fetchImpl: async url => {
+   assert.ok(url.startsWith(source.SUPABASE_URL + '/storage/v1/object/course-notice-images/'));
+   return new Response('{}', { status: 404 });
+  },
+ });
+ assert.deepEqual(result, { result: 'permanent' });
+});
+
 test('host: course payment reminders require independent opt-in and keep the shared destination allowlist',async()=>{
  const calls=[];
  const result=await run({action:'dispatch',source:{...source,COURSE_PAYMENT_REMINDERS_ENABLED:'true',COURSE_STOREFRONT_ORIGIN:'https://preview.example.test'},fetchImpl:async(url)=>{

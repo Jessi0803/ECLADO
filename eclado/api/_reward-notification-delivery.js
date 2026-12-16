@@ -1,4 +1,4 @@
-const { coursePaymentReminderMessage } = require('./_course-notice.js');
+const { coursePaymentReminderMessage, imagePathPattern, getCourseNoticeImages } = require('./_course-notice.js');
 const { buildBrandedEmailHtml } = require('./_email-template.js');
 const { instructorStudentNoticeMessage } = require('./_instructor-student-notice.js');
 
@@ -61,6 +61,30 @@ async function deliverRewardNotice(job, { env = process.env, fetchImpl = fetch, 
     default: message = rewardNoticeMessage(job.payload, job.audience);
   }
   const linkify = job.payload.kind === 'course' && (job.payload.after_class === true || job.payload.full_message === true || job.payload.without_zoom === true || job.payload.title);
+  let images = [];
+  const paths = job.payload.image_paths;
+  if (paths != null) {
+    const { COURSE_NOTICE_IMAGE_LIMIT, COURSE_NOTICE_IMAGE_MAX_BYTES } = await import('./_course-notice-content.mjs');
+    if (job.payload.kind !== 'course' || job.payload.after_class !== true ||
+        !Array.isArray(paths) || !paths.length || paths.length > COURSE_NOTICE_IMAGE_LIMIT ||
+        new Set(paths).size !== paths.length || !paths.every(path => typeof path === 'string' && imagePathPattern.test(path)) ||
+        !env.SUPABASE_URL || !(env.SUPABASE_SERVICE_ROLE_KEY || env.SUPABASE_SERVICE_KEY)) {
+      return { result: 'configuration' };
+    }
+    try {
+      images = await getCourseNoticeImages(paths, { line, env, fetchImpl, timeoutMs, maxBytes: COURSE_NOTICE_IMAGE_MAX_BYTES });
+    } catch {
+      return { result: 'transient' };
+    }
+    if (!images) return { result: line ? 'line_unavailable' : 'permanent' };
+  }
+  const body = line
+    ? { to: job.target, messages: [{ type: 'text', text: message.text }, ...images] }
+    : {
+      from: job.from || env.ORDER_EMAIL_FROM, to: [job.target], ...message,
+      html: buildBrandedEmailHtml(message.text, { linkify, inlineImageIds: images.map(image => image.content_id) }),
+      ...(images.length ? { attachments: images } : {}),
+    };
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), timeoutMs);
   try {
@@ -68,8 +92,7 @@ async function deliverRewardNotice(job, { env = process.env, fetchImpl = fetch, 
       method: 'POST', signal: controller.signal,
       headers: { Authorization: `Bearer ${credential}`, 'Content-Type': 'application/json',
         [line ? 'X-Line-Retry-Key' : 'Idempotency-Key']: String(job.key) },
-      body: JSON.stringify(line ? { to: job.target, messages: [{ type: 'text', text: message.text }] }
-        : { from: job.from || env.ORDER_EMAIL_FROM, to: [job.target], ...message, html: buildBrandedEmailHtml(message.text, { linkify }) }),
+      body: JSON.stringify(body),
     });
     const acceptedId = line ? response.headers.get('x-line-accepted-request-id') : null;
     if (response.ok || (line && response.status === 409 && acceptedId)) {
