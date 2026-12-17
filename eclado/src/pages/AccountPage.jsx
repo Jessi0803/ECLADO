@@ -416,10 +416,12 @@ export default function AccountPage({ user, setPage, onSignOut, onUserUpdated, l
           <h1 style={{ fontFamily:'var(--font-display)', fontSize:isMobile ? 30 : 44, fontWeight:300, color:'var(--black)', marginBottom:16 }}>會員專區</h1>
           <p style={{ fontSize:14, color:'var(--dark)', lineHeight:1.8, marginBottom:28 }}>
             {lineBinding?.returned
-              ? '請回到原本登入會員的瀏覽器，再試一次 LINE 綁定。'
+              ? '這次 LINE 綁定未完成。請在此瀏覽器用原本的 Email 會員帳號登入，再到會員中心重新綁定。'
               : '請先登入會員後查看訂單紀錄。'}
           </p>
-          <button onClick={() => setPage('login')} style={{ background:'var(--black)', color:'var(--white)', border:'none', padding:'14px 30px', fontSize:12, letterSpacing:'0.12em', cursor:'pointer', fontFamily:'var(--font-body)' }}>前往登入</button>
+          <button onClick={() => setPage('login')} style={{ background:'var(--black)', color:'var(--white)', border:'none', padding:'14px 30px', fontSize:12, letterSpacing:'0.12em', cursor:'pointer', fontFamily:'var(--font-body)' }}>
+            {lineBinding?.returned ? '以 Email 登入' : '前往登入'}
+          </button>
         </div>
       </div>
     );
@@ -488,7 +490,7 @@ export default function AccountPage({ user, setPage, onSignOut, onUserUpdated, l
                     )}
                   </div>
                   <div aria-live="polite" style={{ fontSize:15, color:'var(--black)' }}>{lineBinding.bound ? '已綁定' : '未綁定'}</div>
-                  {!lineBinding.bound && <LineBindingMessage binding={lineBinding} />}
+                  {(!lineBinding.bound || lineBinding.error) && <LineBindingMessage binding={lineBinding} />}
                 </div>
               )}
               <div>

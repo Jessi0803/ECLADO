@@ -8,7 +8,7 @@ const MESSAGES = {
   changed: '綁定狀態已變更，請重新整理後再確認。',
   conflict: '目前的會員帳號已綁定其他 LINE。如需協助，請聯繫客服。',
   line_in_use: '這個 LINE 已綁定其他會員帳號',
-  expired: '無法接續這次 LINE 綁定。請回到原本開始綁定的瀏覽器再試一次。',
+  expired: '這次 LINE 綁定未完成。若 LINE 會回到 Safari，請從 Safari 的會員中心重新綁定。綁定前請核對會員 Email，若登入了其他帳號，請先登出並用原本的 Email 登入。',
   session: '會員登入狀態已變更，請確認帳號後再試。',
   unavailable: '暫時無法綁定 LINE，請稍後再試。',
 };

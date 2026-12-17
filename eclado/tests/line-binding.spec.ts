@@ -90,12 +90,25 @@ test('LINE 授權切走且未回傳時，原頁可直接重試綁定', async ({ 
   expect(await page.evaluate(() => performance.timeOrigin)).toBe(timeOrigin);
 });
 
-test('LINE 回到未登入的瀏覽器時提示回原瀏覽器重試', async ({ page }) => {
+test('LINE 回到未登入的瀏覽器時提示使用原本的 Email 在此瀏覽器登入', async ({ page }) => {
   await mockEcladoApis(page);
   await page.goto('/account?lineBinding=expired');
-  await expect(page.getByText('請回到原本登入會員的瀏覽器，再試一次 LINE 綁定。')).toBeVisible();
-  await expect(page.getByRole('button', { name:'前往登入' })).toBeVisible();
+  await expect(page.getByText('這次 LINE 綁定未完成。請在此瀏覽器用原本的 Email 會員帳號登入，再到會員中心重新綁定。')).toBeVisible();
   await expect(page.getByRole('button', { name:'綁定 LINE' })).toHaveCount(0);
+  await page.getByRole('button', { name:'以 Email 登入' }).click();
+  await expect(page.locator('input[type="email"]')).toBeVisible();
+});
+
+test('LINE 回到另一個已綁定帳號時仍顯示這次綁定未完成並提示核對 Email', async ({ page }) => {
+  const profile = await mockMember(page);
+  profile.line_user_id = 'U-already-bound-on-this-account';
+  await page.goto('/account?lineBinding=expired');
+  const line = page.getByRole('group', { name:'LINE', exact:true });
+  await expect(line.getByText('已綁定', { exact:true })).toBeVisible();
+  const notice = line.getByRole('alert');
+  await expect(notice).toContainText('這次 LINE 綁定未完成');
+  await expect(notice).toContainText('請從 Safari 的會員中心重新綁定');
+  await expect(notice).toContainText('若登入了其他帳號，請先登出並用原本的 Email 登入');
 });
 
 test('付款完成只向這筆訂單的會員提供綁定入口，回程可讀取已付款訂單', async ({ page }, testInfo) => {
