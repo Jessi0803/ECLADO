@@ -8,7 +8,7 @@ const MESSAGES = {
   changed: '綁定狀態已變更，請重新整理後再確認。',
   conflict: '目前的會員帳號已綁定其他 LINE。如需協助，請聯繫客服。',
   line_in_use: '這個 LINE 已綁定其他會員帳號',
-  expired: 'LINE 綁定已逾時，請再試一次。',
+  expired: '無法接續這次 LINE 綁定。請回到原本開始綁定的瀏覽器再試一次。',
   session: '會員登入狀態已變更，請確認帳號後再試。',
   unavailable: '暫時無法綁定 LINE，請稍後再試。',
 };
@@ -86,6 +86,7 @@ export default function useLineBinding({ user, authReady, refreshUser }) {
       window.location.assign(target.href);
     } catch (error) {
       if (currentUser.current === userId) setFeedback({ userId, path, outcome: error.message });
+    } finally {
       setBusy(false);
       startInFlight.current = false;
     }

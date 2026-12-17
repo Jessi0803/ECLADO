@@ -556,16 +556,21 @@ test('LINE 綁定回到原頁面，驗證目前會員後才更新同一筆資料
     return jsonResponse(200, [{ line_user_id: updated }]);
   };
   const authorization = 'Bearer session-fixture';
-  async function authorize(returnPath = '/payment-result?orderNo=ECL-BIND&resultToken=excluded') {
+  async function startBinding(returnPath, userAgent) {
     targetId = memberId;
     const start = createRes();
-    await lineBind({ method: 'POST', body: { action: 'start', returnPath }, headers: { authorization } }, start);
+    await lineBind({ method: 'POST', body: { action: 'start', returnPath }, headers: { authorization, 'user-agent': userAgent } }, start);
     assert.equal(start.statusCode, 200);
+    return start;
+  }
+  async function authorize(returnPath = '/payment-result?orderNo=ECL-BIND&resultToken=excluded') {
+    const start = await startBinding(returnPath);
     const stateCookie = start.headers['set-cookie'][0];
     assert.match(stateCookie, /HttpOnly; Secure; SameSite=Lax/);
-    const state = new URL(start.jsonBody.authorizeUrl).searchParams.get('state');
+    const params = new URL(start.jsonBody.authorizeUrl).searchParams;
+    assert.equal(params.has('disable_auto_login'), false);
     const callback = createRes();
-    await lineCallback({ query: { state, code: 'line-code' }, headers: { cookie: stateCookie.split(';')[0] } }, callback);
+    await lineCallback({ query: { state: params.get('state'), code: 'line-code' }, headers: { cookie: stateCookie.split(';')[0] } }, callback);
     return callback;
   }
   async function finish(callback) {
@@ -578,6 +583,14 @@ test('LINE 綁定回到原頁面，驗證目前會員後才更新同一筆資料
   const invalid = createRes();
   await lineBind({ method: 'POST', body: { action: 'start', returnPath: '//outside.example/account' }, headers: { authorization } }, invalid);
   assert.equal(invalid.statusCode, 400);
+
+  const chrome = await startBinding('/account', 'Mozilla/5.0 (iPhone) AppleWebKit/605.1.15 CriOS/143.0.0.0 Mobile/15E148 Safari/604.1');
+  const chromeParams = new URL(chrome.jsonBody.authorizeUrl).searchParams;
+  assert.equal(chromeParams.get('disable_auto_login'), 'true');
+  const differentBrowser = createRes();
+  await lineCallback({ query: { state: chromeParams.get('state'), code: 'line-code' }, headers: {} }, differentBrowser);
+  assert.equal(differentBrowser.redirectedTo, 'https://ecladotaiwan.com/account?lineBinding=expired');
+  assert.equal(mutations, 0);
 
   const switched = await authorize();
   assert.equal(switched.redirectedTo, 'https://ecladotaiwan.com/payment-result?orderNo=ECL-BIND&lineBinding=pending');

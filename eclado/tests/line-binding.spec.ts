@@ -64,6 +64,40 @@ test('會員中心的 LINE 欄位沿用姓名欄位樣式並回到原帳號完�
   expect(actions).toEqual(['start', 'finish']);
 });
 
+test('LINE 授權切走且未回傳時，原頁可直接重試綁定', async ({ page }) => {
+  await mockMember(page);
+  const authorize = 'https://access.line.me/oauth2/v2.1/authorize?state=no-return-fixture';
+  let starts = 0;
+  await page.route(authorize, route => route.fulfill({ status:204 }));
+  await page.route('**/api/line-bind', async route => {
+    expect(route.request().postDataJSON()).toMatchObject({ action:'start' });
+    starts++;
+    await expect(page.getByRole('button', { name:'綁定 LINE' })).toBeDisabled();
+    return route.fulfill({ json:{ authorizeUrl:authorize } });
+  });
+
+  await page.goto('/account');
+  const timeOrigin = await page.evaluate(() => performance.timeOrigin);
+  const bind = page.getByRole('button', { name:'綁定 LINE' });
+  for (const attempt of [1, 2]) {
+    const handoff = page.waitForRequest(authorize);
+    await bind.click();
+    await handoff;
+    await expect(bind).toBeEnabled();
+    expect(starts).toBe(attempt);
+  }
+  await expect(page.getByText('未綁定', { exact:true })).toBeVisible();
+  expect(await page.evaluate(() => performance.timeOrigin)).toBe(timeOrigin);
+});
+
+test('LINE 回到未登入的瀏覽器時提示回原瀏覽器重試', async ({ page }) => {
+  await mockEcladoApis(page);
+  await page.goto('/account?lineBinding=expired');
+  await expect(page.getByText('請回到原本登入會員的瀏覽器，再試一次 LINE 綁定。')).toBeVisible();
+  await expect(page.getByRole('button', { name:'前往登入' })).toBeVisible();
+  await expect(page.getByRole('button', { name:'綁定 LINE' })).toHaveCount(0);
+});
+
 test('付款完成只向這筆訂單的會員提供綁定入口，回程可讀取已付款訂單', async ({ page }, testInfo) => {
   const orders = [
     { id:orderNo, user_id:memberId, status:'paid', payment_amount:1500, total:1500, fulfillment_method:'delivery' },

@@ -414,7 +414,11 @@ export default function AccountPage({ user, setPage, onSignOut, onUserUpdated, l
       <div style={{ minHeight:'100vh', padding:'120px 24px 80px', background:'var(--white)' }}>
         <div style={{ maxWidth:720, margin:'0 auto', textAlign:'center' }}>
           <h1 style={{ fontFamily:'var(--font-display)', fontSize:isMobile ? 30 : 44, fontWeight:300, color:'var(--black)', marginBottom:16 }}>會員專區</h1>
-          <p style={{ fontSize:14, color:'var(--dark)', lineHeight:1.8, marginBottom:28 }}>請先登入會員後查看訂單紀錄。</p>
+          <p style={{ fontSize:14, color:'var(--dark)', lineHeight:1.8, marginBottom:28 }}>
+            {lineBinding?.returned
+              ? '請回到原本登入會員的瀏覽器，再試一次 LINE 綁定。'
+              : '請先登入會員後查看訂單紀錄。'}
+          </p>
           <button onClick={() => setPage('login')} style={{ background:'var(--black)', color:'var(--white)', border:'none', padding:'14px 30px', fontSize:12, letterSpacing:'0.12em', cursor:'pointer', fontFamily:'var(--font-body)' }}>前往登入</button>
         </div>
       </div>

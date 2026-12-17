@@ -38,14 +38,18 @@ module.exports = async function handler(req, res) {
       if (!returnPath) return res.status(400).json({ error: 'invalid' });
       const state = `bind.${crypto.randomBytes(32).toString('base64url')}`;
       const authorizeUrl = new URL('https://access.line.me/oauth2/v2.1/authorize');
-      authorizeUrl.search = new URLSearchParams({
+      const params = new URLSearchParams({
         response_type: 'code',
         client_id: resolveLineChannelId(),
         redirect_uri: `${resolveSiteUrl(req)}/api/line-callback`,
         state,
         scope: 'profile',
         bot_prompt: 'aggressive',
-      }).toString();
+      });
+      if (/\bCriOS\//.test(req.headers['user-agent'] || '')) {
+        params.set('disable_auto_login', 'true');
+      }
+      authorizeUrl.search = params.toString();
       res.setHeader('Set-Cookie', [issueBindingCookie('request', { userId, state, returnPath }, secret), clearBindingCookie('result')]);
       return res.status(200).json({ authorizeUrl: authorizeUrl.href });
     }
