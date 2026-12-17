@@ -2466,21 +2466,24 @@ test('商品介紹長圖原檔上傳、等比捲動，移除後前台不顯示',
   }
 
   const panel = await editProduct();
-  const input = panel.getByLabel('商品介紹長圖（選填）');
+  const input = panel.getByLabel('商品介紹圖片（選填）');
   await input.setInputFiles({ name: 'long-description.jpg', mimeType: 'image/jpeg', buffer: image });
-  const preview = panel.getByRole('img', { name: '商品介紹長圖預覽' });
+  await panel.getByRole('button', { name: '預覽商品介紹' }).click();
+  const previewDialog = page.getByRole('dialog', { name: '商品介紹預覽' });
+  const preview = previewDialog.getByRole('img');
   await expect(preview).toHaveJSProperty('naturalHeight', dimensions.height);
   if (path) {
     await preview.scrollIntoViewIfNeeded();
     await page.screenshot({ path: `/tmp/eclado-long-image-admin-${test.info().project.name}.png` });
   }
+  await previewDialog.getByRole('button', { name: '關閉', exact: true }).click();
   await panel.getByRole('button', { name: '儲存', exact: true }).click();
   await expect(panel).toBeHidden();
   expect(uploadBody?.includes(image)).toBe(true);
-  expect(product.description_image).toMatchObject({
+  expect(product.description_image).toMatchObject([{
     ...dimensions, original_name: 'long-description.jpg',
     storage_path: expect.stringMatching(new RegExp(`^products/${assetKey}/.*\\.jpg$`)),
-  });
+  }]);
   expect(gallerySaves).toEqual([[]]);
 
   const productUrl = '/products/peptide-long-image-test';
@@ -2524,8 +2527,8 @@ test('商品介紹長圖原檔上傳、等比捲動，移除後前台不顯示',
 
   await page.goto('/admin');
   const savedPanel = await editProduct();
-  await expect(savedPanel.getByRole('img', { name: '商品介紹長圖預覽' })).toHaveJSProperty('naturalHeight', dimensions.height);
-  await savedPanel.getByRole('button', { name: '移除長圖' }).click();
+  await expect(savedPanel.getByRole('list', { name: '商品介紹圖片順序' }).locator('img')).toHaveJSProperty('naturalHeight', dimensions.height);
+  await savedPanel.getByRole('button', { name: '移除商品介紹圖片 1' }).click();
   await savedPanel.getByRole('button', { name: '儲存', exact: true }).click();
   await expect(savedPanel).toBeHidden();
   expect(product.description_image).toBeNull();
@@ -2533,6 +2536,144 @@ test('商品介紹長圖原檔上傳、等比捲動，移除後前台不顯示',
   await expect(page.getByRole('heading', { name: '胜肽修護精華液' })).toBeVisible();
   await expect(section).toHaveCount(0);
   await expect(backToTop).toBeHidden();
+});
+
+test('舊商品介紹長圖可補切圖，關閉預覽保留草稿，重試後前台等寬無縫', async ({ page }) => {
+  const assetKey = 'aabbccdd-1234-4567-8901-123456789abc';
+  const legacy = {
+    storage_path: `products/${assetKey}/00000000-0000-0000-0000-000000000001.png`,
+    original_name: '舊長圖.png', width: 700, height: 1300,
+  };
+  const product: Record<string, unknown> = {
+    ...adminProductRows[1], slug: 'serum-description-slices', asset_key: assetKey, description_image: legacy,
+  };
+  await mockAdminApis(page, {
+    products: [product],
+    productVariants: adminProductVariants.filter(variant => variant.product_id === product.id),
+    onProductWithVariantsSave: ({ p_product }) => {
+      if ('description_image' in p_product) product.description_image = p_product.description_image;
+    },
+  });
+  await page.goto('/admin');
+  const files = await Promise.all([
+    { name: '01.png', width: 420, height: 960, color: '#dddac1' },
+    { name: '02.png', width: 700, height: 1300, color: '#c3d7cd' },
+  ].map(async file => ({ ...file, buffer: Buffer.from(await page.evaluate(({ width, height, color }) => {
+    const canvas = document.createElement('canvas');
+    canvas.width = width;
+    canvas.height = height;
+    const context = canvas.getContext('2d')!;
+    context.fillStyle = color;
+    context.fillRect(0, 0, width, height);
+    return canvas.toDataURL('image/png').split(',')[1];
+  }, file), 'base64') })));
+  const stored = new Map([[legacy.storage_path, files[1].buffer]]);
+  const uploaded: string[] = [];
+  const removed: string[] = [];
+  let failUpload = true;
+  await page.route('**/storage/v1/object/product-description-images', async route => {
+    const { prefixes } = route.request().postDataJSON();
+    for (const path of prefixes) {
+      removed.push(path);
+      stored.delete(path);
+    }
+    await route.fulfill({ json: [] });
+  });
+  await page.route('**/storage/v1/object/product-description-images/products/**', async route => {
+    const path = new URL(route.request().url()).pathname.split('/product-description-images/')[1];
+    if (route.request().method() === 'POST') {
+      const file = files.find(entry => route.request().postDataBuffer()?.includes(entry.buffer));
+      if (failUpload && file?.name === '01.png') return route.fulfill({ status: 500, json: { message: 'upload failed' } });
+      uploaded.push(path);
+      stored.set(path, file!.buffer);
+      return route.fulfill({ json: { Key: path } });
+    }
+    return route.fulfill({ contentType: 'image/png', body: stored.get(path) });
+  });
+
+  await openAdminSection(page, /商品 & 庫存/);
+  await page.getByRole('row').filter({ hasText: '胜肽修護精華液' }).getByRole('button', { name: '編輯' }).click();
+  const panel = page.getByRole('dialog', { name: '編輯商品' });
+  const rows = panel.getByRole('list', { name: '商品介紹圖片順序' }).getByRole('listitem');
+  await expect(rows).toHaveText([/舊長圖/]);
+  await panel.getByLabel('商品描述', { exact: true }).fill('尚未儲存的商品介紹');
+  await panel.getByLabel('商品介紹圖片（選填）').setInputFiles(files.map(({ name, buffer }) => ({ name, buffer, mimeType: 'image/png' })));
+  await expect(rows).toHaveText([/舊長圖/, /01.png/, /02.png/]);
+  await panel.getByRole('button', { name: '商品介紹圖片 3 上移' }).click();
+  await expect(rows).toHaveText([/舊長圖/, /02.png/, /01.png/]);
+  await expect(rows.locator('img')).toHaveCount(3);
+  for (const thumbnail of await rows.locator('img').all()) {
+    await expect(thumbnail).toBeVisible();
+    expect((await thumbnail.boundingBox())?.width).toBe(44);
+  }
+
+  const previewButton = panel.getByRole('button', { name: '預覽商品介紹' });
+  await previewButton.scrollIntoViewIfNeeded();
+  const editScroll = await panel.evaluate(element => element.scrollTop);
+  await previewButton.click();
+  const preview = page.getByRole('dialog', { name: '商品介紹預覽' });
+  const previewBox = await preview.boundingBox();
+  const viewport = page.viewportSize()!;
+  expect(previewBox).toEqual({ x: 0, y: 0, ...viewport });
+  const previewImages = preview.getByRole('img');
+  await expect(previewImages.nth(0)).toHaveJSProperty('naturalWidth', 700);
+  await expect(previewImages.nth(1)).toHaveJSProperty('naturalWidth', 700);
+  await expect(previewImages.nth(2)).toHaveJSProperty('naturalWidth', 420);
+  const firstPreviewBox = (await previewImages.nth(0).boundingBox())!;
+  const secondPreviewBox = (await previewImages.nth(1).boundingBox())!;
+  const thirdPreviewBox = (await previewImages.nth(2).boundingBox())!;
+  expect(secondPreviewBox.width).toBe(firstPreviewBox.width);
+  expect(secondPreviewBox.y).toBeCloseTo(firstPreviewBox.y + firstPreviewBox.height - 1, 1);
+  expect(thirdPreviewBox.width).toBe(secondPreviewBox.width);
+  expect(thirdPreviewBox.y).toBeCloseTo(secondPreviewBox.y + secondPreviewBox.height - 1, 1);
+  await preview.evaluate(element => { element.scrollTop = element.scrollHeight; });
+  const closePreview = preview.getByRole('button', { name: '關閉', exact: true });
+  await expect(closePreview).toBeInViewport();
+  await closePreview.click();
+  await expect(preview).toBeHidden();
+  await expect(previewButton).toBeFocused();
+  await expect.poll(() => panel.evaluate(element => element.scrollTop)).toBeCloseTo(editScroll, 0);
+  await expect(panel.getByLabel('商品描述', { exact: true })).toHaveValue('尚未儲存的商品介紹');
+  await expect(rows).toHaveText([/舊長圖/, /02.png/, /01.png/]);
+  expect(uploaded).toEqual([]);
+
+  await panel.getByRole('button', { name: '儲存', exact: true }).click();
+  await expect(panel.getByRole('alert').filter({ hasText: '商品介紹圖片 3 上傳失敗' })).toBeVisible();
+  expect(product.description_image).toEqual(legacy);
+  expect(uploaded).toHaveLength(1);
+  expect(removed).toEqual(uploaded);
+  await expect(rows).toHaveText([/舊長圖/, /02.png/, /01.png/]);
+
+  failUpload = false;
+  await panel.getByRole('button', { name: '儲存', exact: true }).click();
+  await expect(panel).toBeHidden();
+  expect(product.description_image).toMatchObject([
+    legacy,
+    { original_name: '02.png', width: 700, height: 1300 },
+    { original_name: '01.png', width: 420, height: 960 },
+  ]);
+
+  await page.goto('/products/serum-description-slices');
+  const section = page.getByRole('region', { name: '商品介紹' });
+  await section.evaluate(element => element.scrollIntoView({ block: 'start', behavior: 'instant' }));
+  const first = section.getByRole('img', { name: /商品介紹 1$/ });
+  await expect(first).toHaveJSProperty('naturalWidth', 700);
+  await first.evaluate(element => window.scrollBy({ top: element.getBoundingClientRect().bottom - 100, behavior: 'instant' }));
+  const second = section.getByRole('img', { name: /商品介紹 2$/ });
+  await expect(second).toHaveJSProperty('naturalWidth', 700);
+  await second.evaluate(element => window.scrollBy({ top: element.getBoundingClientRect().bottom - 100, behavior: 'instant' }));
+  await expect(section.getByRole('img', { name: /商品介紹 3$/ })).toHaveJSProperty('naturalWidth', 420);
+  const [firstBox, secondBox, thirdBox] = await section.getByRole('img').evaluateAll(images => images.map(image => {
+    const { x, y, width, height } = image.getBoundingClientRect();
+    return { x, y, width, height };
+  }));
+  expect(firstBox.width).toBeCloseTo(firstPreviewBox.width, 0);
+  expect(secondBox.width).toBe(firstBox.width);
+  expect(secondBox.x).toBe(firstBox.x);
+  expect(secondBox.y).toBeCloseTo(firstBox.y + firstBox.height - 1, 1);
+  expect(thirdBox.width).toBe(secondBox.width);
+  expect(thirdBox.x).toBe(secondBox.x);
+  expect(thirdBox.y).toBeCloseTo(secondBox.y + secondBox.height - 1, 1);
 });
 
 test('新增商品缺少必填欄位時在編輯面板內顯示警示', async ({ page }) => {

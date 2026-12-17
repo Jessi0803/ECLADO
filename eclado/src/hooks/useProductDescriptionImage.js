@@ -2,21 +2,21 @@ import { useEffect, useState } from 'react';
 import { PRODUCT_DESCRIPTION_IMAGE_BUCKET } from '../services/catalogData.js';
 import { supabase } from '../services/supabase.js';
 
-export default function useProductDescriptionImage(storagePath, viewer) {
+export default function useProductDescriptionImage({ storagePath, pendingFile } = {}, viewer) {
   const [image, setImage] = useState(null);
 
   useEffect(() => {
     setImage(null);
-    if (!storagePath) return undefined;
+    if (!storagePath && !pendingFile) return undefined;
     const controller = new AbortController();
     let url;
 
     async function load() {
-      const { data } = await supabase.storage.from(PRODUCT_DESCRIPTION_IMAGE_BUCKET)
-        .download(storagePath, {}, { cache: 'no-store', signal: controller.signal });
+      const data = pendingFile || (await supabase.storage.from(PRODUCT_DESCRIPTION_IMAGE_BUCKET)
+        .download(storagePath, {}, { cache: 'no-store', signal: controller.signal })).data;
       if (!data || controller.signal.aborted) return;
       url = URL.createObjectURL(data);
-      setImage({ storagePath, viewer, url });
+      setImage({ storagePath, pendingFile, viewer, url });
     }
 
     load();
@@ -24,7 +24,9 @@ export default function useProductDescriptionImage(storagePath, viewer) {
       controller.abort();
       if (url) URL.revokeObjectURL(url);
     };
-  }, [storagePath, viewer]);
+  }, [storagePath, pendingFile, viewer]);
 
-  return storagePath && image?.storagePath === storagePath && image.viewer === viewer ? image.url : null;
+  return image && image.storagePath === storagePath && image.pendingFile === pendingFile && image.viewer === viewer
+    ? image.url
+    : null;
 }

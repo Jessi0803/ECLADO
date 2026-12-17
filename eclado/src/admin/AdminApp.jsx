@@ -534,19 +534,23 @@ export default function AdminApp({ adminEmail, adminUserId, backofficeAccess, on
 
     const uploadedPaths = [];
     const preparedImages = [];
-    const descriptionFile = product.descriptionImage?.pendingFile;
-    let descriptionImage = null;
-    if (descriptionFile) {
+    const descriptionImages = [];
+    const descriptionUploads = [];
+    const descriptionFiles = product.descriptionImagesChanged ? product.descriptionImages : [];
+    for (const [index, image] of (descriptionFiles || []).entries()) {
+      const file = image.pendingFile;
+      if (!file) {
+        descriptionImages.push({ storage_path: image.storagePath, original_name: image.originalName, width: image.width, height: image.height });
+        continue;
+      }
       try {
-        const dimensions = await readImageDimensions(descriptionFile);
-        const extension = { 'image/jpeg': 'jpg', 'image/png': 'png', 'image/webp': 'webp' }[descriptionFile.type];
-        descriptionImage = {
-          storage_path: `products/${product.assetKey}/${crypto.randomUUID()}.${extension}`,
-          original_name: descriptionFile.name,
-          ...dimensions,
-        };
+        const dimensions = await readImageDimensions(file);
+        const extension = { 'image/jpeg': 'jpg', 'image/png': 'png', 'image/webp': 'webp' }[file.type];
+        const path = `products/${product.assetKey}/${crypto.randomUUID()}.${extension}`;
+        descriptionImages.push({ storage_path: path, original_name: file.name, ...dimensions });
+        descriptionUploads.push({ index, path, file });
       } catch (error) {
-        return `商品介紹長圖無法讀取：${error.message || '請重新選擇圖片'}`;
+        return `商品介紹圖片 ${index + 1} 無法讀取：${error.message || '請重新選擇圖片'}`;
       }
     }
     for (const [index, image] of (product.productImages || []).entries()) {
@@ -591,28 +595,31 @@ export default function AdminApp({ adminEmail, adminUserId, backofficeAccess, on
     }
 
     const descriptionBucket = supabase.storage.from(PRODUCT_DESCRIPTION_IMAGE_BUCKET);
-    if (descriptionImage) {
-      const { error: uploadError } = await descriptionBucket.upload(descriptionImage.storage_path, descriptionFile, {
+    const uploadedDescriptionPaths = [];
+    for (const { index, path, file } of descriptionUploads) {
+      const { error: uploadError } = await descriptionBucket.upload(path, file, {
         cacheControl: '0',
-        contentType: descriptionFile.type,
+        contentType: file.type,
         upsert: false,
       });
       if (uploadError) {
+        if (uploadedDescriptionPaths.length) await descriptionBucket.remove(uploadedDescriptionPaths);
         if (uploadedPaths.length) await supabase.storage.from('product-images').remove(uploadedPaths);
-        return `商品介紹長圖上傳失敗：${uploadError.message || '請稍後再試'}`;
+        return `商品介紹圖片 ${index + 1} 上傳失敗：${uploadError.message || '請稍後再試'}`;
       }
+      uploadedDescriptionPaths.push(path);
     }
 
     const { data, error } = await supabase.rpc('save_product_with_variants', {
-      p_product: product.descriptionImageChanged
-        ? { ...productPayload, description_image: descriptionImage }
+      p_product: product.descriptionImagesChanged
+        ? { ...productPayload, description_image: descriptionImages.length ? descriptionImages : null }
         : productPayload,
       p_variants: variantsPayload,
     });
     if (error) {
       // A database error confirms rollback. A lost response may follow a commit.
-      if (descriptionImage && /^[0-9A-Z]{5}$/.test(error.code || '')) {
-        await descriptionBucket.remove([descriptionImage.storage_path]);
+      if (uploadedDescriptionPaths.length && /^[0-9A-Z]{5}$/.test(error.code || '')) {
+        await descriptionBucket.remove(uploadedDescriptionPaths);
       }
       if (uploadedPaths.length) {
         await supabase.storage.from('product-images').remove(uploadedPaths);

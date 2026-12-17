@@ -16,15 +16,17 @@ export function withProductImagePublicUrl(row) {
 }
 
 export function withProductDescriptionImage(row) {
-  const image = row.description_image;
+  const stored = row.description_image;
+  const images = Array.isArray(stored) ? stored : [stored];
   return {
     ...row,
-    descriptionImage: image?.storage_path ? {
+    descriptionImages: images.filter(image => image?.storage_path).map(image => ({
       storagePath: image.storage_path,
       originalName: image.original_name || '',
       width: image.width,
       height: image.height,
-    } : null,
+      legacy: !Array.isArray(stored),
+    })),
   };
 }
 

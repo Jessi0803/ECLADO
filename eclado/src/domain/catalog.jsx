@@ -337,7 +337,7 @@ export function mergeProductsWithStock(stockRows, variantMap, imageMap = null, o
       productImages: storageImages,
       variants,
       desc: row.description || '',
-      descriptionImage: row.descriptionImage || null,
+      descriptionImages: row.descriptionImages || [],
       skinType: row.skin_type || '',
       ingredients: row.ingredients || '',
       features: Array.isArray(row.features) ? row.features : [],

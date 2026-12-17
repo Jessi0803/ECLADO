@@ -226,9 +226,33 @@ test('event and storefront member audiences are preserved and enforced in catalo
   for (const { storage_path } of descriptionImages.values()) {
     await db.query("insert into storage.objects values ('product-description-images',$1)", [storage_path]);
   }
-  const canReadImage = async productId => {
+  const slicesMigration = read('supabase-product-description-image-slices.sql');
+  await db.exec(slicesMigration);
+  await db.exec(slicesMigration);
+  const slices = new Map();
+  for (const productId of [id, openId, memberProductId]) {
+    const first = descriptionImages.get(productId);
+    const second = { ...first, storage_path: first.storage_path.replace('/00000000', '/00000001'), width: 1200 };
+    await assert.rejects(db.query('update public.products set description_image=$2 where id=$1',
+      [productId, JSON.stringify([second, first])]), /商品介紹圖片尚未上傳/);
+    assert.deepEqual((await one('select description_image from public.products where id=$1', [productId])).description_image, first);
+    await db.query("insert into storage.objects values ('product-description-images',$1)", [second.storage_path]);
+    const images = [second, first];
+    await db.query('update public.products set description_image=$2 where id=$1', [productId, JSON.stringify(images)]);
+    slices.set(productId, images);
+  }
+  const openImages = slices.get(openId);
+  await assert.rejects(db.query('update public.products set description_image=$2 where id=$1',
+    [openId, JSON.stringify([openImages[0], openImages[0]])]), /products_description_image_format/);
+  const openVariant = await one('select id, sku from public.product_variants where product_id=$1', [openId]);
+  const reordered = [...openImages].reverse();
+  await save({ ...product, id: openId, name: 'Open Event', description_image: reordered }, [{ ...variant, ...openVariant }]);
+  slices.set(openId, reordered);
+  await db.query('update public.products set is_pro_only=true, price=9000, pro_price=8000 where id=$1', [openId]);
+
+  const canReadImage = async storagePath => {
     const result = await one('select count(*)::int as count from storage.objects where name=$1',
-      [descriptionImages.get(productId).storage_path]);
+      [storagePath]);
     return result.count === 1;
   };
   for (const role of ['guest', 'consumer', 'pending', 'pro', 'instructor', 'distributor', 'staff']) {
@@ -241,21 +265,21 @@ test('event and storefront member audiences are preserved and enforced in catalo
     const proEvent = eventRows.products.find(row => row.id === openId);
     const proVariant = eventRows.variants.find(row => row.product_id === openId);
     assert.deepEqual(publicRows.products.find(row => row.id === 1).description_image, descriptionImages.get(1), role);
-    assert.deepEqual(proEvent.description_image, isProfessional ? descriptionImages.get(openId) : null, role);
+    assert.deepEqual(proEvent.description_image, isProfessional ? slices.get(openId) : null, role);
     assert.equal(proEvent.price, isProfessional ? 9000 : null, role);
     assert.equal(proVariant.price, isProfessional ? 9000 : null, role);
     assert.equal(proVariant.pro_price, isProfessional ? 8000 : null, role);
-    assert.equal(await canReadImage(1), true, role);
-    assert.equal(await canReadImage(openId), isProfessional, role);
-    assert.equal(await canReadImage(id), ['pro', 'instructor'].includes(role), role);
-    assert.equal(await canReadImage(memberProductId), role === 'instructor', role);
+    assert.equal(await canReadImage(descriptionImages.get(1).storage_path), true, role);
+    for (const [productId, allowed] of [[openId, isProfessional], [id, ['pro', 'instructor'].includes(role)], [memberProductId, role === 'instructor']]) {
+      for (const image of slices.get(productId)) assert.equal(await canReadImage(image.storage_path), allowed, role);
+    }
     await db.exec('reset role');
   }
   await actor(admin);
   await db.query("update public.products set publication_status='archived' where id=$1", [openId]);
   await db.exec("set test.access = 'admin'; set role authenticated");
-  assert.equal(await canReadImage(openId), true);
+  for (const image of openImages) assert.equal(await canReadImage(image.storage_path), true);
   await db.exec("set test.access = 'member'");
-  assert.equal(await canReadImage(openId), false);
+  for (const image of openImages) assert.equal(await canReadImage(image.storage_path), false);
   await db.exec('reset role');
 }));

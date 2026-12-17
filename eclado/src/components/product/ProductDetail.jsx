@@ -2,9 +2,9 @@ import { useFulfillmentDisplay } from '../../hooks/useStorefrontDisplay.jsx';
 import React, { useEffect, useRef, useState } from 'react';
 import { seriesDisplayName } from '../../app/navigation.js';
 import useIsMobile from '../../hooks/useIsMobile.js';
-import useProductDescriptionImage from '../../hooks/useProductDescriptionImage.js';
 import PromotionLabel from './PromotionLabel.jsx';
 import ProductImage from './ProductImage.jsx';
+import ProductDescriptionImages from './ProductDescriptionImages.jsx';
 import ProductRecommendations from './ProductRecommendations.jsx';
 import './ProductDetail.css';
 import {
@@ -38,11 +38,9 @@ export default function ProductDetail({ product, shopBreadcrumb, user, onAdd, on
   const selectedVariant = variants[activeVariant] || null;
   const displayProduct = applyVariantToProduct(product, selectedVariant);
   const professionalRestricted = displayProduct.isProOnly && !canAccessProfessionalCatalog(user);
-  const descriptionImageUrl = useProductDescriptionImage(
-    professionalRestricted ? null : product.descriptionImage?.storagePath,
-    `${user?.uid || 'guest'}:${user?.role || ''}`,
-  );
-  const hasDescriptionImage = Boolean(descriptionImageUrl);
+  const descriptionImages = professionalRestricted ? [] : product.descriptionImages || [];
+  const descriptionViewer = `${user?.uid || 'guest'}:${user?.role || ''}`;
+  const hasDescriptionImage = descriptionImages.length > 0;
   const showPrice = getMemberPrice(displayProduct, user);
   const hasTierPrice = canAccessProfessionalCatalog(user) && showPrice !== displayProduct.price;
   const priceLabel = getProductPriceLabel(displayProduct, user);
@@ -118,7 +116,7 @@ export default function ProductDetail({ product, shopBreadcrumb, user, onAdd, on
       </div>
 
       {/* 主體內容 */}
-      <div style={{ maxWidth:1200, margin:'0 auto', padding: isMobile ? '32px 20px' : '56px 32px' }}>
+      <div className="product-detail-content" style={{ paddingBlock: isMobile ? 32 : 56 }}>
         <div style={{ display:'grid', gridTemplateColumns: isMobile ? '1fr' : '1fr 1fr', gap: isMobile ? 36 : 72, alignItems:'start' }}>
 
           {/* 左：圖片 */}
@@ -269,10 +267,8 @@ export default function ProductDetail({ product, shopBreadcrumb, user, onAdd, on
         </div>
         {hasDescriptionImage && (
           <section aria-label="商品介紹" style={{ marginTop: isMobile ? 48 : 72 }}>
-            <img src={descriptionImageUrl} alt={`${product.nameZh} 商品介紹長圖`}
-              width={product.descriptionImage.width} height={product.descriptionImage.height}
-              loading="lazy" decoding="async"
-              style={{ display:'block', maxWidth:'100%', height:'auto', margin:'0 auto' }} />
+            <ProductDescriptionImages key={`${product.id}:${descriptionViewer}`} images={descriptionImages}
+              name={product.nameZh} viewer={descriptionViewer} defer />
           </section>
         )}
         <ProductRecommendations key={product.id} sources={[product]} products={products} cart={cart} user={user} promotions={promotions} onAdd={onAddRecommendation} onSelect={onSelectRecommendation} />

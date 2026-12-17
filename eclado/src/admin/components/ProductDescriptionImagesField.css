@@ -1,0 +1,89 @@
+.admin-description-image-list {
+  margin: 14px 0 10px;
+  list-style: none;
+  border-top: 1px solid var(--border);
+}
+
+.admin-description-image-list > li {
+  display: grid;
+  grid-template-columns: 44px minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 8px;
+  padding-block: 6px;
+  border-bottom: 1px solid var(--border);
+  color: var(--mid);
+  font-size: 11px;
+}
+
+.admin-description-image-list > li > span {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+}
+
+.admin-description-thumbnail {
+  width: 44px;
+  height: 44px;
+  background: var(--off);
+}
+
+.admin-description-thumbnail img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  object-position: top;
+}
+
+.admin-description-image-actions { display: flex; gap: 4px; }
+
+.admin-description-image-actions button {
+  min-width: 36px;
+  min-height: 36px;
+  padding-inline: 6px;
+  border: 1px solid var(--border);
+  background: var(--white);
+  color: var(--dark);
+  font-size: 11px;
+}
+
+.admin-description-image-actions button:last-child { border-color: #c99; color: #944; }
+.admin-description-image-actions button:disabled { opacity: .45; cursor: not-allowed; }
+
+.admin-description-preview {
+  position: fixed;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  max-width: none;
+  max-height: none;
+  margin: 0;
+  border: 0;
+  background: var(--white);
+  color: var(--dark);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
+.admin-description-preview-header {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+  padding: calc(8px + env(safe-area-inset-top, 0px)) 20px 8px;
+  border-bottom: 1px solid var(--border);
+  background: var(--white);
+}
+
+.admin-description-preview-header h2 { font-size: 15px; font-weight: 500; }
+.admin-description-preview-content { padding-bottom: env(safe-area-inset-bottom, 0px); }
+
+@media (max-width: 900px) {
+  .admin-description-image-actions button { min-width: 40px; min-height: 44px; }
+  .admin-description-preview-header button { min-height: 44px; }
+}

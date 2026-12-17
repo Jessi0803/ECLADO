@@ -53,8 +53,12 @@ async function moveDescriptionImages() {
       .not('description_image', 'is', null).gt('id', lastId).order('id').limit(pageSize), 'List description images');
     if (rows.length === 0) break;
 
-    for (const product of rows) {
-      const path = product.description_image.storage_path;
+    const images = rows.flatMap(({ id, asset_key, description_image }) => (
+      (Array.isArray(description_image) ? description_image : [description_image])
+        .map(image => ({ id, asset_key, path: image.storage_path }))
+    ));
+    for (const product of images) {
+      const { path } = product;
       if (!/^products\/[0-9a-f-]{36}\/[0-9a-f-]{36}\.(jpg|png|webp)$/.test(path)
         || path.split('/')[1] !== product.asset_key) {
         throw new Error(`Invalid image path for product ${product.id}`);
