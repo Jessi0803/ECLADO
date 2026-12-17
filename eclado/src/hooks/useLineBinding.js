@@ -9,7 +9,7 @@ const MESSAGES = {
   conflict: '目前的會員帳號已綁定其他 LINE。如需協助，請聯繫客服。',
   line_in_use: '這個 LINE 已綁定其他會員帳號',
   expired: '這次 LINE 綁定未完成。若 LINE 會回到 Safari，請從 Safari 的會員中心重新綁定。綁定前請核對會員 Email，若登入了其他帳號，請先登出並用原本的 Email 登入。',
-  session: '會員登入狀態已變更，請確認帳號後再試。',
+  session: '這次 LINE 綁定未完成，請重新登入。先在會員資料核對 Email，登出後用要綁定的 Email 帳號登入，再回會員中心點「綁定 LINE」。',
   unavailable: '暫時無法綁定 LINE，請稍後再試。',
 };
 
@@ -99,6 +99,9 @@ export default function useLineBinding({ user, authReady, refreshUser }) {
     returned: returned?.path === window.location.pathname,
     busy,
     lineInUse: activeFeedback?.outcome === 'line_in_use',
+    accountDetailsHref: activeFeedback?.outcome === 'session'
+      ? (activeFeedback.path === '/account' ? '#member-profile' : '/account')
+      : null,
     error: Boolean(activeFeedback && !['bound', 'cancelled'].includes(activeFeedback.outcome)),
     message: activeFeedback ? MESSAGES[activeFeedback.outcome] || MESSAGES.unavailable : '',
     start,

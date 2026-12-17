@@ -14,6 +14,14 @@ export function LineBindingMessage({ binding }) {
       </div>
     );
   }
+  if (binding.accountDetailsHref) {
+    return (
+      <div className="line-binding-message" role="alert">
+        <div>{binding.message}</div>
+        <a href={binding.accountDetailsHref}>查看會員資料</a>
+      </div>
+    );
+  }
   return <p className="line-binding-message" role={binding.error ? 'alert' : 'status'}>{binding.message}</p>;
 }
 

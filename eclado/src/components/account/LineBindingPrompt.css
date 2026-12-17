@@ -102,6 +102,15 @@
   color: #a33a2d;
 }
 
+.line-binding-message a {
+  display: inline-block;
+  margin-top: 4px;
+  color: inherit;
+  font-weight: 600;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
 .line-binding-prompt-compact .line-binding-message {
   flex-basis: 100%;
   margin: 0;

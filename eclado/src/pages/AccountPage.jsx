@@ -443,7 +443,7 @@ export default function AccountPage({ user, setPage, onSignOut, onUserUpdated, l
 
       <div style={{ maxWidth:1040, margin:'0 auto', padding:isMobile ? '32px 20px 72px' : '48px 32px 88px' }}>
         <div style={{ display:'grid', gridTemplateColumns:isMobile ? '1fr' : '280px 1fr', gap:isMobile ? 28 : 40, alignItems:'start' }}>
-          <aside style={{ borderTop:'1px solid var(--black)', paddingTop:20 }}>
+          <aside id="member-profile" style={{ borderTop:'1px solid var(--black)', paddingTop:20, scrollMarginTop:84 }}>
             <div style={{ fontSize:12, letterSpacing:'0.16em', color:'var(--dark)', textTransform:'uppercase', marginBottom:18 }}>會員資料</div>
             <div style={{ display:'grid', gap:14 }}>
               <div>

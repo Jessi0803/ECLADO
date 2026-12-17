@@ -132,6 +132,24 @@ test('LINE 回到另一個已綁定帳號時仍顯示這次綁定未完成並提
   await expect(notice).toContainText('若登入了其他帳號，請先登出並用原本的 Email 登入');
 });
 
+test('LINE 綁定的帳號驗證失效時，指引重新登入並可查看會員 Email', async ({ page }, testInfo) => {
+  const profile = await mockMember(page);
+  await page.route('**/api/line-bind', route => {
+    expect(route.request().postDataJSON()).toMatchObject({ action:'finish' });
+    return route.fulfill({ status:403, json:{ error:'session' } });
+  });
+
+  await page.goto('/account?lineBinding=pending');
+  const card = page.getByRole('region', { name:'LINE 綁定', exact:true });
+  const notice = card.getByRole('alert');
+  await expect(notice).toContainText('這次 LINE 綁定未完成，請重新登入');
+  await expect(notice).toContainText('登出後用要綁定的 Email 帳號登入，再回會員中心點「綁定 LINE」');
+  await card.screenshot({ path:testInfo.outputPath('line-binding-sign-in-again.png'), scale:'css' });
+  await notice.getByRole('link', { name:'查看會員資料' }).click();
+  await expect(page).toHaveURL(/\/account#member-profile$/);
+  await expect(page.locator('#member-profile').getByText(profile.email, { exact:true })).toBeInViewport();
+});
+
 test('付款完成只向這筆訂單的會員提供綁定入口，回程可讀取已付款訂單', async ({ page }, testInfo) => {
   const orders = [
     { id:orderNo, user_id:memberId, status:'paid', payment_amount:1500, total:1500, fulfillment_method:'delivery' },
