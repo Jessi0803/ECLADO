@@ -51,6 +51,27 @@
   opacity: 0.65;
 }
 
+.line-binding-prompt-compact {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px 20px;
+  margin: 0;
+  padding: 14px 18px;
+}
+
+.line-binding-prompt-compact .line-binding-prompt-copy {
+  flex: 1 1 240px;
+}
+
+.line-binding-prompt-compact .line-binding-prompt-title {
+  text-wrap: balance;
+}
+
+.line-binding-prompt-compact .line-binding-prompt-button {
+  margin-top: 0;
+}
+
 .line-binding-action {
   background: none;
   border: 0;
@@ -79,6 +100,11 @@
 
 .line-binding-message[role="alert"] {
   color: #a33a2d;
+}
+
+.line-binding-prompt-compact .line-binding-message {
+  flex-basis: 100%;
+  margin: 0;
 }
 
 .line-binding-conflict {

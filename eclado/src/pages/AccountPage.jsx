@@ -37,7 +37,7 @@ import { fetchMyProfessionalRenewal } from '../services/professionalRenewals.js'
 import useCourseHistory from '../hooks/useCourseHistory.js';
 
 import MyCoursesPanel from '../components/account/MyCoursesPanel.jsx';
-import { LineBindingMessage } from '../components/account/LineBindingPrompt.jsx';
+import LineBindingPrompt, { LineBindingMessage } from '../components/account/LineBindingPrompt.jsx';
 
 export default function AccountPage({ user, setPage, onSignOut, onUserUpdated, lineBinding }) {
   const isMobile = useIsMobile();
@@ -46,6 +46,7 @@ export default function AccountPage({ user, setPage, onSignOut, onUserUpdated, l
   const { courses, hasRegistrations: hasCoursesTab, error: courseHistoryError, retry } = useCourseHistory(user?.uid);
   const accountTab = requestedTab === 'courses' && !hasCoursesTab ? 'orders' : requestedTab;
   const showCoursesTab = accountTab === 'courses';
+  const lineBindingReturnPath = showCoursesTab ? '/account?tab=courses' : '/account';
   const hasRewardsTab = getMemberRole(user) === 'instructor';
   const showRewardsTab = hasRewardsTab && accountTab === 'rewards';
   const hasProfessionalTab = isQuarterlySalesRole(getMemberRole(user));
@@ -484,7 +485,7 @@ export default function AccountPage({ user, setPage, onSignOut, onUserUpdated, l
                     <div style={{ fontSize:11, color:'var(--dark)' }}>LINE</div>
                     {!lineBinding.bound && (
                       <button type="button" className="line-binding-action" aria-label="綁定 LINE" disabled={lineBinding.busy}
-                        onClick={() => lineBinding.start(showCoursesTab ? '/account?tab=courses' : '/account')}>
+                        onClick={() => lineBinding.start(lineBindingReturnPath)}>
                         {lineBinding.busy ? '處理中…' : '綁定'}
                       </button>
                     )}
@@ -581,6 +582,16 @@ export default function AccountPage({ user, setPage, onSignOut, onUserUpdated, l
           </aside>
 
           <section>
+            {lineBinding?.enabled && !lineBinding.bound && (
+              <div style={{ marginBottom:20 }}>
+                <LineBindingPrompt
+                  binding={lineBinding}
+                  notification="最新品牌消息、出貨與課程資訊"
+                  returnPath={lineBindingReturnPath}
+                  compact
+                />
+              </div>
+            )}
             {requestedTab === 'courses' && courseHistoryError && (
               <p role="alert">無法載入課程。 <button type="button" onClick={retry}>重新載入</button></p>
             )}

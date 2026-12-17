@@ -57,6 +57,7 @@ test('會員中心的 LINE 欄位沿用姓名欄位樣式並回到原帳號完�
   await bind.click();
   await expect(line.getByText('已綁定', { exact:true })).toBeVisible();
   await expect(bind).toHaveCount(0);
+  await expect(page.getByRole('region', { name:'LINE 綁定', exact:true })).toHaveCount(0);
   await expect(page.getByText(profile.email, { exact:true })).toBeVisible();
   await expect(page).toHaveURL(/\/account$/);
   await page.reload();
@@ -64,21 +65,41 @@ test('會員中心的 LINE 欄位沿用姓名欄位樣式並回到原帳號完�
   expect(actions).toEqual(['start', 'finish']);
 });
 
-test('LINE 授權切走且未回傳時，原頁可直接重試綁定', async ({ page }) => {
-  await mockMember(page);
+test('LINE 綁定小卡位於會員分頁上方，沒有訂單也能綁定或重試', async ({ page }, testInfo) => {
+  const profile = await mockMember(page);
+  profile.role = 'distributor';
   const authorize = 'https://access.line.me/oauth2/v2.1/authorize?state=no-return-fixture';
+  const tabs = page.getByRole('tablist', { name:'會員專區內容' });
+  const orders = page.getByRole('tabpanel', { name:'我的訂單' });
+  const card = page.getByRole('region', { name:'LINE 綁定', exact:true });
+  const bind = card.getByRole('button', { name:'綁定 LINE' });
   let starts = 0;
   await page.route(authorize, route => route.fulfill({ status:204 }));
   await page.route('**/api/line-bind', async route => {
-    expect(route.request().postDataJSON()).toMatchObject({ action:'start' });
+    expect(route.request().postDataJSON()).toMatchObject({ action:'start', returnPath:'/account' });
     starts++;
-    await expect(page.getByRole('button', { name:'綁定 LINE' })).toBeDisabled();
+    await expect(card.getByRole('button', { name:'處理中…' })).toBeDisabled();
     return route.fulfill({ json:{ authorizeUrl:authorize } });
   });
 
   await page.goto('/account');
+  await expect(orders.getByText('目前沒有訂單紀錄。')).toBeVisible();
+  await expect(card.getByText('用 LINE 接收最新品牌消息、出貨與課程資訊')).toBeVisible();
+  await expect(bind).toHaveCSS('background-color', 'rgb(6, 199, 85)');
+  await expect(bind).toHaveCSS('color', 'rgb(255, 255, 255)');
+  await expect(orders.getByRole('region', { name:'LINE 綁定', exact:true })).toHaveCount(0);
+  const tabsBounds = await tabs.boundingBox();
+  const cardBounds = await card.boundingBox();
+  expect(cardBounds!.y + cardBounds!.height).toBeLessThan(tabsBounds!.y);
+  await tabs.getByRole('tab', { name:'專業資格' }).click();
+  await expect(page.getByRole('tabpanel', { name:'專業資格' })).toBeVisible();
+  await expect(card).toBeVisible();
+  await tabs.getByRole('tab', { name:'我的訂單' }).click();
+  await tabs.locator('..').screenshot({
+    path:testInfo.outputPath('account-orders-line.png'), scale:'css',
+  });
+
   const timeOrigin = await page.evaluate(() => performance.timeOrigin);
-  const bind = page.getByRole('button', { name:'綁定 LINE' });
   for (const attempt of [1, 2]) {
     const handoff = page.waitForRequest(authorize);
     await bind.click();

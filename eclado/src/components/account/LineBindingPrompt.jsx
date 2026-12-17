@@ -17,15 +17,17 @@ export function LineBindingMessage({ binding }) {
   return <p className="line-binding-message" role={binding.error ? 'alert' : 'status'}>{binding.message}</p>;
 }
 
-export default function LineBindingPrompt({ binding, notification, returnPath }) {
+export default function LineBindingPrompt({ binding, notification, returnPath, compact }) {
   if (!binding?.enabled || (binding.bound && !binding.message)) return null;
   if (binding.lineInUse) return <LineBindingMessage binding={binding} />;
   return (
-    <section className="line-binding-prompt" aria-label="LINE 綁定">
+    <section className={compact ? 'line-binding-prompt line-binding-prompt-compact' : 'line-binding-prompt'} aria-label="LINE 綁定">
       {!binding.bound && (
         <>
-          <p className="line-binding-prompt-title">{notification ? `用 LINE 接收${notification}` : '下次用 LINE 快速登入'}</p>
-          {notification && <p className="line-binding-prompt-description">綁定會員帳號並加入 ECLADO 官方好友。</p>}
+          <div className="line-binding-prompt-copy">
+            <p className="line-binding-prompt-title">{notification ? `用 LINE 接收${notification}` : '下次用 LINE 快速登入'}</p>
+            {notification && <p className="line-binding-prompt-description">綁定會員帳號並加入 ECLADO 官方好友。</p>}
+          </div>
           <button type="button" className="line-binding-prompt-button" disabled={binding.busy} onClick={() => binding.start(returnPath)}>
             {binding.busy ? '處理中…' : '綁定 LINE'}
           </button>
