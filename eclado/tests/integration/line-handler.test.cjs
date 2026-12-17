@@ -2,6 +2,7 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const lineCallback = require('../../api/line-callback.js');
 const lineLogin = require('../../api/line-login.js');
+const lineBind = require('../../api/line-bind.js');
 const linePush = require('../../api/line-push.js');
 
 const SUPABASE_URL = 'https://ilvdvlkdpntwmaijncaz.supabase.co';
@@ -516,6 +517,92 @@ function restoreEnv(values) {
     }
   }
 }
+
+test('LINE 綁定回到原頁面，驗證目前會員後才更新同一筆資料', async t => {
+  const memberId = '11111111-1111-4111-8111-111111111111';
+  const otherId = '22222222-2222-4222-8222-222222222222';
+  const lineUserId = 'U1234567890';
+  const originalFetch = global.fetch;
+  const originalEnv = {
+    SUPABASE_SERVICE_ROLE_KEY: process.env.SUPABASE_SERVICE_ROLE_KEY,
+    LINE_LOGIN_CHANNEL_SECRET: process.env.LINE_LOGIN_CHANNEL_SECRET,
+  };
+  process.env.SUPABASE_SERVICE_ROLE_KEY = 'line-bind-test-service-key';
+  process.env.LINE_LOGIN_CHANNEL_SECRET = 'line-bind-test-channel-secret';
+  t.after(() => {
+    global.fetch = originalFetch;
+    restoreEnv(originalEnv);
+  });
+  let targetId = memberId;
+  let updated = null;
+  let hasConflict = false;
+  let mutations = 0;
+  global.fetch = async (input, options) => {
+    const url = new URL(input);
+    if (url.pathname === '/auth/v1/user') {
+      assert.equal(options.headers.Authorization, 'Bearer session-fixture');
+      return jsonResponse(200, { id: targetId });
+    }
+    if (url.href === 'https://api.line.me/oauth2/v2.1/token') return jsonResponse(200, { access_token: 'line-access-fixture' });
+    if (url.href === 'https://api.line.me/v2/profile') return jsonResponse(200, { userId: lineUserId });
+    assert.equal(url.pathname, '/rest/v1/profiles');
+    assert.equal(url.searchParams.get('id'), `eq.${memberId}`);
+    if (options.method !== 'PATCH') return jsonResponse(200, [{ line_user_id: updated }]);
+    mutations++;
+    assert.equal(url.searchParams.get('line_user_id'), 'is.null');
+    assert.deepEqual(JSON.parse(options.body), { line_user_id: lineUserId });
+    if (hasConflict) return jsonResponse(409, { code: '23505' });
+    updated = lineUserId;
+    return jsonResponse(200, [{ line_user_id: updated }]);
+  };
+  const authorization = 'Bearer session-fixture';
+  async function authorize(returnPath = '/payment-result?orderNo=ECL-BIND&resultToken=excluded') {
+    targetId = memberId;
+    const start = createRes();
+    await lineBind({ method: 'POST', body: { action: 'start', returnPath }, headers: { authorization } }, start);
+    assert.equal(start.statusCode, 200);
+    const stateCookie = start.headers['set-cookie'][0];
+    assert.match(stateCookie, /HttpOnly; Secure; SameSite=Lax/);
+    const state = new URL(start.jsonBody.authorizeUrl).searchParams.get('state');
+    const callback = createRes();
+    await lineCallback({ query: { state, code: 'line-code' }, headers: { cookie: stateCookie.split(';')[0] } }, callback);
+    return callback;
+  }
+  async function finish(callback) {
+    const result = createRes();
+    const cookie = callback.headers['set-cookie'][1].split(';')[0];
+    await lineBind({ method: 'POST', body: { action: 'finish' }, headers: { authorization, cookie } }, result);
+    return result;
+  }
+
+  const invalid = createRes();
+  await lineBind({ method: 'POST', body: { action: 'start', returnPath: '//outside.example/account' }, headers: { authorization } }, invalid);
+  assert.equal(invalid.statusCode, 400);
+
+  const switched = await authorize();
+  assert.equal(switched.redirectedTo, 'https://ecladotaiwan.com/payment-result?orderNo=ECL-BIND&lineBinding=pending');
+  assert.equal(mutations, 0);
+  targetId = otherId;
+  assert.equal((await finish(switched)).statusCode, 403);
+  assert.equal(mutations, 0);
+
+  const conflict = await authorize('/account?tab=courses');
+  hasConflict = true;
+  assert.equal(conflict.redirectedTo, 'https://ecladotaiwan.com/account?tab=courses&lineBinding=pending');
+  assert.deepEqual((await finish(conflict)).jsonBody, { error: 'line_in_use' });
+  assert.equal(updated, null);
+
+  const success = await authorize('/courses/line-demo/register');
+  hasConflict = false;
+  assert.equal(success.redirectedTo, 'https://ecladotaiwan.com/courses/line-demo/register?lineBinding=pending');
+  assert.deepEqual((await finish(success)).jsonBody, { bound: true });
+  assert.deepEqual((await finish(success)).jsonBody, { bound: true });
+
+  const existing = await authorize('/account');
+  updated = 'U-existing';
+  assert.deepEqual((await finish(existing)).jsonBody, { error: 'conflict' });
+  assert.equal(mutations, 2);
+});
 
 test('LINE push 不會通知歷史補登訂單', async () => {
   const calls = [];

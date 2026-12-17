@@ -1,0 +1,122 @@
+.line-binding-prompt {
+  --line-binding-green: #06c755;
+  margin: 20px 0 0;
+  padding: 18px 20px;
+  border: 1px solid #b5e9c9;
+  border-block-start: 3px solid var(--line-binding-green);
+  background: #effbf3;
+  color: var(--dark);
+  line-height: 1.6;
+}
+
+.line-binding-prompt .line-binding-prompt-title {
+  margin: 0;
+  color: #123b24;
+  font-size: 16px;
+  font-weight: 600;
+}
+
+.line-binding-prompt .line-binding-prompt-description {
+  margin: 4px 0 0;
+  color: var(--black);
+  font-size: 14px;
+}
+
+.line-binding-prompt .line-binding-prompt-button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 44px;
+  margin-top: 12px;
+  padding: 8px 20px;
+  border: 1px solid transparent;
+  background: var(--line-binding-green);
+  color: #fff;
+  font: 600 14px/1.5 var(--font-body);
+  letter-spacing: 0.04em;
+  cursor: pointer;
+}
+
+.line-binding-prompt .line-binding-prompt-button:hover:not(:disabled) {
+  background: #05b34c;
+}
+
+.line-binding-prompt .line-binding-prompt-button:focus-visible {
+  outline: 2px solid var(--black);
+  outline-offset: 3px;
+}
+
+.line-binding-prompt .line-binding-prompt-button:disabled {
+  cursor: wait;
+  opacity: 0.65;
+}
+
+.line-binding-action {
+  background: none;
+  border: 0;
+  padding: 0;
+  font-size: 11px;
+  font-family: inherit;
+  letter-spacing: 0.08em;
+  color: var(--accent);
+  cursor: pointer;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+.line-binding-action:disabled {
+  cursor: wait;
+}
+
+.line-binding-message,
+.line-binding-prompt .line-binding-message {
+  margin: 6px 0 0;
+  color: var(--dark);
+  font-size: 12px;
+  line-height: 1.6;
+  overflow-wrap: anywhere;
+}
+
+.line-binding-message[role="alert"] {
+  color: #a33a2d;
+}
+
+.line-binding-conflict {
+  margin: 12px 0 0;
+  padding: 14px 16px;
+  border: 1px solid #e8c9bd;
+  border-inline-start: 3px solid #aa513b;
+  background: #fff5ee;
+  color: #652d20;
+  font-size: 14px;
+  line-height: 1.6;
+  overflow-wrap: anywhere;
+}
+
+.line-binding-conflict > .line-binding-conflict-copy[role="alert"] {
+  padding: 0;
+  border: 0;
+  background: transparent;
+}
+
+.line-binding-conflict .line-binding-conflict-copy p {
+  margin: 4px 0 0;
+  font-size: 14px;
+  line-height: 1.6;
+}
+
+.line-binding-conflict-copy .line-binding-conflict-title:first-child {
+  margin: 0;
+  font-size: 15px;
+  font-weight: 600;
+}
+
+.line-binding-conflict a {
+  display: inline-flex;
+  align-items: center;
+  min-height: 36px;
+  color: inherit;
+  font-weight: 600;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}

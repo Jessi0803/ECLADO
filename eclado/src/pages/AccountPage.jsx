@@ -37,8 +37,9 @@ import { fetchMyProfessionalRenewal } from '../services/professionalRenewals.js'
 import useCourseHistory from '../hooks/useCourseHistory.js';
 
 import MyCoursesPanel from '../components/account/MyCoursesPanel.jsx';
+import { LineBindingMessage } from '../components/account/LineBindingPrompt.jsx';
 
-export default function AccountPage({ user, setPage, onSignOut, onUserUpdated }) {
+export default function AccountPage({ user, setPage, onSignOut, onUserUpdated, lineBinding }) {
   const isMobile = useIsMobile();
   const isAdmin = useAdminAccess(user?.uid);
   const [requestedTab, setAccountTab] = useState(() => new URLSearchParams(window.location.search).get('tab') === 'courses' ? 'courses' : 'orders');
@@ -469,6 +470,21 @@ export default function AccountPage({ user, setPage, onSignOut, onUserUpdated })
                 <div>
                   <div style={{ fontSize:11, color:'var(--dark)', marginBottom:4 }}>Email</div>
                   <div style={{ fontSize:13, color:'var(--black)', wordBreak:'break-all' }}>{visibleEmail}</div>
+                </div>
+              )}
+              {lineBinding?.enabled && (
+                <div role="group" aria-label="LINE">
+                  <div style={{ display:'flex', alignItems:'center', justifyContent:'space-between', gap:12, marginBottom:4 }}>
+                    <div style={{ fontSize:11, color:'var(--dark)' }}>LINE</div>
+                    {!lineBinding.bound && (
+                      <button type="button" className="line-binding-action" aria-label="綁定 LINE" disabled={lineBinding.busy}
+                        onClick={() => lineBinding.start(showCoursesTab ? '/account?tab=courses' : '/account')}>
+                        {lineBinding.busy ? '處理中…' : '綁定'}
+                      </button>
+                    )}
+                  </div>
+                  <div aria-live="polite" style={{ fontSize:15, color:'var(--black)' }}>{lineBinding.bound ? '已綁定' : '未綁定'}</div>
+                  {!lineBinding.bound && <LineBindingMessage binding={lineBinding} />}
                 </div>
               )}
               <div>

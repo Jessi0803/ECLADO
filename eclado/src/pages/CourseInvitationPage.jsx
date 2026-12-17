@@ -9,15 +9,16 @@ import CourseCouponFields,{CourseDiscountSummary} from '../components/courses/Co
 import PaymentMethodOptions from '../components/checkout/PaymentMethodOptions.jsx';
 import useDocumentMeta from '../hooks/useDocumentMeta.js';
 import useCourseClock from '../hooks/useCourseClock.js';
+import LineBindingPrompt from '../components/account/LineBindingPrompt.jsx';
 import './CoursesPage.css';
 const makeSecret=()=>Array.from(crypto.getRandomValues(new Uint8Array(32)),n=>n.toString(16).padStart(2,'0')).join('');
 const resumeNotice='若此信箱有本課程的付款資料，我們會寄送續付連結。請查看收件匣或垃圾郵件。';
-export default function CourseInvitationPage({user,authReady}){
+export default function CourseInvitationPage({user,authReady,lineBinding}){
  const code=new URLSearchParams(window.location.search).get('invite')||'';
  // Identity changes remount this scope, so another member never sees a prior order/form.
- return <Invitation key={`${code}:${authReady?user?.uid||'guest':'loading'}`} code={code} user={user} authReady={authReady}/>;
+ return <Invitation key={`${code}:${authReady?user?.uid||'guest':'loading'}`} code={code} user={user} authReady={authReady} lineBinding={lineBinding}/>;
 }
-function Invitation({code,user,authReady}){
+function Invitation({code,user,authReady,lineBinding}){
  const [course,setCourse]=useState(),[name,setName]=useState(user?.name||''),[email,setEmail]=useState(''),[method,setMethod]=useState('card');
  useDocumentMeta({title:course?.name?`${course.name} | ECLADO`:'課程邀請報名 | ECLADO',robots:'noindex,nofollow,noarchive'});
  const [order,setOrder]=useState(null),[busy,setBusy]=useState(false),[error,setError]=useState(''),[notice,setNotice]=useState(''),[existing,setExisting]=useState(false);
@@ -46,7 +47,10 @@ function Invitation({code,user,authReady}){
   if(resumeToken)return;
   if(user&&c){const data=await getMyCourseOrders(c.course_id);if(!active)return;
    const own=data.orders.find(o=>o.registrations.some(r=>['active','pending'].includes(r.status)&&r.kind!=='delegated'));
-   if(own||data.delegated_registration){setExisting(true);return;}}
+   if(own||data.delegated_registration){
+    setExisting({confirmed: Boolean(own && ['paid','free'].includes(own.status) && own.registrations.some(r=>r.status==='active'&&r.kind!=='delegated'))});
+    return;
+   }}
   if(stored?.orderId){identity.current=stored;setKind(stored.kind||'order');try{
    const draft=stored.kind==='draft';const r=await invitationApi(draft?'draft/status':'status',draft?{draftId:stored.orderId}:{orderId:stored.orderId},stored.token);
    if(active)setOrder(r.draft||r.order);
@@ -115,7 +119,9 @@ function Invitation({code,user,authReady}){
  {notice&&<div className="course-eligibility-notice" role="status"><p>{notice}</p></div>}
  <p className="course-invitation-recovery-help">沒有收到信或連結已失效？請先查看垃圾郵件，稍後可重新寄送。如需協助，請<a href="/contact">聯繫客服</a>。</p></section>}
  {course&&!resumeToken&&!recovery&&<><h2>{course.name}</h2><p>邀請人：{course.inviter_name}</p><p>{new Date(course.starts_at).toLocaleString('zh-TW',{timeZone:'Asia/Taipei'})}（台北時間）</p>
- {existing?<section className="course-eligibility-notice"><p>您已報名此課程</p><a href={`/courses/${course.course_id}/register`}>查看原報名紀錄 →</a></section>:order?<article className="course-order"><h3>{kind==='draft'&&!order.full_discount?'您的課程付款申請':'您的課程報名'}</h3><p>{order.status==='processing'?(order.full_discount?'全額折抵，報名處理中':'已付款，報名處理中'):order.status==='review'?(order.full_discount?'報名需要客服協助確認':'已收款，需客服協助確認'):order.full_discount?'全額折抵':COURSE_PAYMENT_LABELS[order.status]} · {formatCoursePrice(order.total_twd)}</p>
+ {existing?<section className="course-eligibility-notice"><p>您已報名此課程</p><a href={`/courses/${course.course_id}/register`}>查看原報名紀錄 →</a>
+ {existing.confirmed&&Date.parse(course.starts_at)>now&&<LineBindingPrompt binding={lineBinding} notification="課程提醒"
+  returnPath={`/courses/${course.course_id}/register`} />}</section>:order?<article className="course-order"><h3>{kind==='draft'&&!order.full_discount?'您的課程付款申請':'您的課程報名'}</h3><p>{order.status==='processing'?(order.full_discount?'全額折抵，報名處理中':'已付款，報名處理中'):order.status==='review'?(order.full_discount?'報名需要客服協助確認':'已收款，需客服協助確認'):order.full_discount?'全額折抵':COURSE_PAYMENT_LABELS[order.status]} · {formatCoursePrice(order.total_twd)}</p>
  {order.discount_twd>0&&<p className="course-credit-note">原價 {formatCoursePrice(order.original_twd)} · 優惠折抵 {formatCoursePrice(order.discount_twd)} · 優惠碼 {order.coupon?.code}</p>}
  {order.status==='paid'||order.status==='free'?<p>{user?`${order.status==='free'?'報名':'付款'}已完成，您可至會員中心查看課程。`:`${order.status==='free'?'報名':'付款'}已完成，請至報名信箱查收會員啟用信。新會員設定密碼後即可返回課程查看報名紀錄；已有會員可直接使用原帳號登入。`}</p>
  :order.status==='processing'?<p>{order.full_discount?'全額折抵已確認，正在建立會員及完成課程報名，請勿重複報名。':'已確認收到款項，正在建立會員及完成課程報名。請勿再次付款，您可稍後查詢處理進度。'}</p>
@@ -125,6 +131,8 @@ function Invitation({code,user,authReady}){
  {order.atm_account&&!closed&&<div className="course-atm-details"><p>永豐銀行（807）</p><p>虛擬帳號：{order.atm_account}</p><p>匯款期限：{new Date(order.atm_due_at).toLocaleString('zh-TW')}</p></div>}
  {order.status==='pending'&&!closed&&!order.atm_account&&<button type="button" className="course-action-primary" disabled={busy} onClick={resume}>繼續付款</button>}
  {['pending','expired','processing','review'].includes(order.status)&&<button type="button" disabled={busy} onClick={refresh}>{order.status==='processing'?'查詢報名進度':'查詢付款狀態'}</button>}
+ {user&&kind==='order'&&['paid','free'].includes(order.status)&&Date.parse(course.starts_at)>now&&
+  <LineBindingPrompt binding={lineBinding} notification="課程提醒" returnPath={`/courses/${course.course_id}/register`} />}
  </article>:closed||notOpen?<p>{closed?'課程已超過付款截止時間，如需協助請聯繫客服。':'課程尚未開放報名。'}</p>:<>
  {!user&&<>
  <section className="course-invitation-benefit" aria-label="課後購物金回饋">

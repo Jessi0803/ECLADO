@@ -2,6 +2,7 @@ const crypto = require('crypto');
 const { resolveSiteUrl, resolveSupabaseUrl } = require('./_supabase-env.js');
 
 const { resolveLineChannelId, resolveLineAppUrl } = require('./_line-env.js');
+const { bindingRedirect, clearBindingCookie, issueBindingCookie, readBindingCookie } = require('./_line-binding.js');
 const LINE_STATE_COOKIE = 'eclado_line_oauth_state';
 
 function getCookie(req, name) {
@@ -28,27 +29,37 @@ module.exports = async function handler(req, res) {
   const lineRedirectUri = `${siteUrl}/api/line-callback`;
   const lineAuthRedirectUri = `${appUrl}/line-callback`;
   const { code, state, error: lineError } = req.query || {};
-  const expectedState = getCookie(req, LINE_STATE_COOKIE);
-  res.setHeader(
-    'Set-Cookie',
-    `${LINE_STATE_COOKIE}=; Path=/api/line-callback; HttpOnly; Secure; SameSite=Lax; Max-Age=0`,
-  );
+  const loginSecret = process.env.LINE_LOGIN_CHANNEL_SECRET;
+  const isBinding = typeof state === 'string' && state.startsWith('bind.');
+  const binding = isBinding ? readBindingCookie(req, 'request', loginSecret) : null;
 
-  if (!safeEqual(state, expectedState)) {
-    console.warn('[LINE callback] invalid OAuth state');
-    return res.redirect(`${appUrl}/login?error=invalid_state`);
+  if (isBinding) {
+    res.setHeader('Cache-Control', 'no-store');
+    res.setHeader('Referrer-Policy', 'no-referrer');
+    if (!safeEqual(state, binding?.state)) return res.redirect(bindingRedirect(appUrl, null, 'expired'));
+    res.setHeader('Set-Cookie', clearBindingCookie('request'));
+  } else {
+    const expectedState = getCookie(req, LINE_STATE_COOKIE);
+    res.setHeader(
+      'Set-Cookie',
+      `${LINE_STATE_COOKIE}=; Path=/api/line-callback; HttpOnly; Secure; SameSite=Lax; Max-Age=0`,
+    );
+
+    if (!safeEqual(state, expectedState)) {
+      console.warn('[LINE callback] invalid OAuth state');
+      return res.redirect(`${appUrl}/login?error=invalid_state`);
+    }
   }
 
   if (lineError || !code) {
-    return res.redirect(`${appUrl}/login?error=line_denied`);
+    return res.redirect(binding ? bindingRedirect(appUrl, binding, 'cancelled') : `${appUrl}/login?error=line_denied`);
   }
 
   const serviceKey = process.env.SUPABASE_SERVICE_ROLE_KEY || process.env.SUPABASE_SERVICE_KEY;
-  const loginSecret = process.env.LINE_LOGIN_CHANNEL_SECRET;
 
   if (!serviceKey || !loginSecret) {
     console.error('[LINE callback] missing env vars');
-    return res.redirect(`${appUrl}/login?error=config`);
+    return res.redirect(binding ? bindingRedirect(appUrl, binding, 'unavailable') : `${appUrl}/login?error=config`);
   }
 
   const sb = (path, opts = {}) =>
@@ -120,7 +131,7 @@ module.exports = async function handler(req, res) {
     });
     const tokenData = await expectOk(tokenRes, 'line_token');
     const { access_token, id_token } = tokenData || {};
-    if (!access_token) return res.redirect(`${appUrl}/login?error=token_failed`);
+    if (!access_token) return res.redirect(binding ? bindingRedirect(appUrl, binding, 'unavailable') : `${appUrl}/login?error=token_failed`);
 
     // 2. Get LINE profile (userId + displayName)
     const profileRes = await fetch('https://api.line.me/v2/profile', {
@@ -129,7 +140,14 @@ module.exports = async function handler(req, res) {
     const lineProfile = await expectOk(profileRes, 'line_profile');
 
     const { userId: lineUserId, displayName } = lineProfile;
-    if (!lineUserId) return res.redirect(`${appUrl}/login?error=profile_failed`);
+    if (!lineUserId) return res.redirect(binding ? bindingRedirect(appUrl, binding, 'unavailable') : `${appUrl}/login?error=profile_failed`);
+    if (binding) {
+      res.setHeader('Set-Cookie', [
+        clearBindingCookie('request'),
+        issueBindingCookie('result', { userId: binding.userId, lineUserId }, loginSecret),
+      ]);
+      return res.redirect(bindingRedirect(appUrl, binding, 'pending'));
+    }
     const lineEmail = await getLineEmail(id_token, lineUserId);
 
     // 3. Find existing profile by line_user_id
@@ -209,6 +227,6 @@ module.exports = async function handler(req, res) {
     return res.redirect(actionLink);
   } catch (err) {
     console.error('[LINE callback error]', err);
-    return res.redirect(`${appUrl}/login?error=server_error`);
+    return res.redirect(binding ? bindingRedirect(appUrl, binding, 'unavailable') : `${appUrl}/login?error=server_error`);
   }
 };

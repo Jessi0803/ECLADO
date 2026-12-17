@@ -4,6 +4,10 @@ import useIsMobile from '../hooks/useIsMobile.js';
 import { querySinopacPayment, retrySinopacPayment } from '../services/paymentApi.js';
 import { clearPendingPayment, getPendingPayment, isTerminalPaymentState, savePendingPayment } from '../services/pendingPayment.js';
 import StorefrontPaymentReview from '../components/checkout/StorefrontPaymentReview.jsx';
+import LineBindingPrompt from '../components/account/LineBindingPrompt.jsx';
+import { fetchAccountOrderStatus } from '../services/accountOrders.js';
+import { SALES_COUNTED_STATUSES } from '../domain/sales.js';
+import { FULFILLMENT_ONSITE_PICKUP } from '../domain/shipping.js';
 import '../components/checkout/PaymentMethodOptions.css';
 import './PaymentResultPage.css';
 
@@ -40,7 +44,7 @@ function readStoredResultAccess(orderNo) {
   }
 }
 
-export default function PaymentResultPage({ setPage }) {
+export default function PaymentResultPage({ setPage, user, lineBinding }) {
   const isMobile = useIsMobile();
   const params = new URLSearchParams(window.location.search);
   const orderNo = params.get('orderNo') || '';
@@ -57,10 +61,29 @@ export default function PaymentResultPage({ setPage }) {
   const [reported, setReported] = useState('');
   const [lookup, setLookup] = useState(0);
   const [instruction, setInstruction] = useState(null);
+  const [memberReceipt, setMemberReceipt] = useState(null);
   const [initialPayment] = useState(() => orderNo ? getPendingPayment(orderNo) : null);
   const pending = (orderNo && getPendingPayment(orderNo)) || (initialPayment?.orderNo === orderNo ? initialPayment : null);
   const hasAccess = Boolean(orderNo && (pending || resultAccessToken));
   const canManagePayment = Boolean(pending?.paymentToken || pending?.guestAccessToken || pending?.accessType === 'member');
+  const memberId = user?.uid;
+  const bindingReturn = Boolean(lineBinding?.returned);
+  const needsMemberReceipt = lineBinding?.enabled && Boolean(orderNo) && (status === 'paid' || bindingReturn);
+
+  useEffect(() => {
+    if (!needsMemberReceipt || !memberId) return;
+    let active = true;
+    async function readReceipt() {
+      let order = null;
+      try {
+        const { data, error } = await fetchAccountOrderStatus(memberId, orderNo);
+        if (!error && data?.id === orderNo) order = data;
+      } catch { /* A receipt is only shown after the member order is verified. */ }
+      if (active) setMemberReceipt({ memberId, orderNo, order });
+    }
+    void readReceipt();
+    return () => { active = false; };
+  }, [memberId, needsMemberReceipt, orderNo]);
 
   useLayoutEffect(() => {
     const url = new URL(window.location.href);
@@ -185,15 +208,20 @@ export default function PaymentResultPage({ setPage }) {
     }
   }
 
-  const [title, description] = CONTENT[status] || CONTENT.pending;
-  const canRetry = canManagePayment && ['failed', 'link_expired'].includes(status) && reported !== 'charged';
-  const updating = ['checking', 'settling'].includes(status);
-  const accentColor = status === 'paid' ? '#176b3a' : updating || status === 'pending' ? 'var(--accent)' : '#9a4a2b';
+  const receipt = memberReceipt?.memberId === memberId && memberReceipt?.orderNo === orderNo ? memberReceipt : null;
+  const ownsPaidOrder = SALES_COUNTED_STATUSES.has(receipt?.order?.status);
+  const restoredReceipt = bindingReturn && ownsPaidOrder;
+  const visibleStatus = restoredReceipt ? 'paid' : status;
+  const visibleAmount = restoredReceipt ? Number(receipt.order.payment_amount ?? receipt.order.total) : amount;
+  const [title, description] = CONTENT[visibleStatus] || CONTENT.pending;
+  const canRetry = canManagePayment && ['failed', 'link_expired'].includes(visibleStatus) && reported !== 'charged';
+  const updating = ['checking', 'settling'].includes(visibleStatus);
+  const accentColor = visibleStatus === 'paid' ? '#176b3a' : updating || visibleStatus === 'pending' ? 'var(--accent)' : '#9a4a2b';
   return (
     <main style={{ minHeight:'75vh', paddingTop:68, display:'flex', alignItems:'center' }}>
       <section style={{ width:'100%', maxWidth:680, margin:'0 auto', padding:isMobile ? '56px 20px' : '80px 40px', textAlign:'center' }}>
         <div style={{ width:64, height:64, border:`1px solid ${accentColor}`, color:accentColor, borderRadius:'50%', display:'flex', alignItems:'center', justifyContent:'center', margin:'0 auto 24px', fontSize:updating ? 18 : 24 }}>
-          {updating ? '…' : status === 'paid' ? '✓' : '!'}
+          {updating ? '…' : visibleStatus === 'paid' ? '✓' : '!'}
         </div>
         <h1 style={{ fontFamily:'var(--font-display)', fontSize:isMobile ? 30 : 38, fontWeight:300, marginBottom:14 }}>
           {status === 'settling' ? <><span style={{ whiteSpace:'nowrap' }}>銀行已確認付款，</span><wbr /><span style={{ whiteSpace:'nowrap' }}>訂單更新中</span></> : title}
@@ -204,7 +232,13 @@ export default function PaymentResultPage({ setPage }) {
             : !canManagePayment && status === 'link_expired' ? '請從會員中心或訪客訂單查詢開啟原訂單。' : description}
         </p>
         {orderNo && <p style={{ fontSize:13, marginBottom:8 }}>訂單編號：<strong>{orderNo}</strong></p>}
-        {amount > 0 && <p style={{ fontSize:13, marginBottom:30 }}>付款金額：<strong>NT$ {amount.toLocaleString()}</strong></p>}
+        {visibleAmount > 0 && <p style={{ fontSize:13, marginBottom:30 }}>付款金額：<strong>NT$ {visibleAmount.toLocaleString()}</strong></p>}
+        {visibleStatus === 'paid' && ownsPaidOrder && (
+          <LineBindingPrompt binding={lineBinding}
+            notification={['paid', 'preparing'].includes(receipt.order.status) && receipt.order.fulfillment_method !== FULFILLMENT_ONSITE_PICKUP
+              ? '出貨通知' : undefined}
+          />
+        )}
         {canRetry && (
           <div role="alert" style={{ maxWidth:520, margin:'24px auto 0', border:'1px solid #c58a72', borderLeft:'4px solid #9a4a2b', background:'#fff6f2', color:'#6f341f', padding:'16px 18px', textAlign:'left', fontSize:13, lineHeight:1.8 }}>
             付款尚未完成，你可以點選「重新付款」繼續完成原訂單。逾期未付款，訂單將自動取消。
@@ -235,7 +269,7 @@ export default function PaymentResultPage({ setPage }) {
           {canManagePayment && status === 'pending' && reported === 'unpaid' && (instruction?.payment_url || instruction?.atm_account) && <button type="button" onClick={resumeSavedPayment} style={{ background:'var(--black)', color:'var(--white)', border:0, padding:'12px 22px', cursor:'pointer' }}>查看原付款資訊</button>}
           {hasAccess && (['settling', 'payment_review'].includes(status) || ((reported || !canManagePayment) && ['pending','failed','link_expired','payment_unverified'].includes(status))) && <button type="button" onClick={() => checkStatus()} style={{ background:'transparent', color:'var(--black)', border:'1px solid var(--black)', padding:'12px 22px', cursor:'pointer' }}>重新查詢付款狀態</button>}
           <button onClick={() => setPage('account')} style={{ background:status === 'failed' ? 'transparent' : 'var(--black)', color:status === 'failed' ? 'var(--black)' : 'var(--white)', border:'1px solid var(--black)', padding:'12px 22px', cursor:'pointer' }}>查看我的訂單</button>
-          {!canManagePayment && status !== 'paid' && <button type="button" onClick={() => setPage('order-lookup')} style={{ background:'transparent', color:'var(--black)', border:'1px solid var(--black)', padding:'12px 22px', cursor:'pointer' }}>訪客訂單查詢</button>}
+          {!canManagePayment && visibleStatus !== 'paid' && <button type="button" onClick={() => setPage('order-lookup')} style={{ background:'transparent', color:'var(--black)', border:'1px solid var(--black)', padding:'12px 22px', cursor:'pointer' }}>訪客訂單查詢</button>}
           <button onClick={() => setPage('shop')} style={{ background:'transparent', color:'var(--black)', border:'1px solid var(--black)', padding:'12px 22px', cursor:'pointer' }}>繼續購物</button>
           <button onClick={() => setPage('home')} style={{ background:'transparent', color:'var(--dark)', border:'1px solid var(--light)', padding:'12px 22px', cursor:'pointer' }}>返回首頁</button>
         </div>

@@ -12,10 +12,11 @@ import useDocumentMeta from '../hooks/useDocumentMeta.js';
 import PaymentMethodOptions from '../components/checkout/PaymentMethodOptions.jsx';
 import CourseMeetingActions from '../components/courses/CourseMeetingActions.jsx';
 import CourseEligibilityNotice from '../components/courses/CourseEligibilityNotice.jsx';
+import LineBindingPrompt, { LineBindingMessage } from '../components/account/LineBindingPrompt.jsx';
 import { COURSE_UUID } from '../domain/courseUrls.js';
 import './CoursesPage.css';
 
-export default function CourseRegistrationPage({ courseId, user, authReady }) {
+export default function CourseRegistrationPage({ courseId, user, authReady, lineBinding }) {
   useDocumentMeta({ title: '課程報名 | ECLADO', robots: 'noindex,nofollow,noarchive' });
   useEffect(() => {
     if (!authReady || user) return;
@@ -29,13 +30,13 @@ export default function CourseRegistrationPage({ courseId, user, authReady }) {
       {!authReady ? <p role="status">確認會員身分中…</p>
         : !user ? <p role="status">正在前往會員登入…</p>
           : COURSE_UUID.test(courseId)
-            ? <MemberRegistration key={`${user.uid}:${courseId}`} courseId={courseId} role={user.role} userId={user.uid} />
-            : <SlugRegistration key={`${user.uid}:${courseId}`} courseKey={courseId} user={user} />}
+            ? <MemberRegistration key={`${user.uid}:${courseId}`} courseId={courseId} role={user.role} userId={user.uid} lineBinding={lineBinding} />
+            : <SlugRegistration key={`${user.uid}:${courseId}`} courseKey={courseId} user={user} lineBinding={lineBinding} />}
     </main>
   );
 }
 
-function SlugRegistration({ courseKey, user }) {
+function SlugRegistration({ courseKey, user, lineBinding }) {
   const [result, setResult] = useState(null);
   useEffect(() => {
     let active = true;
@@ -47,10 +48,10 @@ function SlugRegistration({ courseKey, user }) {
   if (!result) return <p role="status">載入報名資料中…</p>;
   if (result.error) return <p role="alert">無法載入課程，請重新整理頁面。</p>;
   if (!result.course) return <p>找不到此課程，或課程已下架。</p>;
-  return <MemberRegistration courseId={result.course.id} role={user.role} userId={user.uid} />;
+  return <MemberRegistration courseId={result.course.id} role={user.role} userId={user.uid} lineBinding={lineBinding} />;
 }
 
-function MemberRegistration({ courseId, role, userId }) {
+function MemberRegistration({ courseId, role, userId, lineBinding }) {
   const [course, setCourse] = useState(undefined);
   const [account, setAccount] = useState(null);
   const [students, setStudents] = useState([]);
@@ -171,6 +172,9 @@ function MemberRegistration({ courseId, role, userId }) {
     reg.kind !== 'delegated' && ['active', 'pending'].includes(reg.status)));
   const hasExpired = orders.some(order => order.status === 'expired' && order.registrations.every(reg => reg.status === 'cancelled'));
   const ended = Date.parse(account?.ends_at || course?.ends_at) <= Date.now();
+  const confirmedOrderForBinding = Date.parse(course?.starts_at) > now
+    ? orders.find(order => ['paid', 'free'].includes(order.status) && order.registrations.some(reg => reg.status === 'active'))
+    : null;
   const mayRegister = course && isCourseRegistrationOpen(course, now)
     && (canDelegate || (role === 'pro' && !hasSelf));
   const paidSeats = canDelegate ? rows.filter(row => !(instructor && row.mode === 'binding' && row.binding && row.benefitFree)).length : 1;
@@ -372,6 +376,7 @@ function MemberRegistration({ courseId, role, userId }) {
       )}
       {account?.orders.length > 0 && <section className="course-registration-orders" aria-label="我的課程報名">
         <h2>我的課程報名</h2>
+        {!confirmedOrderForBinding && <LineBindingMessage binding={lineBinding} />}
         {account.zoom_url && Date.parse(account.ends_at || course?.ends_at) > Date.now() && (
           <>
             <CourseMeetingActions url={account.zoom_url} />
@@ -427,6 +432,9 @@ function MemberRegistration({ courseId, role, userId }) {
               )}
               {['pending', 'expired'].includes(order.status) && <button type="button" disabled={busy} onClick={() => refresh(order)}>查詢付款狀態</button>}
             </div>
+            {order.id === confirmedOrderForBinding?.id && (
+              <LineBindingPrompt binding={lineBinding} notification="課程提醒" />
+            )}
           </article>
         ))}
       </section>}

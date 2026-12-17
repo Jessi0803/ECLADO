@@ -7,3 +7,12 @@ export async function fetchAccountOrders(userId) {
     .eq('user_id', userId)
     .order('created_at', { ascending: false });
 }
+
+export function fetchAccountOrderStatus(userId, orderNo) {
+  return supabase
+    .from('orders')
+    .select('id, status, total, payment_amount, fulfillment_method')
+    .eq('id', orderNo)
+    .eq('user_id', userId)
+    .maybeSingle();
+}

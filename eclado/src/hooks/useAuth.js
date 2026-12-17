@@ -88,6 +88,7 @@ export default function useAuth(setPageState, pathname) {
       role,
       isPro: role === 'pro',
       uid: supabaseUser.id,
+      lineBound: Boolean(data?.line_user_id?.trim()),
       studioName: data?.studio_name || '',
       studioContactName: data?.studio_contact_name || '',
       studioPhone: data?.studio_phone || '',

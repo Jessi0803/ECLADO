@@ -53,6 +53,7 @@ import {
   isPasswordRecoveryUrl,
 } from '../services/auth.js';
 import useMemberCart from '../hooks/useMemberCart.js';
+import useLineBinding from '../hooks/useLineBinding.js';
 import { goProfessionalApply } from '../services/membership.js';
 import { pauseStorefrontAnalytics } from '../services/storefrontAnalytics.js';
 import useNoIndex from '../hooks/useNoIndex.js';
@@ -154,6 +155,7 @@ function StorefrontApp() {
     showProBanner,
     user,
   } = useAuth(setPageState, window.location.pathname);
+  const lineBinding = useLineBinding({ user, authReady, refreshUser });
   const { cart, setCart, consumeCart, cartReady, cartSyncError } = useMemberCart(user, authReady);
   const [cartOpen, setCartOpen] = useState(false);
   const includeEventCatalog = page === 'event-products'
@@ -247,8 +249,8 @@ function StorefrontApp() {
     }
     switch (page) {
       case 'home':     return <HomePage announcementVisible={isAnnouncementVisible(announcement)} setPage={setPage} onSelectProduct={product => openProduct(product, 'home')} onOpenArticle={article => openJournalArticle(article, 'home')} user={user} cart={cart} setCart={setCart} promotions={promotions} products={products} salesStats={salesStats} />;
-      case 'course-invitation': return <CourseInvitationPage user={user} authReady={authReady} />;
-      case 'course-register': return <CourseRegistrationPage courseId={courseId} user={user} authReady={authReady} />;
+      case 'course-invitation': return <CourseInvitationPage user={user} authReady={authReady} lineBinding={lineBinding} />;
+      case 'course-register': return <CourseRegistrationPage courseId={courseId} user={user} authReady={authReady} lineBinding={lineBinding} />;
       case 'courses': return <CoursesPage onOpenCourse={openCourse} memberId={user?.uid} />;
       case 'course-detail': return <CoursesPage courseId={courseId} user={authReady ? user : null} memberId={authReady ? user?.uid : null} canRegister={canRegisterForCourses(user?.role)} />;
       case 'shop':     return <ShopPage onSelectProduct={(product, shopBreadcrumb) => openProduct(product, 'shop', shopBreadcrumb)} user={user} cart={cart} setCart={setCart} promotions={promotions} products={products} memberProducts={memberProducts} memberLabel={memberShopLabel} memberStatus={memberStatus} productsStatus={productsStatus} productsError={productsError} salesStats={salesStats} />;
@@ -256,18 +258,18 @@ function StorefrontApp() {
       case 'event-products': return <EventProductsPage user={user} setCart={setCart} onSelectProduct={openEventProduct} products={eventProducts} productsStatus={eventStatus} productsError={eventErrorText} promotions={promotions} />;
       case 'event-product': return <ProductPage onSelectProduct={openProduct} cart={cart} productSlug={eventProductSlugFromPath(productLocation.path)} products={eventProducts} productsStatus={eventStatus} productsError={eventErrorText} user={user} setCart={setCart} promotions={promotions} onBack={closeEventProduct} onShop={closeEventProduct} routeBase="/events/limited" noIndex />;
       case 'cart':     return <CartPage cart={cart} setCart={setCart} setPage={setPage} user={user} promotions={promotions} onClose={() => setPage('shop')} />;
-      case 'checkout': return <CheckoutPage key={`${user?.uid || 'guest'}:${checkoutNavigation}`} checkoutPaymentOrderNo={window.history.state?.checkoutPaymentOrderNo} checkoutReplacement={window.history.state?.checkoutReplacement} cart={cart} cartReady={cartCatalogReady && (Boolean(window.history.state?.checkoutReplacement) || cart.every(item => item.nameZh && Number.isFinite(Number(item.price))))} onCartPurchased={consumeCart} setCart={setCart} setPage={setPage} user={user} promotions={promotions} products={products} />;
+      case 'checkout': return <CheckoutPage key={`${user?.uid || 'guest'}:${checkoutNavigation}`} checkoutPaymentOrderNo={window.history.state?.checkoutPaymentOrderNo} checkoutReplacement={window.history.state?.checkoutReplacement} cart={cart} cartReady={cartCatalogReady && (Boolean(window.history.state?.checkoutReplacement) || cart.every(item => item.nameZh && Number.isFinite(Number(item.price))))} onCartPurchased={consumeCart} setCart={setCart} setPage={setPage} user={user} promotions={promotions} products={products} lineBinding={lineBinding} />;
       case 'login':    return <LoginPage setPage={setPage} sessionExpired={sessionExpired} />;
       case 'pro-login': return <LoginPage setPage={setPage} sessionExpired={sessionExpired} />;
       case 'reset-password': return <ResetPasswordPage key={courseActivationReturnPath(window.location.search) ? user?.uid || 'guest' : 'reset-password'} setPage={setPage} user={user} authReady={authReady} />;
       case 'professional-apply': return <ProfessionalApplicationPage setPage={setPage} user={user} authReady={authReady} sessionExpired={sessionExpired} onSessionMissing={onSessionMissing} onUserUpdated={refreshUser} />;
-      case 'account':  return <AccountPage user={user} setPage={setPage} onSignOut={handleSignOut} onUserUpdated={refreshUser} />;
+      case 'account':  return <AccountPage user={user} setPage={setPage} onSignOut={handleSignOut} onUserUpdated={refreshUser} lineBinding={lineBinding} />;
       case 'about':    return <AboutPage />;
       case 'info':     return <InfoPage user={user} />;
       case 'journal':  return <JournalPage onOpenArticle={article => openJournalArticle(article, 'journal')} />;
       case 'journal-article': return <JournalArticlePage articleSlug={journalArticleSlug} catalogProducts={products} onBack={() => setPage('journal')} onOpenArticle={article => openJournalArticle(article, 'journal-article')} onOpenProduct={product => openProduct(product, 'journal-article')} />;
       case 'line-callback': return <LineCallbackPage />;
-      case 'payment-result': return <PaymentResultPage setPage={setPage} />;
+      case 'payment-result': return <PaymentResultPage setPage={setPage} user={user} lineBinding={lineBinding} />;
       case 'order-lookup': return <GuestOrderLookupPage setPage={setPage} />;
       case 'order-payment': return <AssistedPaymentPage />;
       case 'privacy':  return <PrivacyPage />;

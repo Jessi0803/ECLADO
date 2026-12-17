@@ -8,6 +8,7 @@ import PriceUpdateNotice from '../components/checkout/PriceUpdateNotice.jsx';
 import { removePurchasedItems } from '../services/cartStorage.js';
 import PaymentMethodOptions from '../components/checkout/PaymentMethodOptions.jsx';
 import PaymentInfo from '../components/checkout/PaymentInfo.jsx';
+import LineBindingPrompt from '../components/account/LineBindingPrompt.jsx';
 import useIsMobile from '../hooks/useIsMobile.js';
 import { isProfessionalMember, getMemberPrice, getMemberRole } from '../domain/catalog.jsx';
 import { getOrderPaymentAmounts } from '../domain/orderPaymentAmounts.js';
@@ -56,7 +57,7 @@ function rememberCheckoutOrder(orderNo) {
 }
 
 export default function CheckoutPage({ cart:storeCart, cartReady = true, checkoutPaymentOrderNo, checkoutReplacement,
-  onCartPurchased, setCart, setPage, user, promotions = [], products = [] }) {
+  onCartPurchased, setCart, setPage, user, promotions = [], products = [], lineBinding }) {
   const checkoutScope = checkoutReplacement?.originalOrderNo || '';
   const replacementCart = useMemo(() => checkoutReplacement?.items.filter(item => item.line_type !== 'gift').map(item => ({
     ...item,id:Number(item.product_id || item.id),variantId:item.variant_id || item.variantId || '',
@@ -922,6 +923,9 @@ export default function CheckoutPage({ cart:storeCart, cartReady = true, checkou
               renewing={submitting}
               total={paymentSummary?.paymentTotal ?? paymentSummary?.total ?? total}
             />
+            {paymentState === 'paid' && user?.uid && activePayment.current?.checkoutOwner === user.uid && (
+              <LineBindingPrompt binding={lineBinding} returnPath={`/payment-result?orderNo=${encodeURIComponent(orderNo)}`} />
+            )}
             {paymentError && <p role="alert" style={{ color:'#8a3c2c', fontSize:12, lineHeight:1.7 }}>{paymentError}</p>}
 
             {['error', 'initiated', 'settling', 'payment_review', 'payment_unverified'].includes(paymentState) && (
