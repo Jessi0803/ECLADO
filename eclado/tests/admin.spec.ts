@@ -3605,6 +3605,60 @@ test('手機會員管理標題與篩選列上下排列，篩選項目維持三�
   expect(Math.max(...firstRowWidths) - Math.min(...firstRowWidths)).toBeLessThan(1);
 });
 
+test('會員管理依身分與搜尋結果統計 LINE 會員和 Email 會員', async ({ page }, testInfo) => {
+  const profiles = [
+    { id:'count-consumer', role:'consumer', line_user_id:'  ' },
+    { id:'count-pro-line', role:'pro', line_user_id:'U-PRO' },
+    { id:'count-pro-email', role:'pro', line_user_id:null },
+    { id:'count-instructor', role:'instructor', line_user_id:'U-INSTRUCTOR' },
+    { id:'count-distributor', role:'distributor', email:'' },
+    { id:'count-staff', role:'staff' },
+    { id:'count-pending', role:'pending' },
+  ].map(row => ({ ...adminProfileRows[0], email:`${row.id}@example.test`, ...row }));
+  await mockAdminApis(page, {
+    profiles,
+    applications: [
+      { ...adminApplicationRows[0], id:'count-linked-application', user_id:'count-pending' },
+      { ...adminApplicationRows[0], id:'count-standalone-application', user_id:null, source:'standalone' },
+    ],
+  });
+  await page.goto('/admin');
+  await openAdminSection(page, /會員管理/);
+
+  const summary = page.locator('.members-search-result');
+  async function expectCounts(line: number, email: number, label: string) {
+    await expect(summary.getByText(`LINE 會員 ${line} 位`, { exact:true })).toBeVisible();
+    await expect(summary.getByText(`Email 會員 ${email} 位`, { exact:true })).toBeVisible();
+    await expect(summary.getByText(`共 ${line + email} 位${label}`, { exact:true })).toBeVisible();
+  }
+
+  await expectCounts(2, 5, '會員');
+  const standalone = summary.getByText('另有 1 筆尚未建立會員帳號的申請', { exact:true });
+  await expect(standalone).toBeVisible();
+  await page.getByRole('button', { name:/待審核申請/ }).click();
+  await expectCounts(0, 1, '待審核會員');
+  await expect(standalone).toBeVisible();
+
+  for (const [tab, line, email, label] of [
+    ['一般', 0, 1, '一般會員'],
+    ['師資', 1, 0, '師資'],
+    ['經銷商', 0, 1, '經銷商'],
+    ['內部人員', 0, 1, '內部人員'],
+    ['美容師', 1, 1, '美容師'],
+  ] as const) {
+    await page.getByRole('button', { name:tab, exact:true }).click();
+    await expectCounts(line, email, label);
+    await expect(standalone).toHaveCount(0);
+  }
+  await page.locator('.members-search-controls').screenshot({ path:testInfo.outputPath('member-counts.png'), scale:'css' });
+
+  const search = page.getByRole('searchbox', { name:'搜尋會員' });
+  await search.fill('count-pro-line@');
+  await expectCounts(1, 0, '美容師');
+  await search.fill('count-consumer@');
+  await expectCounts(0, 0, '美容師');
+});
+
 test('會員管理可依會員與美容師申請資料搜尋，並與類型篩選共用', async ({ page }) => {
   await mockAdminApis(page, {
     profiles: [
@@ -3645,7 +3699,7 @@ test('會員管理可依會員與美容師申請資料搜尋，並與類型篩�
   await search.fill('amy@');
   await expect(page.getByText('王小美', { exact: true })).toBeVisible();
   await expect(page.getByText('陳美玲', { exact: true })).toHaveCount(0);
-  await expect(page.getByText('找到 1 位會員')).toBeVisible();
+  await expect(page.getByText('共 1 位會員', { exact:true })).toBeVisible();
 
   await search.fill('0988765');
   await expect(page.getByText('陳美玲', { exact: true })).toBeVisible();

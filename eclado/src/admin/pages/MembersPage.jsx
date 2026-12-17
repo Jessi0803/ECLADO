@@ -11,6 +11,7 @@ import ProfessionalQuarterSection from '../components/ProfessionalQuarterSection
 import DistributorContractSection from '../components/DistributorContractSection.jsx';
 import { supabase } from '../../services/supabase.js';
 import { PROFESSIONAL_CERTIFICATE_BUCKET } from '../../services/professionalApplications.js';
+import { MEMBER_TIERS } from '../../domain/catalog.jsx';
 
 const APP_STATUS_LABEL = { pending: '待審核', approved: '已核准', rejected: '已拒絕' };
 const APP_SOURCE_LABEL = { registration: '註冊申請', upgrade: '事後申請', standalone: '表單申請' };
@@ -181,6 +182,12 @@ export default function Members({
     });
   }, [applications, filter, members, searchQuery]);
 
+  const filteredMembers = filtered.filter(member => !String(member.id).startsWith('app:'));
+  const lineMemberCount = filteredMembers.filter(member => member.lineUserId?.trim()).length;
+  const emailMemberCount = filteredMembers.length - lineMemberCount;
+  const applicationOnlyCount = filtered.length - filteredMembers.length;
+  const memberCountLabel = filter === 'app_pending' ? '待審核會員' : MEMBER_TIERS[filter]?.label || '會員';
+
   const memberOrders = selected
     ? orders.filter(order => orderBelongsToMember(order, selected.id))
     : [];
@@ -297,9 +304,14 @@ export default function Members({
               <button type="button" aria-label="清除會員搜尋" onClick={() => setSearchQuery('')}>清除</button>
             )}
           </div>
-          <span className="members-search-result" aria-live="polite">
-            {searchQuery.trim() ? `找到 ${filtered.length} 位會員` : `共 ${filtered.length} 位會員`}
-          </span>
+          <div className="members-search-result" aria-live="polite" aria-atomic="true">
+            <div className="members-search-counts">
+              <span>LINE 會員 {lineMemberCount} 位</span>
+              <span>Email 會員 {emailMemberCount} 位</span>
+              <span>共 {filteredMembers.length} 位{memberCountLabel}</span>
+            </div>
+            {applicationOnlyCount > 0 && <div>另有 {applicationOnlyCount} 筆尚未建立會員帳號的申請</div>}
+          </div>
         </div>
 
         {applicationsError && (
