@@ -63,3 +63,29 @@
 .product-cost-report-times { margin-top: 4px; color: var(--mid); font-size: 11px; line-height: 1.5; }
 
 .product-cost-report .product-cost-estimate-note { margin: 0; }
+.product-cost-report td[data-label="品項"] { overflow-wrap: anywhere; line-height: 1.5; }
+.product-cost-pending-table td[data-label="預估單位成本"] small {
+  display: block; margin-top: 4px; color: var(--mid); font-size: 10px; line-height: 1.5;
+}
+.product-cost-pending-table .product-cost-approval-row td { background: var(--off); }
+.product-cost-approval .procurement-form-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.product-cost-approval .procurement-form-grid input { background: var(--white); }
+.product-cost-approval .procurement-error { margin: 12px 0 0; }
+.product-cost-approval .procurement-header-actions { margin-top: 12px; }
+.product-cost-approval .procurement-header-actions p { margin-inline-end: auto; color: var(--mid); line-height: 1.5; }
+
+@media (max-width: 900px) {
+  .product-cost-pending-table tbody { gap: 0; }
+  .product-cost-pending-table tbody + tbody { margin-top: 12px; }
+  .product-cost-report td[data-label="品項"] { grid-column: 1 / -1; }
+  .product-cost-pending-expanded > tr:first-child { border-bottom: 0 !important; box-shadow: none; }
+  .product-cost-pending-table .product-cost-approval-row {
+    padding: 12px 14px; background: var(--off) !important; box-shadow: none;
+  }
+  .product-cost-pending-table .product-cost-approval-row td[colspan] { padding: 0 !important; }
+}
+
+@media (max-width: 700px) {
+  .product-cost-approval .procurement-form-grid { grid-template-columns: minmax(0, 1fr); }
+  .product-cost-approval .procurement-header-actions p { flex-basis: 100%; }
+}

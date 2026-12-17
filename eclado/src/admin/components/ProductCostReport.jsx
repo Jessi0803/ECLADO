@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useId, useRef, useState } from 'react';
 import { supabase } from '../../services/supabase.js';
 
 const taipeiTime = new Intl.DateTimeFormat('zh-TW', { timeZone: 'Asia/Taipei', dateStyle: 'medium', timeStyle: 'short' });
@@ -11,6 +11,11 @@ const PENDING_REASONS = {
 };
 const amount = value => currency.format(Number(value ?? 0));
 
+function itemLabel(item) {
+  const name = item.product_name || `第 ${item.line_index + 1} 項`;
+  return [name, item.product_size].filter(Boolean).join(' · ') + (item.kind === 'return' ? '（退貨）' : '');
+}
+
 export default function ProductCostReport({ from, to, canApprove }) {
   const [revision, setRevision] = useState(0);
   const [summary, setSummary] = useState(null);
@@ -20,11 +25,24 @@ export default function ProductCostReport({ from, to, canApprove }) {
   const [approvalError, setApprovalError] = useState('');
   const [approving, setApproving] = useState(false);
   const [notice, setNotice] = useState('');
+  const approvalId = useId();
+  const approvalTrigger = useRef(null);
 
-  function openApproval(item) {
+  function toggleApproval(item, trigger) {
+    if (approving || loading) return;
+    if (approval?.item.entry_id === item.entry_id) {
+      setApproval(null);
+      return;
+    }
+    approvalTrigger.current = trigger;
     setApproval({ item, cost: String(item.suggested_unit_cost_twd ?? ''), evidence: '' });
     setApprovalError('');
     setNotice('');
+  }
+
+  function cancelApproval() {
+    approvalTrigger.current?.focus();
+    setApproval(null);
   }
 
   async function approve(event) {
@@ -39,6 +57,7 @@ export default function ProductCostReport({ from, to, canApprove }) {
       if (failure) throw failure;
       setApproval(null);
       setNotice('已採用估列成本。');
+      setLoading(true);
       setRevision(current => current + 1);
     } catch (failure) {
       setApprovalError(failure.message || '無法核准估列。');
@@ -67,7 +86,7 @@ export default function ProductCostReport({ from, to, canApprove }) {
       {loading && <p className="admin-message" role="status">載入營運成本中…</p>}
       {!loading && error && <div className="procurement-error" role="alert">{error}</div>}
       {!loading && summary && !summary.started_at && <p className="procurement-form-card">尚未建立期初成本。</p>}
-      {!loading && summary?.started_at && (
+      {summary?.started_at && (
         <section className="procurement-section-card" aria-label="已售產品成本">
           <div className="analytics-section-header product-cost-report-heading">
             <div className="analytics-section-copy">
@@ -97,67 +116,71 @@ export default function ProductCostReport({ from, to, canApprove }) {
             <details className="procurement-receiving-progress">
               <summary>查看成本待確認明細（最多 50 筆）</summary>
               <div className="table-scroll">
-                <table className="responsive-admin-table procurement-items-table">
+                <table className="responsive-admin-table procurement-items-table product-cost-pending-table">
                   <thead><tr><th>訂單</th><th>品項</th><th>數量</th><th>原因</th><th>預估單位成本</th>{canApprove && <th>操作</th>}</tr></thead>
-                  <tbody>{summary.pending_items.map((item, index) => (
-                    <tr key={`${item.order_id}-${item.line_index}-${item.kind}-${item.reason}-${index}`}>
-                      <td data-label="訂單">{item.order_id}</td>
-                      <td data-label="品項">第 {item.line_index + 1} 項{item.kind === 'return' ? '（退貨）' : ''}</td>
-                      <td data-label="數量">{item.quantity} 件</td>
-                      <td data-label="原因">{PENDING_REASONS[item.reason] || '待確認'}</td>
-                      <td data-label="預估單位成本">
-                        {item.suggested_unit_cost_twd != null ? <>
-                          {unitCurrency.format(item.suggested_unit_cost_twd)}
-                          <small>參考入庫單 #{item.reference_receipt_no} · {item.reference_received_on}</small>
-                        </> : '—'}
-                      </td>
-                      {canApprove && <td data-label="操作">{item.can_estimate && (
-                        <button className="admin-secondary-btn" type="button" disabled={approving}
-                          onClick={() => openApproval(item)}>核准估列</button>
-                      )}</td>}
-                    </tr>
-                  ))}</tbody>
+                  {summary.pending_items.map((item, index) => {
+                    const expanded = canApprove && item.can_estimate && approval?.item.entry_id === item.entry_id;
+                    return (
+                      <tbody key={item.entry_id ?? `${item.order_id}-${item.line_index}-${item.kind}-${index}`}
+                        className={expanded ? 'product-cost-pending-expanded' : undefined}>
+                        <tr>
+                          <td data-label="訂單">{item.order_id}</td>
+                          <td data-label="品項">{itemLabel(item)}</td>
+                          <td data-label="數量">{item.quantity} 件</td>
+                          <td data-label="原因">{PENDING_REASONS[item.reason] || '待確認'}</td>
+                          <td data-label="預估單位成本">
+                            {item.suggested_unit_cost_twd != null ? <>
+                              {unitCurrency.format(item.suggested_unit_cost_twd)}
+                              <small>參考入庫單 #{item.reference_receipt_no} · {item.reference_received_on}</small>
+                            </> : '—'}
+                          </td>
+                          {canApprove && <td data-label="操作">{item.can_estimate && (
+                            <button className="admin-secondary-btn" type="button" disabled={approving || loading}
+                              aria-expanded={expanded} aria-controls={expanded ? approvalId : undefined}
+                              onClick={event => toggleApproval(item, event.currentTarget)}>
+                              {expanded ? '收合估列' : '核准估列'}
+                            </button>
+                          )}</td>}
+                        </tr>
+                        {expanded && <tr className="product-cost-approval-row">
+                          <td colSpan={6}>
+                            <form id={approvalId} className="product-cost-approval" aria-label="核准估列成本" onSubmit={approve}>
+                              <div className="procurement-form-grid">
+                                <label>台幣單位成本
+                                  <input type="number" required min="0" step="0.000001" value={approval.cost} disabled={approving}
+                                    onChange={event => setApproval({ ...approval, cost: event.target.value })} />
+                                </label>
+                                <label>核准依據（選填）
+                                  <input maxLength={500} value={approval.evidence} disabled={approving}
+                                    onChange={event => setApproval({ ...approval, evidence: event.target.value })} />
+                                </label>
+                              </div>
+                              {approvalError && <p role="alert" className="procurement-error">{approvalError}</p>}
+                              <div className="procurement-header-actions">
+                                <p>本次納入報表 {approval.cost === '' ? '—' : amount(Number(approval.cost) * item.quantity)}</p>
+                                <button type="button" className="admin-secondary-btn" disabled={approving} onClick={cancelApproval}>取消</button>
+                                <button type="submit" className="admin-primary-btn" disabled={approving}>{approving ? '核准中…' : '確認核准估列'}</button>
+                              </div>
+                            </form>
+                          </td>
+                        </tr>}
+                      </tbody>
+                    );
+                  })}
                 </table>
               </div>
             </details>
-          )}
-          {approval && (
-            <form className="procurement-form-card" aria-label="核准估列成本" onSubmit={approve}>
-              <div className="procurement-section-heading">
-                <div>
-                  <h2>核准估列成本</h2>
-                  <p>{approval.item.order_id} · 第 {approval.item.line_index + 1} 項 · {approval.item.quantity} 件</p>
-                  {approval.item.reference_receipt_no && <p>參考入庫單 #{approval.item.reference_receipt_no}
-                    {' · '}{approval.item.reference_received_on} · 每件 {unitCurrency.format(approval.item.suggested_unit_cost_twd)}</p>}
-                </div>
-              </div>
-              <div className="procurement-form-grid">
-                <label>台幣單位成本
-                  <input type="number" required min="0" step="0.000001" value={approval.cost} disabled={approving}
-                    onChange={event => setApproval({ ...approval, cost: event.target.value })} />
-                </label>
-                <label>核准依據（選填）
-                  <input maxLength={500} value={approval.evidence} disabled={approving}
-                    onChange={event => setApproval({ ...approval, evidence: event.target.value })} />
-                </label>
-              </div>
-              {approvalError && <p role="alert" className="procurement-error">{approvalError}</p>}
-              <div className="procurement-header-actions" style={{ marginTop: 12 }}>
-                <p>本次納入報表 {approval.cost === '' ? '—' : amount(Number(approval.cost) * approval.item.quantity)}</p>
-                <button type="button" className="admin-secondary-btn" disabled={approving} onClick={() => setApproval(null)}>取消</button>
-                <button className="admin-primary-btn" disabled={approving}>{approving ? '核准中…' : '確認核准估列'}</button>
-              </div>
-            </form>
           )}
           {summary.approved_items?.length > 0 && (
             <details className="procurement-receiving-progress">
               <summary>已採用估列（最多 50 筆）</summary>
               <div className="table-scroll">
                 <table className="responsive-admin-table procurement-items-table">
-                  <thead><tr><th>訂單</th><th>估列金額</th><th>核准依據</th><th>參考入庫單</th><th>核准時間</th></tr></thead>
+                  <thead><tr><th>訂單</th><th>品項</th><th>估列金額</th><th>核准依據</th><th>參考入庫單</th><th>核准時間</th></tr></thead>
                   <tbody>{summary.approved_items.map(item => (
                     <tr key={item.entry_id}>
-                      <td data-label="訂單">{item.order_id} · 第 {item.line_index + 1} 項</td>
+                      <td data-label="訂單">{item.order_id}</td>
+                      <td data-label="品項">{itemLabel(item)}</td>
                       <td data-label="估列金額">{amount(item.unit_cost_twd * item.quantity)}（{item.quantity} 件）</td>
                       <td data-label="核准依據">{item.evidence || '—'}</td>
                       <td data-label="參考入庫單">{item.reference_receipt_no ? `#${item.reference_receipt_no}` : '—'}</td>

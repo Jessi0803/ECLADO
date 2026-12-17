@@ -46,7 +46,7 @@ test('FIFO uses whole fulfillment lines, preserves shortages, and handles openin
         shipped_at timestamptz, items jsonb);
       create table public.order_inventory_allocations (
         order_id text, item_index integer, product_variant_id bigint, stock_deducted_qty integer, state text,
-        line_type text, backorder_qty integer, unique(order_id,item_index)
+        line_type text, backorder_qty integer, product_name text, variant_name text, unique(order_id,item_index)
       );
       create table public.inventory_receipts (id uuid primary key, receipt_no bigint, posted_at timestamptz, received_on date);
       create table public.inventory_receipt_items (receipt_id uuid, variant_id bigint, quantity integer, unit_cost_twd numeric);
@@ -105,14 +105,14 @@ test('FIFO uses whole fulfillment lines, preserves shortages, and handles openin
         ('22222222-2222-4222-8222-222222222222',101,2,150);
       insert into public.orders values
         ('S1','shipped','delivery','online','2020-01-15 02:00Z','[{"variant_id":"101","qty":4},{"variant_id":"101","qty":7,"line_type":"gift"}]'),
-        ('S2','shipped','delivery','online','2020-01-15 03:00Z','[{"variant_id":"101","qty":3}]'),
-        ('P1','picked_up','onsite_pickup','admin_assisted',null,'[{"qty":1}]'),
+        ('S2','shipped','delivery','online','2020-01-15 03:00Z','[{"qty":1,"line_type":"gift","name":"贈品"},{"variant_id":"101","qty":3,"nameZh":" 下單時的測試品 ","name":"Original","size":"120ml"}]'),
+        ('P1','picked_up','onsite_pickup','admin_assisted',null,'[{"qty":1,"name":" "}]'),
         ('PENDING','ready_for_pickup','onsite_pickup','online',null,'[{"variant_id":"101","qty":2}]');
       insert into public.audit_logs values
         ('orders','P1','2020-01-15 03:30Z','{"status":"ready_for_pickup"}','{"status":"picked_up"}'),
         ('orders','S1','2020-01-15 02:15Z','{"status":"shipped"}','{"status":"shipped"}');
       insert into public.order_inventory_allocations values
-        ('S2',0,101,1,'partial','merchandise',2), ('P1',0,102,1,'allocated','merchandise',0);
+        ('S2',1,101,1,'partial','merchandise',2), ('P1',0,102,1,'allocated','merchandise',0);
       insert into public.inventory_count_sessions values ('33333333-3333-4333-8333-333333333333','completed','2020-01-15 04:30Z');
       insert into public.inventory_count_items values (1,'33333333-3333-4333-8333-333333333333',101,'sale',1);
     `);
@@ -131,7 +131,7 @@ test('FIFO uses whole fulfillment lines, preserves shortages, and handles openin
     `);
     assert.deepEqual(entries.map(row => [row.order_id,row.line_index,row.quantity,row.unit_cost_twd,row.reason]), [
       ['P1',0,1,null,'unknown_cost'], ['S1',0,2,'100',null], ['S1',0,1,'110',null], ['S1',0,1,'130',null],
-      ['S2',0,1,'130',null], ['S2',0,2,null,'layer_shortage'],
+      ['S2',1,1,'130',null], ['S2',1,2,null,'layer_shortage'],
     ]);
     const report = await summary();
     assert.equal(report.shipment_cost, 570);
@@ -141,10 +141,19 @@ test('FIFO uses whole fulfillment lines, preserves shortages, and handles openin
     assert.equal(report.pending_items.length, 2);
     assert.equal(report.processed_through, '2020-01-15T05:00:00+00:00');
     const shortage = report.pending_items.find(item => item.order_id === 'S2');
+    assert.equal(shortage.line_index, 1);
+    assert.equal(shortage.product_name, '下單時的測試品');
+    assert.equal(shortage.product_size, '120ml');
     assert.equal(shortage.reference_receipt_no, '1');
     assert.equal(shortage.suggested_unit_cost_twd, 130); // Ignore the later receipt at 150.
     const unknown = report.pending_items.find(item => item.order_id === 'P1');
+    assert.equal(unknown.product_name, '測試品');
+    assert.equal(unknown.product_size, '200ml');
     assert.equal(unknown.suggested_unit_cost_twd, null);
+    await db.exec("update public.order_inventory_allocations set product_name = '配置時的測試品', variant_name = '220ml' where order_id = 'P1'");
+    const allocated = (await summary()).pending_items.find(item => item.order_id === 'P1');
+    assert.equal(allocated.product_name, '配置時的測試品');
+    assert.equal(allocated.product_size, '220ml');
     const originalEntries = await query('select * from product_cost_entries order by id');
     const originalLayers = await query('select * from product_cost_layers order by id');
     const originalStock = await query('select id, stock from product_variants order by id');
@@ -160,6 +169,8 @@ test('FIFO uses whole fulfillment lines, preserves shortages, and handles openin
     assert.equal(approved.shipment_cost, 834.25);
     assert.equal(approved.estimated_cost, 264.25);
     assert.equal(approved.pending_quantity, 1);
+    assert.equal(approved.approved_items[0].product_name, '下單時的測試品');
+    assert.equal(approved.approved_items[0].product_size, '120ml');
     assert.equal(approved.approved_items[0].reference_receipt_no, '1');
     assert.equal(approved.approved_items[0].evidence, '');
     await db.exec('reset role');

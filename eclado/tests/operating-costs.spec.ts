@@ -18,13 +18,25 @@ test('營業分析提供成本待確認及估列核准，側欄只有一個入�
     return route.fulfill({ json: { startDate: p_start_date, endDate: p_end_date, daily: [], productSales: [], memberRevenue: [] } });
   });
   let approved = false;
+  let approvalAttempts = 0;
   await page.route('**/rest/v1/rpc/approve_product_cost_estimate', route => {
     expect(route.request().postDataJSON()).toEqual({
       p_entry_id: '5', p_unit_cost_twd: '130', p_evidence: '',
     });
+    if (++approvalAttempts === 1) return route.fulfill({ status: 400, json: { message: '核准暫時失敗' } });
     approved = true;
     return route.fulfill({ json: null });
   });
+  const namedItem = { product_name: '深層保濕修護精華液專業護理組', product_size: '30ml' };
+  const firstItem = {
+    ...namedItem, order_id: 'DEMO-SHIPMENT', line_index: 0, kind: 'shipment', variant_id: 101,
+    reason: 'layer_shortage', quantity: 2, entry_id: '5', can_estimate: true,
+    suggested_unit_cost_twd: 130, reference_receipt_no: '4', reference_received_on: '2026-10-09',
+  };
+  const secondItem = {
+    order_id: 'DEMO-LEGACY', line_index: 2, kind: 'shipment', variant_id: 102,
+    reason: 'unknown_cost', quantity: 1, entry_id: '6', can_estimate: true,
+  };
   await page.route('**/rest/v1/rpc/get_product_cost_summary', route => {
     const request = route.request().postDataJSON();
     costQueries.push(request);
@@ -33,12 +45,10 @@ test('營業分析提供成本待確認及估列核准，側欄只有一個入�
     return route.fulfill({ json: {
       started_at: '2026-11-10T01:00:00Z', processed_through: '2026-11-10T06:00:00Z',
       shipment_cost: approved ? 830 : 570, return_cost: 130, estimated_cost: approved ? 260 : 0,
-      pending_quantity: approved ? 0 : 2, pending_orders: approved ? 0 : 1,
-      shortage_quantity: approved ? 0 : 2, unknown_quantity: 0,
-      pending_items: approved ? [] : [{ order_id: 'DEMO-SHIPMENT', line_index: 0, kind: 'shipment',
-        variant_id: 101, reason: 'layer_shortage', quantity: 2, entry_id: '5', can_estimate: true,
-        suggested_unit_cost_twd: 130, reference_receipt_no: '4', reference_received_on: '2026-10-09' }],
-      approved_items: approved ? [{ order_id: 'DEMO-SHIPMENT', line_index: 0, quantity: 2,
+      pending_quantity: approved ? 1 : 3, pending_orders: approved ? 1 : 2,
+      shortage_quantity: approved ? 0 : 2, unknown_quantity: 1,
+      pending_items: approved ? [secondItem] : [firstItem, secondItem],
+      approved_items: approved ? [{ ...namedItem, order_id: 'DEMO-SHIPMENT', line_index: 0, quantity: 2,
         entry_id: '5', unit_cost_twd: 130, evidence: '', reference_receipt_no: '4',
         approved_at: '2026-11-10T06:00:00Z' }] : [],
     } });
@@ -58,7 +68,7 @@ test('營業分析提供成本待確認及估列核准，側欄只有一個入�
   });
   await expect(sectionHeadings).toHaveText(['營業額趨勢', '已售產品成本', '商品銷售排行']);
   await expect(report.getByText(/440\.00/)).toBeVisible();
-  await expect(report.getByText('1 張訂單、2 件成本待確認，其中 2 件成本層不足。')).toBeVisible();
+  await expect(report.getByText('2 張訂單、3 件成本待確認，其中 2 件成本層不足、1 件缺少單位成本。')).toBeVisible();
   await page.getByLabel('開始日期').fill('2026-10-09');
   await page.getByLabel('結束日期').fill('2026-10-12');
   await page.getByRole('button', { name: '查詢', exact: true }).click();
@@ -66,12 +76,28 @@ test('營業分析提供成本待確認及估列核准，側欄只有一個入�
   await expect(report.getByText(/440\.00/)).toBeVisible();
   await report.getByText('查看成本待確認明細（最多 50 筆）').click();
   const pending = report.getByRole('row').filter({ hasText: 'DEMO-SHIPMENT' });
-  await expect(pending).toContainText('成本層不足');
+  const legacy = report.getByRole('row').filter({ hasText: 'DEMO-LEGACY' });
+  const inlineForm = (row: typeof pending) =>
+    row.locator('xpath=following-sibling::tr[1]').getByRole('form', { name: '核准估列成本' });
+  await expect(pending).toContainText(`${namedItem.product_name} · ${namedItem.product_size}`);
+  await expect(legacy).toContainText('第 3 項');
   await pending.getByRole('button', { name: '核准估列' }).click();
-  await expect(report.getByLabel('台幣單位成本')).toHaveValue('130');
-  await expect(report.getByLabel('核准依據（選填）')).toHaveValue('');
-  await report.getByRole('button', { name: '確認核准估列' }).click();
+  await expect(pending.getByRole('button', { name: '收合估列' })).toHaveAttribute('aria-expanded', 'true');
+  await expect(inlineForm(pending).getByLabel('台幣單位成本')).toHaveValue('130');
+  await expect(inlineForm(pending).getByLabel('核准依據（選填）')).toHaveValue('');
+  await legacy.getByRole('button', { name: '核准估列' }).click();
+  await expect(inlineForm(pending)).toHaveCount(0);
+  await expect(inlineForm(legacy).getByLabel('台幣單位成本')).toHaveValue('');
+  await inlineForm(legacy).getByRole('button', { name: '取消' }).click();
+  await expect(legacy.getByRole('button', { name: '核准估列' })).toBeFocused();
+  await pending.getByRole('button', { name: '核准估列' }).click();
+  const submit = inlineForm(pending).getByRole('button', { name: '確認核准估列' });
+  await submit.click();
+  await expect(inlineForm(pending).getByRole('alert')).toHaveText('核准暫時失敗');
+  await submit.click();
   await expect(report.getByText(/700\.00/)).toBeVisible();
+  await expect(legacy).toBeVisible();
   await report.getByText('已採用估列（最多 50 筆）').click();
-  await expect(report.getByRole('row').filter({ hasText: 'DEMO-SHIPMENT' })).toContainText('260.00');
+  await expect(pending).toContainText('260.00');
+  await expect(pending).toContainText(namedItem.product_name);
 });

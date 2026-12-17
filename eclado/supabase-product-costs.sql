@@ -491,6 +491,36 @@ begin
       where event.kind in ('shipment','return')
         and event.occurred_at >= (p_from::timestamp at time zone 'Asia/Taipei')
         and event.occurred_at < ((p_to + 1)::timestamp at time zone 'Asia/Taipei')
+    ), pending as (
+      select event_key, occurred_at, order_id, line_index, kind, variant_id, entry_id::text as entry_id,
+        coalesce(reason, 'processing') as reason, coalesce(entry_quantity, abs(quantity)) as quantity,
+        coalesce(kind = 'shipment' and variant_id is not null and reason in ('layer_shortage','unknown_cost'), false) as can_estimate
+      from period where processed_at is null or reason is not null
+      order by occurred_at, order_id, line_index, period.entry_id limit 50
+    ), approved as (
+      select event_key, variant_id, entry_id::text, order_id, line_index, entry_quantity as quantity, entry_cost as unit_cost_twd,
+        approval_evidence as evidence, approved_at, reference_receipt_no::text
+      from period where approved_at is not null order by approved_at desc, period.entry_id limit 50
+    ), detail_lines as (
+      select event_key, order_id, line_index, variant_id from pending
+      union
+      select event_key, order_id, line_index, variant_id from approved
+    ), item_labels as (
+      select detail.event_key,
+        coalesce(nullif(btrim(saved.item->>'nameZh'), ''), nullif(btrim(saved.item->>'name_zh'), ''),
+          nullif(btrim(saved.item->>'name'), ''), nullif(btrim(allocation.product_name), ''),
+          nullif(btrim(product.name_zh), ''), nullif(btrim(product.name), '')) as product_name,
+        coalesce(nullif(btrim(saved.item->>'size'), ''), nullif(btrim(saved.item->>'variantSize'), ''),
+          nullif(btrim(saved.item->>'variant_name'), ''), nullif(btrim(allocation.variant_name), ''),
+          nullif(btrim(variant.size), '')) as product_size
+      from detail_lines detail
+      left join public.orders orders on orders.id = detail.order_id
+      left join lateral (select orders.items -> detail.line_index as item) saved on true
+      left join public.order_inventory_allocations allocation on allocation.order_id = detail.order_id
+        and allocation.item_index = detail.line_index and allocation.line_type = 'merchandise'
+        and (detail.variant_id is null or allocation.product_variant_id = detail.variant_id)
+      left join public.product_variants variant on variant.id = detail.variant_id
+      left join public.products product on product.id = variant.product_id
     )
     select jsonb_build_object(
       'started_at', cutoff.started_at,
@@ -505,28 +535,20 @@ begin
       'shortage_quantity', coalesce(sum(entry_quantity) filter (where reason = 'layer_shortage'),0),
       'unknown_quantity', coalesce(sum(entry_quantity) filter (where reason = 'unknown_cost'),0),
       'pending_items', coalesce((
-        select jsonb_agg(to_jsonb(issue) order by issue.occurred_at, issue.order_id, issue.line_index, issue.entry_id)
-        from (
-          select pending.*, ref.receipt_no::text as reference_receipt_no, ref.received_on as reference_received_on,
-            ref.unit_cost_twd as suggested_unit_cost_twd
-          from (
-            select occurred_at, order_id, line_index, kind, variant_id, entry_id::text as entry_id,
-              coalesce(reason, 'processing') as reason, coalesce(entry_quantity, abs(quantity)) as quantity,
-              coalesce(kind = 'shipment' and variant_id is not null and reason in ('layer_shortage','unknown_cost'), false) as can_estimate
-            from period where processed_at is null or reason is not null
-            order by occurred_at, order_id, line_index, period.entry_id limit 50
-          ) pending
-          left join lateral public.product_cost_estimate_reference(pending.variant_id, pending.occurred_at) ref
-            on pending.can_estimate
-        ) issue
+        select jsonb_agg((to_jsonb(pending) - 'event_key') || jsonb_build_object(
+          'product_name', label.product_name, 'product_size', label.product_size,
+          'reference_receipt_no', ref.receipt_no::text, 'reference_received_on', ref.received_on,
+          'suggested_unit_cost_twd', ref.unit_cost_twd)
+          order by pending.occurred_at, pending.order_id, pending.line_index, pending.entry_id)
+        from pending join item_labels label using (event_key)
+        left join lateral public.product_cost_estimate_reference(pending.variant_id, pending.occurred_at) ref
+          on pending.can_estimate
       ), '[]'),
       'approved_items', coalesce((
-        select jsonb_agg(to_jsonb(approved) order by approved.approved_at desc, approved.entry_id)
-        from (
-          select entry_id::text, order_id, line_index, entry_quantity as quantity, entry_cost as unit_cost_twd,
-            approval_evidence as evidence, approved_at, reference_receipt_no::text
-          from period where approved_at is not null order by approved_at desc, period.entry_id limit 50
-        ) approved
+        select jsonb_agg((to_jsonb(approved) - 'event_key' - 'variant_id') || jsonb_build_object(
+          'product_name', label.product_name, 'product_size', label.product_size)
+          order by approved.approved_at desc, approved.entry_id)
+        from approved join item_labels label using (event_key)
       ), '[]')
     )
     from period
