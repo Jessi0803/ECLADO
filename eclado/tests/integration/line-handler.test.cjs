@@ -586,7 +586,7 @@ test('LINE 綁定回到原頁面，驗證目前會員後才更新同一筆資料
 
   const chrome = await startBinding('/account', 'Mozilla/5.0 (iPhone) AppleWebKit/605.1.15 CriOS/143.0.0.0 Mobile/15E148 Safari/604.1');
   const chromeParams = new URL(chrome.jsonBody.authorizeUrl).searchParams;
-  assert.equal(chromeParams.get('disable_auto_login'), 'true');
+  assert.equal(chromeParams.has('disable_auto_login'), false);
   const differentBrowser = createRes();
   await lineCallback({ query: { state: chromeParams.get('state'), code: 'line-code' }, headers: {} }, differentBrowser);
   assert.equal(differentBrowser.redirectedTo, 'https://ecladotaiwan.com/account?lineBinding=expired');
