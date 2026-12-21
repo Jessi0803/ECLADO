@@ -1,7 +1,7 @@
 import React from 'react';
 import useIsMobile from '../hooks/useIsMobile.js';
 import useDocumentMeta from '../hooks/useDocumentMeta.js';
-import { OFFICIAL_LINE_ID } from '../config/officialLine.mjs';
+import { CONTACT_EMAIL, OFFICIAL_LINE_ID } from '../config/officialContact.json';
 import { isStorefrontAnalyticsEnabled } from '../services/storefrontAnalytics.js';
 
 // ─── PRIVACY PAGE ────────────────────────────────────────────────────────────
@@ -93,7 +93,7 @@ export default function PrivacyPage() {
       content: `如對本隱私權政策有任何疑問，請透過以下方式與我們聯繫：
 
 • LINE 官方帳號：${OFFICIAL_LINE_ID}
-• 電子郵件：service@ecladotaiwan.com
+• 電子郵件：${CONTACT_EMAIL}
 • 本政策最後更新日期：${analyticsEnabled ? '2026 年 12 月' : '2026 年 5 月'}`,
     },
   ];

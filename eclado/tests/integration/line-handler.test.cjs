@@ -365,6 +365,7 @@ test('LINE push 會送出出貨通知', async () => {
       assert.equal(body.messages[0].type, 'text');
       assert.match(body.messages[0].text, /訂單編號：ORDER-001/);
       assert.match(body.messages[0].text, /托運單號：SF123456789/);
+      assert.ok(body.messages[0].text.split('\n').includes('https://lin.ee/5RLUjni'));
       return jsonResponse(200, { ok: true });
     }
 

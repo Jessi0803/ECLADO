@@ -1,5 +1,6 @@
 const { isHistoricalOrder } = require('./_historical-order.js');
 const { requireNotificationAuthorization } = require('./_notification-auth.js');
+const { OFFICIAL_LINE_URL } = require('../src/config/officialContact.json');
 
 // 批次出貨會帶 orderIds：一則通知涵蓋同批次的多張訂單。
 function formatOrderIds(orderId, orderIds) {
@@ -37,6 +38,7 @@ function buildMessage({ type = 'shipment', orderId, orderIds, tracking, total })
     trackingUrl,
     '',
     '如有訂單相關問題，請透過 ECLADO 官方 LINE 聯繫客服，感謝您的支持。',
+    OFFICIAL_LINE_URL,
   ].filter(l => l !== null).join('\n');
 }
 

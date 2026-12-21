@@ -401,6 +401,14 @@ test('聯絡我們與隱私權由前台 SPA 路由呈現', async ({ page }) => {
   await expect(page.getByRole('heading', { name: '隱私權政策' })).toBeVisible();
   await expect(page.getByText('LINE 官方帳號（@ecladotaiwan）')).toBeVisible();
   await expect(page.getByText('LINE 官方帳號：@ecladotaiwan')).toBeVisible();
+  await expect(page.getByText('電子郵件：ecladotaiwan@gmail.com')).toBeVisible();
+});
+
+test('購物說明的退款問答連到官方 LINE 客服', async ({ page }) => {
+  await page.goto('/info');
+  await page.getByRole('button', { name: '常見問題' }).click();
+  await expect(page.getByText('商品可以退款嗎？')).toBeVisible();
+  await expect(page.getByRole('link', { name: '官方 LINE 聯繫客服' })).toHaveAttribute('href', 'https://lin.ee/5RLUjni');
 });
 
 test('LINE 登入結帳回來後會回到結帳頁', async ({ page }) => {
@@ -1577,6 +1585,7 @@ test('結帳建立付款單但不寫入真實訂單或真金流', async ({ page 
   await expect(page.getByText('8071234567890123')).toBeVisible();
   await expect(page.getByText('2026/08/19 23:59 前')).toBeVisible();
   await expect(page.getByText('請於期限前完成轉帳，逾期後訂單將自動取消。')).toBeVisible();
+  await expect(page.getByRole('link', { name: '官方 LINE 聯繫客服' })).toHaveAttribute('href', 'https://lin.ee/5RLUjni');
 });
 
 test('專業會員公司發票帶入預設值並以本次修改內容保存訂單快照', async ({ page }) => {

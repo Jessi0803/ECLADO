@@ -2,6 +2,7 @@ const { isHistoricalOrder } = require('./_historical-order.js');
 const DEFAULT_FROM = 'ECLADO <service@ecladotaiwan.com>';
 const { requireNotificationAuthorization } = require('./_notification-auth.js');
 const { buildBrandedEmailHtml } = require('./_email-template.js');
+const { OFFICIAL_LINE_URL } = require('../src/config/officialContact.json');
 
 function currency(value) {
   return Number.isFinite(Number(value)) ? `NT$ ${Number(value).toLocaleString('zh-TW')}` : '';
@@ -134,6 +135,7 @@ module.exports = async function handler(req, res) {
   }
 
   const message = buildEmail({ type, orderId, orderIds, total, tracking, memberName, lookupCode, lookupUrl, paymentDueAt });
+  const lineCta = type === 'shipment' ? { ctaUrl: OFFICIAL_LINE_URL, ctaLabel: '開啟 LINE 客服' } : undefined;
   const response = await fetch('https://api.resend.com/emails', {
     method: 'POST',
     headers: {
@@ -145,8 +147,8 @@ module.exports = async function handler(req, res) {
       from,
       to: [email],
       subject: message.subject,
-      text: message.text,
-      html: buildBrandedEmailHtml(message.text),
+      text: lineCta ? `${message.text}\n\n官方 LINE：${OFFICIAL_LINE_URL}` : message.text,
+      html: buildBrandedEmailHtml(message.text, lineCta),
     }),
   });
 

@@ -194,6 +194,8 @@ test('order email sends shipment notice with tracking link', async () => {
     assert.match(body.subject, /訂單已出貨/);
     assert.match(body.text, /托運單號：SF111222333/);
     assert.match(body.text, /https:\/\/htm\.sf-express\.com\/tw\/tc\//);
+    assert.match(body.text, /官方 LINE：https:\/\/lin\.ee\/5RLUjni/);
+    assert.match(body.html, /<a href="https:\/\/lin\.ee\/5RLUjni"[^>]*>開啟 LINE 客服<\/a>/);
     return jsonResponse(200, { id: 'email_shipped_001' });
   };
 

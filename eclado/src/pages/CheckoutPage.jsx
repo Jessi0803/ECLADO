@@ -36,6 +36,7 @@ import { getCheckoutRequest, prepareCheckoutRequest, clearCheckoutRequest, isDef
 import '../components/account/InstructorRewards.css';
 import {getMyRewardCredit} from '../services/instructorRewards.js';
 import { PAYMENT_ENABLED } from '../config/runtime.js';
+import { OFFICIAL_LINE_URL } from '../config/officialContact.json';
 import { formatShoppingCreditDate } from '../domain/shoppingCredit.js';
 import { getMyShoppingCredit } from '../services/shoppingCredit.js';
 import { getMyAppendableShippingGroup } from '../services/shippingGroups.js';
@@ -963,7 +964,7 @@ export default function CheckoutPage({ cart:storeCart, cartReady = true, checkou
 
             <p style={{ fontSize:12, color:'var(--dark)', lineHeight:1.8, textAlign:'center' }}>
               請依所選方式完成付款，付款確認後將更新訂單狀態。<br />
-              如需協助，歡迎透過官方 LINE 聯繫客服。
+              如需協助，歡迎透過<a href={OFFICIAL_LINE_URL} target="_blank" rel="noopener noreferrer" style={{ color:'inherit', textDecoration:'underline', textUnderlineOffset:2 }}>官方 LINE 聯繫客服</a>。
             </p>
 
             <div style={{ display:'flex', gap:12, flexWrap:'wrap' }}>

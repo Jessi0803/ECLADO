@@ -2,7 +2,7 @@ import { useFulfillmentDisplay } from '../../hooks/useStorefrontDisplay.jsx';
 import React, { useEffect, useRef, useState } from 'react';
 import { seriesDisplayName } from '../../app/navigation.js';
 import useIsMobile from '../../hooks/useIsMobile.js';
-import { OFFICIAL_LINE_URL } from '../../config/officialLine.mjs';
+import { OFFICIAL_LINE_URL } from '../../config/officialContact.json';
 import PromotionLabel from './PromotionLabel.jsx';
 import ProductImage from './ProductImage.jsx';
 import ProductDescriptionImages from './ProductDescriptionImages.jsx';

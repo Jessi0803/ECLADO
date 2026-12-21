@@ -6,6 +6,7 @@ import {
 } from '../app/infoNavigation.js';
 import { getProfessionalShoppingNotice } from '../domain/memberShopping.js';
 import useDocumentMeta from '../hooks/useDocumentMeta.js';
+import { OFFICIAL_LINE_URL } from '../config/officialContact.json';
 
 // ─── INFO PAGE ────────────────────────────────────────────────────────────────
 export default function InfoPage({ user }) {
@@ -73,7 +74,13 @@ export default function InfoPage({ user }) {
       { q:'如何成為美容師會員？', a:'請先完成一般會員註冊並登入，再前往「美容師申請」頁面填寫資料送出。審核通過後即可享有院線商品購買資格與專業折扣。' },
       { q:'院線商品跟客裝商品有什麼差別？', a:'院線商品需要專業操作技術，僅開放給認證美容師會員購買；客裝商品則適合一般消費者在家自行保養使用。' },
       { q:'如何查詢訂單狀態？', a:'登入會員後可在「我的訂單」查詢所有訂單狀態。下單及出貨時系統也會自動發送 LINE 通知。' },
-      { q:'商品可以退款嗎？', a:'商品未拆封且在 7 天內，如有品質問題可申請退款。請透過 LINE 聯繫客服處理。' },
+      {
+        q:'商品可以退款嗎？',
+        a:<>
+          商品未拆封且在 7 天內，如有品質問題可申請退款。請透過
+          <a href={OFFICIAL_LINE_URL} target="_blank" rel="noopener noreferrer" style={{ color:'inherit', textDecoration:'underline', textUnderlineOffset:2 }}>官方 LINE 聯繫客服</a>處理。
+        </>,
+      },
     ]},
   };
   useEffect(() => {

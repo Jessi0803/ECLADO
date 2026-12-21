@@ -1,7 +1,7 @@
 import React from 'react';
 import useIsMobile from '../hooks/useIsMobile.js';
 import useDocumentMeta from '../hooks/useDocumentMeta.js';
-import { OFFICIAL_LINE_URL } from '../config/officialLine.mjs';
+import { CONTACT_EMAIL, OFFICIAL_LINE_URL } from '../config/officialContact.json';
 
 // ─── CONTACT PAGE ────────────────────────────────────────────────────────────
 export default function ContactPage() {
@@ -14,9 +14,9 @@ export default function ContactPage() {
   const channels = [
     {
       name: '電子郵件',
-      description: 'ecladotaiwan@gmail.com',
+      description: CONTACT_EMAIL,
       action: '發送郵件 →',
-      href: 'mailto:ecladotaiwan@gmail.com',
+      href: `mailto:${CONTACT_EMAIL}`,
     },
     {
       name: 'LINE 官方帳號',
