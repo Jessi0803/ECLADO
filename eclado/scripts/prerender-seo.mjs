@@ -5,6 +5,7 @@ import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import sharp from 'sharp';
 import { createServer } from 'vite';
+import { OFFICIAL_LINE_URL } from '../src/config/officialLine.mjs';
 
 const require = createRequire(import.meta.url);
 const {
@@ -77,7 +78,7 @@ await writeRoute('/about', {
 
 const informationalPages = [
   ['/info', '購物說明｜ECLADO Taiwan', '查看 ECLADO Taiwan 付款、運送、退換貨與常見問題等購物說明。', '購物說明', '<h2>退換貨說明</h2><p>未拆封商品依相關規定提供猶豫期；個人衛生用品拆封後不適用。商品瑕疵請聯絡客服協助。</p><h2>運送方式</h2><p>訂單依商品庫存與每週出貨排程安排配送。</p><h2>付款說明</h2><p>網站提供線上付款，實際可用方式以結帳頁顯示為準。</p>'],
-  ['/contact', '聯絡我們｜ECLADO Taiwan', '聯絡 ECLADO Taiwan，洽詢產品、訂單、售後服務與合作需求。', '聯絡我們', '<p>產品諮詢、訂單問題、售後服務與合作需求，歡迎透過 LINE 官方帳號或電子郵件與我們聯繫。</p><p><a href="mailto:ecladotaiwan@gmail.com">ecladotaiwan@gmail.com</a></p><p><a href="https://lin.ee/5RLUjni">LINE 官方帳號</a></p>'],
+  ['/contact', '聯絡我們｜ECLADO Taiwan', '聯絡 ECLADO Taiwan，洽詢產品、訂單、售後服務與合作需求。', '聯絡我們', `<p>產品諮詢、訂單問題、售後服務與合作需求，歡迎透過 LINE 官方帳號或電子郵件與我們聯繫。</p><p><a href="mailto:ecladotaiwan@gmail.com">ecladotaiwan@gmail.com</a></p><p><a href="${OFFICIAL_LINE_URL}">LINE 官方帳號</a></p>`],
   ['/privacy', '隱私權政策｜ECLADO Taiwan', 'ECLADO Taiwan 隱私權政策，說明個人資料蒐集、使用、保存及使用者權利。', '隱私權政策', '<p>本政策說明 ECLADO Taiwan 蒐集個人資料的目的、使用方式、第三方服務、保存期限、安全措施及使用者依法享有的權利。</p><h2>資料使用與保護</h2><p>資料僅於會員、訂單、配送、付款、服務通知及法令要求的必要範圍內使用，並採取存取控制與加密傳輸等保護措施。</p>'],
 ];
 for (const [route, title, description, heading, content] of informationalPages) {

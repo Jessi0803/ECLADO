@@ -394,10 +394,13 @@ test('聯絡我們與隱私權由前台 SPA 路由呈現', async ({ page }) => {
   await page.goto('/contact');
   await expect(page).toHaveURL(/\/contact$/);
   await expect(page.getByRole('heading', { name: '聯絡我們' })).toBeVisible();
+  await expect(page.getByRole('link', { name: /LINE 官方帳號/ })).toHaveAttribute('href', 'https://lin.ee/5RLUjni');
 
   await page.goto('/privacy');
   await expect(page).toHaveURL(/\/privacy$/);
   await expect(page.getByRole('heading', { name: '隱私權政策' })).toBeVisible();
+  await expect(page.getByText('LINE 官方帳號（@ecladotaiwan）')).toBeVisible();
+  await expect(page.getByText('LINE 官方帳號：@ecladotaiwan')).toBeVisible();
 });
 
 test('LINE 登入結帳回來後會回到結帳頁', async ({ page }) => {
@@ -437,7 +440,9 @@ test('商城瀏覽、商品詳情、一般會員價格與院線商品限制', as
   await expect(page).toHaveURL(/\/products\/nk-cell-activator$/);
   await expect(page.getByText('院線專業商品')).toBeVisible();
   await expect(page.getByText('院線專業集中護理')).toBeVisible();
-  await expect(page.getByText('私訊 LINE 官方詢問')).toBeVisible();
+  const lineLink = page.getByRole('link', { name: '私訊 LINE 官方詢問' });
+  await expect(lineLink).toBeVisible();
+  await expect(lineLink).toHaveAttribute('href', 'https://lin.ee/5RLUjni');
   await expect(page.getByRole('button', { name: /加入購物車/ })).toHaveCount(0);
 });
 

@@ -2,6 +2,7 @@ import { useFulfillmentDisplay } from '../../hooks/useStorefrontDisplay.jsx';
 import React, { useEffect, useRef, useState } from 'react';
 import { seriesDisplayName } from '../../app/navigation.js';
 import useIsMobile from '../../hooks/useIsMobile.js';
+import { OFFICIAL_LINE_URL } from '../../config/officialLine.mjs';
 import PromotionLabel from './PromotionLabel.jsx';
 import ProductImage from './ProductImage.jsx';
 import ProductDescriptionImages from './ProductDescriptionImages.jsx';
@@ -189,7 +190,7 @@ export default function ProductDetail({ product, shopBreadcrumb, user, onAdd, on
                 <p style={{ fontSize:14, color:'var(--dark)', lineHeight:1.85, marginBottom:20 }}>
                   若您想了解使用方式或購買資格，歡迎私訊 LINE 官方帳號詢問。
                 </p>
-                <a href="https://line.me/ti/p/@ecladotw" target="_blank" rel="noopener noreferrer"
+                <a href={OFFICIAL_LINE_URL} target="_blank" rel="noopener noreferrer"
                   style={{ display:'inline-flex', alignItems:'center', gap:10, background:'#00B900', color:'var(--white)', padding:'13px 26px', fontSize:13, letterSpacing:'0.06em', fontFamily:'var(--font-body)', fontWeight:500, textDecoration:'none' }}>
                   <svg width="20" height="20" viewBox="0 0 20 20" fill="white"><path d="M10 2C5.6 2 2 5.1 2 8.8c0 2.5 1.6 4.7 4 5.9l-.5 2 2.3-1.2c.7.2 1.4.3 2.2.3 4.4 0 8-3.1 8-6.8C18 5.1 14.4 2 10 2z"/></svg>
                   私訊 LINE 官方詢問

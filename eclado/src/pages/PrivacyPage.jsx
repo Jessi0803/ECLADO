@@ -1,6 +1,7 @@
 import React from 'react';
 import useIsMobile from '../hooks/useIsMobile.js';
 import useDocumentMeta from '../hooks/useDocumentMeta.js';
+import { OFFICIAL_LINE_ID } from '../config/officialLine.mjs';
 import { isStorefrontAnalyticsEnabled } from '../services/storefrontAnalytics.js';
 
 // ─── PRIVACY PAGE ────────────────────────────────────────────────────────────
@@ -77,7 +78,7 @@ export default function PrivacyPage() {
 • 請求停止蒐集、處理或利用
 • 請求刪除
 
-如欲行使上述權利，請透過 LINE 官方帳號（@ecladotw）或電子郵件提出申請，本公司將於 15 個工作日內回覆。`,
+如欲行使上述權利，請透過 LINE 官方帳號（${OFFICIAL_LINE_ID}）或電子郵件提出申請，本公司將於 15 個工作日內回覆。`,
     },
     {
       title: '八、Cookie 政策',
@@ -91,7 +92,7 @@ export default function PrivacyPage() {
       title: '十、聯絡我們',
       content: `如對本隱私權政策有任何疑問，請透過以下方式與我們聯繫：
 
-• LINE 官方帳號：@ecladotw
+• LINE 官方帳號：${OFFICIAL_LINE_ID}
 • 電子郵件：service@ecladotaiwan.com
 • 本政策最後更新日期：${analyticsEnabled ? '2026 年 12 月' : '2026 年 5 月'}`,
     },

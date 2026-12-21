@@ -1,6 +1,7 @@
 import React from 'react';
 import useIsMobile from '../hooks/useIsMobile.js';
 import useDocumentMeta from '../hooks/useDocumentMeta.js';
+import { OFFICIAL_LINE_URL } from '../config/officialLine.mjs';
 
 // ─── CONTACT PAGE ────────────────────────────────────────────────────────────
 export default function ContactPage() {
@@ -21,7 +22,7 @@ export default function ContactPage() {
       name: 'LINE 官方帳號',
       description: '選購建議、訂單查詢與售後服務，歡迎透過 LINE 聯繫。',
       action: '開啟 LINE →',
-      href: 'https://lin.ee/5RLUjni',
+      href: OFFICIAL_LINE_URL,
     },
     {
       name: 'Instagram',
