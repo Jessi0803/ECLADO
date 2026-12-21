@@ -2702,6 +2702,22 @@ test('會員專區顯示可用購物金並以收合明細呈現公開異動原�
   await expect(panel.getByRole('button', { name: '載入更多' })).toHaveCount(0);
 });
 
+test('購物金通知連結登入後回到會員專區購物金區塊', async ({ page }) => {
+  const member = authUser('member@example.com');
+  await mockEcladoApis(page, { signInUser: member, profiles: [profile('consumer')] });
+
+  await page.goto('/account#shopping-credit');
+  await expect(page.getByText('請先登入會員後查看購物金。')).toBeVisible();
+  await page.getByRole('button', { name: '前往登入' }).click();
+  await page.locator('form input[type="email"]').fill(member.email);
+  await page.locator('form input[type="password"]').fill('test-password');
+  await page.locator('form').getByRole('button', { name: '登入', exact: true }).click();
+
+  await expect(page).toHaveURL(/\/account#shopping-credit$/);
+  await expect(page.getByRole('region', { name: '購物金' })).toHaveAttribute('id', 'shopping-credit');
+  await expect(page.getByRole('region', { name: '購物金' })).toBeInViewport();
+});
+
 test('師資會員專區顯示以資格期間裁切的自然季採購統計', async ({ page }) => {
   await mockEcladoApis(page, {
     authUser: authUser('instructor@example.com'),

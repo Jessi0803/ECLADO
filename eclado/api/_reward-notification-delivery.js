@@ -2,10 +2,40 @@ const { coursePaymentReminderMessage, imagePathPattern, getCourseNoticeImages } 
 const { buildBrandedEmailHtml } = require('./_email-template.js');
 const { instructorStudentNoticeMessage } = require('./_instructor-student-notice.js');
 
+const SHOPPING_CREDIT_CTA = { ctaUrl: 'https://ecladotaiwan.com/account#shopping-credit', ctaLabel: '查看購物金' };
+
 const money = value => {
   if (!Number.isSafeInteger(Number(value)) || Number(value) < 0) throw new Error('Invalid notice amount');
   return `NT$ ${Number(value).toLocaleString('zh-TW')}`;
 };
+function shoppingCreditNoticeMessage(payload, line) {
+  if (payload.template_version !== 1) throw new Error('Unsupported shopping credit notice template');
+  const amount = money(payload.amount);
+  let title = `您的 ${amount} 購物金已入帳`;
+  let lineTitle = `購物金已入帳 ${amount}`;
+  let detail = '';
+  let body = `您好，ECLADO 已發放 ${amount} 購物金至您的會員帳戶。`;
+  if (payload.source === 'course' || payload.source === 'course_delegated') {
+    title = `${amount} 課程購物金已入帳`;
+    lineTitle = `課程購物金已入帳 ${amount}`;
+    const course = payload.course_name ? `「${payload.course_name}」` : '課程';
+    detail = payload.course_name || '';
+    const registration = payload.source === 'course_delegated' ? '代為報名' : '報名';
+    body = `您好，您${registration}的${course}已結束。本次課程回饋 ${amount} 已存入您的會員帳戶。`;
+  } else if (payload.source === 'shipping') {
+    title = `${amount} 運費已退回為購物金`;
+    lineTitle = `運費已退回購物金 ${amount}`;
+    detail = payload.order_id ? `首筆訂單編號：${payload.order_id}` : '';
+    const order = payload.order_id ? `首筆訂單（編號 ${payload.order_id}）` : '首筆訂單';
+    body = `您好，您的合併出貨訂單已達免運門檻。${order}已支付的 ${amount} 運費，已退回至您的購物金帳戶。`;
+  }
+  const balance = `您目前共有 ${money(payload.available_balance)} 購物金，可以在下次購物時使用。祝您購物愉快！`;
+  const expiry = payload.expires_on
+    ? `本筆購物金可使用至 ${payload.expires_on.replaceAll('-', '/')}（台灣時間，含當日）。`
+    : '本筆購物金無使用期限。';
+  const lines = line ? [lineTitle, detail].filter(Boolean) : [body];
+  return { subject: `ECLADO｜${title}`, text: [...lines, '', balance, expiry].join('\n') };
+}
 function rewardNoticeMessage(payload, audience) {
   if (payload.template_version !== undefined && payload.template_version !== 1) throw new Error('Unsupported notice template version');
   const at = new Date(payload.at);
@@ -54,10 +84,12 @@ async function deliverRewardNotice(job, { env = process.env, fetchImpl = fetch, 
   if (!credential && line) return { result: 'line_unavailable' };
   if (!credential || (!line && !job.from && !env.ORDER_EMAIL_FROM)) return { result: 'configuration' };
   let message;
+  const cta = job.payload.kind === 'shopping_credit' ? SHOPPING_CREDIT_CTA : null;
   switch (job.payload.kind) {
     case 'course_payment': message = coursePaymentReminderMessage(job.payload, env.COURSE_STOREFRONT_ORIGIN); break;
     case 'course': message = (await import('./_course-notice-content.mjs')).courseNoticeMessage(job.payload); break;
     case 'instructor_student': message = instructorStudentNoticeMessage(job.payload, job.audience); break;
+    case 'shopping_credit': message = shoppingCreditNoticeMessage(job.payload, line); break;
     default: message = rewardNoticeMessage(job.payload, job.audience);
   }
   const linkify = job.payload.kind === 'course' && (job.payload.after_class === true || job.payload.full_message === true || job.payload.without_zoom === true || job.payload.title);
@@ -78,11 +110,12 @@ async function deliverRewardNotice(job, { env = process.env, fetchImpl = fetch, 
     }
     if (!images) return { result: line ? 'line_unavailable' : 'permanent' };
   }
+  const text = cta ? `${message.text}\n\n${cta.ctaLabel}：${cta.ctaUrl}` : message.text;
   const body = line
-    ? { to: job.target, messages: [{ type: 'text', text: message.text }, ...images] }
+    ? { to: job.target, messages: [{ type: 'text', text }, ...images] }
     : {
-      from: job.from || env.ORDER_EMAIL_FROM, to: [job.target], ...message,
-      html: buildBrandedEmailHtml(message.text, { linkify, inlineImageIds: images.map(image => image.content_id) }),
+      from: job.from || env.ORDER_EMAIL_FROM, to: [job.target], subject: message.subject, text,
+      html: buildBrandedEmailHtml(message.text, { ...cta, linkify, inlineImageIds: images.map(image => image.content_id) }),
       ...(images.length ? { attachments: images } : {}),
     };
   const controller = new AbortController();

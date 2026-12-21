@@ -1,5 +1,5 @@
 import { formatShoppingCreditDate } from '../../domain/shoppingCredit.js';
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { getMyShoppingCredit } from '../../services/shoppingCredit.js';
 
 const EVENT_LABELS = Object.freeze({
@@ -58,11 +58,18 @@ function dateTime(value) {
 }
 
 export default function ShoppingCreditPanel({ userId, isMobile }) {
+  const section = useRef(null);
   const [credit, setCredit] = useState(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
   const [expanded, setExpanded] = useState(false);
   const [visibleCount, setVisibleCount] = useState(10);
+
+  useEffect(() => {
+    if (window.location.hash !== '#shopping-credit') return undefined;
+    const frame = requestAnimationFrame(() => section.current?.scrollIntoView({ block: 'start' }));
+    return () => cancelAnimationFrame(frame);
+  }, []);
 
   useEffect(() => {
     if (!userId) return undefined;
@@ -93,7 +100,7 @@ export default function ShoppingCreditPanel({ userId, isMobile }) {
   const visibleEntries = entries.slice(0, visibleCount);
 
   return (
-    <section aria-label="購物金" style={{ border:'1px solid var(--light)', padding:isMobile ? 18 : 24, marginBottom:32 }}>
+    <section id="shopping-credit" ref={section} aria-label="購物金" style={{ border:'1px solid var(--light)', padding:isMobile ? 18 : 24, marginBottom:32, scrollMarginTop:84 }}>
       <div style={{ display:'flex', justifyContent:'space-between', alignItems:'center', gap:16 }}>
         <div>
           <div style={{ fontSize:12, letterSpacing:'0.12em', color:'var(--dark)', marginBottom:8 }}>購物金</div>

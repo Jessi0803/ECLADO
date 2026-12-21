@@ -48,6 +48,7 @@ test('professional free shipping applies at NT$10,000 after discounts and refund
     const migration = read('supabase-professional-free-shipping-threshold.sql');
     await db.exec(migration);
     await db.exec(migration);
+    await db.exec(read('supabase-shopping-credit-notifications.sql'));
     assert.equal((await one('select public.automatic_price_allocation_enabled() as enabled')).enabled, true);
     assert.equal((await one(`select public.quote_order_pricing_allocation_base($1,'delivery')
       #>> '{pricing_snapshot,shipping_rule,professional_free_shipping_threshold}' as threshold`, [JSON.stringify(item)])).threshold, '10000');
@@ -103,5 +104,8 @@ test('professional free shipping applies at NT$10,000 after discounts and refund
     const refund = await one(`select count(*)::int as count,sum(amount)::int as amount from public.shopping_credit_ledger
       where reason_code='shipping_refund' and metadata->>'shipping_group_id'=$1`, [groupId]);
     assert.deepEqual(refund, { count: 1, amount: 120 });
+    const notifications = await one(`select count(*)::int as count, min(entry.order_id) as order_id
+      from public.shopping_credit_notifications notice join public.shopping_credit_ledger entry on entry.id = notice.ledger_id`);
+    assert.deepEqual(notifications, { count: 1, order_id: 'SHIPPING-FIRST' });
   });
 });

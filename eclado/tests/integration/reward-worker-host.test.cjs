@@ -43,6 +43,61 @@ test('host: scheduled dispatch opts into the course credit RPC without altering 
  assert.equal(result.accepted, 0);
 });
 
+test('host: shopping credit uses the approved LINE copy and branded Email', async () => {
+ const lineId = '10000000-0000-4000-8000-000000000003';
+ const token = '10000000-0000-4000-8000-000000000004';
+ const copy = '您目前共有 NT$ 1,500 購物金，可以在下次購物時使用。祝您購物愉快！';
+ const payload = {kind:'shopping_credit', template_version:1, source:'course_delegated', course_name:'半微米<課程>',
+  amount:1000, available_balance:1500, expires_on:'2027-04-14'};
+ const jobs = [{...payload}, {...payload, source:'shipping', amount:120, expires_on:null, order_id:'ORIGINAL-ORDER'},
+  {...payload, source:'manual', expires_on:null}];
+ const results = [];
+ const report = await run({action:'dispatch', source:{...source, SHOPPING_CREDIT_NOTIFICATIONS_ENABLED:'true',
+  LINE_CHANNEL_ACCESS_TOKEN:'mock-line'}, fetchImpl:async (url, options) => {
+  const body = JSON.parse(options.body);
+  if (url.endsWith('/claim_reward_notifications')) return Response.json([]);
+  if (url.endsWith('/claim_shopping_credit_notification')) {
+   assert.deepEqual(body, {p_line_available:true, p_email_from:'sender@example.test'});
+   const next = jobs.shift();
+   if (!next) return Response.json(null);
+   const line = next.source === 'course_delegated';
+   const id = line ? lineId : `20000000-0000-4000-8000-00000000000${jobs.length}`;
+   return Response.json({id, key:id, lease_token:token, channel:line ? 'line' : 'email',
+    target:line ? 'mock-line-user' : 'member@example.test', payload:next});
+  }
+  if (url === 'https://api.line.me/v2/bot/message/push') {
+   assert.equal(options.headers['X-Line-Retry-Key'], lineId);
+   assert.equal(body.to, 'mock-line-user');
+   assert.ok(body.messages[0].text.startsWith('課程購物金已入帳 NT$ 1,000\n半微米<課程>'));
+   assert.ok(body.messages[0].text.includes(copy));
+   assert.match(body.messages[0].text, /2027\/04\/14（台灣時間，含當日）/);
+   assert.match(body.messages[0].text, /查看購物金：https:\/\/ecladotaiwan\.com\/account#shopping-credit/);
+   return Response.json({});
+  }
+  if (url === 'https://api.resend.com/emails') {
+   assert.deepEqual(body.to, ['member@example.test']);
+   assert.ok(body.text.includes(copy));
+   assert.match(body.html, /href="https:\/\/ecladotaiwan\.com\/account#shopping-credit"[^>]*>查看購物金/);
+   assert.match(body.text, /本筆購物金無使用期限/);
+   if (body.subject.includes('運費')) {
+    assert.equal(body.subject, 'ECLADO｜NT$ 120 運費已退回為購物金');
+    assert.match(body.text, /首筆訂單（編號 ORIGINAL-ORDER）/);
+   } else {
+    assert.equal(body.subject, 'ECLADO｜您的 NT$ 1,000 購物金已入帳');
+    assert.match(body.text, /ECLADO 已發放 NT\$ 1,000 購物金/);
+   }
+   return Response.json({id:'mock-message'});
+  }
+  assert.ok(url.endsWith('/complete_shopping_credit_notification'));
+  assert.equal(body.p_token, token);
+  assert.equal(body.p_result, 'accepted');
+  results.push(body.p_result);
+  return Response.json(true);
+ }});
+ assert.deepEqual(results, ['accepted','accepted','accepted']);
+ assert.deepEqual(report.shoppingCreditNotifications, {checked:3, accepted:3});
+});
+
 test('host: course dispatch sends the payer a single reminder and records provider acceptance', async () => {
  const enabled = {...source, COURSE_NOTIFICATIONS_ENABLED:'true', LINE_CHANNEL_ACCESS_TOKEN:'mock-line'};
  const id = '10000000-0000-4000-8000-000000000001';

@@ -1,6 +1,7 @@
 import { courseIdFromPath, eventProductSlugFromPath } from './routes.js';
 
 export const COURSE_LINE_RETURN_KEY = 'eclado_course_line_return';
+export const SHOPPING_CREDIT_ACCOUNT_PATH = '/account#shopping-credit';
 
 export function courseRegistrationReturnPath(path) {
   if (typeof path === 'string' && /^\/course-invitation\?invite=[a-f0-9]{32}$/.test(path)) return path;
@@ -11,6 +12,7 @@ export function courseRegistrationReturnPath(path) {
 export function loginReturnPath(path) {
   const coursePath = courseRegistrationReturnPath(path);
   if (coursePath) return coursePath;
+  if (path === SHOPPING_CREDIT_ACCOUNT_PATH) return path;
   if (path === '/shop/member' || path === '/shop/member/') return '/shop/member';
   if (path === '/events/limited' || path === '/events/limited/') return '/events/limited';
   const slug = eventProductSlugFromPath(path);

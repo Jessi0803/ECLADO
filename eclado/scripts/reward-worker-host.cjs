@@ -1,8 +1,8 @@
 // Host adapter only: no HTTP listener, dotenv, bank secrets, or new financial logic.
 const crypto=require('node:crypto');
-const {dispatchRewards,dispatchCourseNotifications}=require('../api/reward-notification-worker')._private;
+const {dispatchRewards,dispatchCourseNotifications,dispatchShoppingCreditNotifications}=require('../api/reward-notification-worker')._private;
 const {isCourseNoticeStorageRequest}=require('../api/_course-notice.js');
-const ALLOWED=['SUPABASE_URL','SUPABASE_SERVICE_ROLE_KEY','SUPABASE_SERVICE_KEY','LINE_CHANNEL_ACCESS_TOKEN','RESEND_API_KEY','ORDER_EMAIL_FROM','REWARD_NOTIFICATION_ADMIN_EMAILS','INSTRUCTOR_STUDENT_NOTIFICATIONS_ENABLED','COURSE_SHOPPING_CREDIT_ENABLED','SHOPPING_CREDIT_EXPIRATION_ENABLED','COURSE_NOTIFICATIONS_ENABLED','COURSE_STOREFRONT_ORIGIN','COURSE_PAYMENT_REMINDERS_ENABLED'];
+const ALLOWED=['SUPABASE_URL','SUPABASE_SERVICE_ROLE_KEY','SUPABASE_SERVICE_KEY','LINE_CHANNEL_ACCESS_TOKEN','RESEND_API_KEY','ORDER_EMAIL_FROM','REWARD_NOTIFICATION_ADMIN_EMAILS','INSTRUCTOR_STUDENT_NOTIFICATIONS_ENABLED','COURSE_SHOPPING_CREDIT_ENABLED','SHOPPING_CREDIT_EXPIRATION_ENABLED','SHOPPING_CREDIT_NOTIFICATIONS_ENABLED','COURSE_NOTIFICATIONS_ENABLED','COURSE_STOREFRONT_ORIGIN','COURSE_PAYMENT_REMINDERS_ENABLED'];
 function configuration(source){
  if(source.REWARD_BANK_ENCRYPTION_KEYS||source.REWARD_BANK_ACTIVE_KEY_ID)throw Error('bank_keys_forbidden');
  const env=Object.fromEntries(ALLOWED.filter(k=>source[k]).map(k=>[k,source[k]]));
@@ -33,6 +33,11 @@ async function run({action,source=process.env,fetchImpl=fetch,at=new Date(),runK
  if (courseCreditEnabled) rpcNames.add('grant_finished_course_shopping_credit');
  const creditExpirationEnabled = action === 'dispatch' && env.SHOPPING_CREDIT_EXPIRATION_ENABLED === 'true';
  if (creditExpirationEnabled) rpcNames.add('expire_shopping_credit');
+ const creditNotificationsEnabled = action === 'dispatch' && env.SHOPPING_CREDIT_NOTIFICATIONS_ENABLED === 'true';
+ if (creditNotificationsEnabled) {
+  rpcNames.add('claim_shopping_credit_notification');
+  rpcNames.add('complete_shopping_credit_notification');
+ }
  const courseNotificationsEnabled = action === 'dispatch' && env.COURSE_NOTIFICATIONS_ENABLED === 'true';
  if (courseNotificationsEnabled) {
   rpcNames.add('claim_course_notification');
@@ -53,6 +58,10 @@ async function run({action,source=process.env,fetchImpl=fetch,at=new Date(),runK
   if (courseCreditEnabled) tasks.push(grantCourseShoppingCredit(env, restrictedFetch, rpcRoot).then(courseCredit => ({courseCredit})));
   if (creditExpirationEnabled) {
    tasks.push(expireShoppingCredit(env, restrictedFetch, rpcRoot).then(shoppingCreditExpiration => ({shoppingCreditExpiration})));
+  }
+  if (creditNotificationsEnabled) {
+   tasks.push(dispatchShoppingCreditNotifications({env, fetchImpl:restrictedFetch})
+    .then(shoppingCreditNotifications => ({shoppingCreditNotifications})));
   }
   if (courseNotificationsEnabled) {
    tasks.push(dispatchCourseNotifications({env, fetchImpl:restrictedFetch}).then(courseNotifications => ({courseNotifications})));

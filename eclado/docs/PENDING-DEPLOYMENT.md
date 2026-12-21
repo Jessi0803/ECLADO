@@ -1,5 +1,11 @@
 # 待部署項目
 
+## 購物金入帳通知
+
+1. 在購物金帳本、購物金效期與課程報名 migrations 之後套用 `supabase-shopping-credit-notifications.sql`。從套用後的新發放開始排入通知。
+2. 部署更新後的前台及既有 reward worker 的 `scripts/reward-worker-host.cjs`、`api/reward-notification-worker.js` 和 `api/_reward-notification-delivery.js`，再於 worker 開啟 `SHOPPING_CREDIT_NOTIFICATIONS_ENABLED=true`。沿用原有 LINE、Resend 憑證和 dispatch timer。
+3. 在測試環境核對後台發放、課後回饋及合併出貨退款。LINE 成功受理後即完成通知。未綁定或 LINE 首次明確拒絕時走 Email。送達狀態未確認時沿用同一發送識別重試，避免重複通知。
+
 ## 專業會員免運門檻調整為 NT$10,000
 
 在同一次發布中，先執行 `supabase-professional-free-shipping-threshold.sql`，接著部署對應的前端。重建環境時，將此 migration 排在既有計價、合併出貨、後台代建單與訂單明細的 migrations 之後。

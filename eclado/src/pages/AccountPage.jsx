@@ -38,6 +38,7 @@ import useCourseHistory from '../hooks/useCourseHistory.js';
 
 import MyCoursesPanel from '../components/account/MyCoursesPanel.jsx';
 import LineBindingPrompt, { LineBindingMessage } from '../components/account/LineBindingPrompt.jsx';
+import { SHOPPING_CREDIT_ACCOUNT_PATH } from '../app/authSession.js';
 
 export default function AccountPage({ user, setPage, onSignOut, onUserUpdated, lineBinding }) {
   const isMobile = useIsMobile();
@@ -411,6 +412,7 @@ export default function AccountPage({ user, setPage, onSignOut, onUserUpdated, l
   }, [user?.uid, user?.role]);
 
   if (!user) {
+    const isShoppingCreditLink = window.location.pathname + window.location.hash === SHOPPING_CREDIT_ACCOUNT_PATH;
     return (
       <div style={{ minHeight:'100vh', padding:'120px 24px 80px', background:'var(--white)' }}>
         <div style={{ maxWidth:720, margin:'0 auto', textAlign:'center' }}>
@@ -418,9 +420,12 @@ export default function AccountPage({ user, setPage, onSignOut, onUserUpdated, l
           <p style={{ fontSize:14, color:'var(--dark)', lineHeight:1.8, marginBottom:28 }}>
             {lineBinding?.returned
               ? '這次 LINE 綁定未完成。請在此瀏覽器用原本的 Email 會員帳號登入，再到會員中心重新綁定。'
-              : '請先登入會員後查看訂單紀錄。'}
+              : `請先登入會員後查看${isShoppingCreditLink ? '購物金' : '訂單紀錄'}。`}
           </p>
-          <button onClick={() => setPage('login')} style={{ background:'var(--black)', color:'var(--white)', border:'none', padding:'14px 30px', fontSize:12, letterSpacing:'0.12em', cursor:'pointer', fontFamily:'var(--font-body)' }}>
+          <button onClick={() => {
+            if (isShoppingCreditLink) window.location.assign(`/login?next=${encodeURIComponent(SHOPPING_CREDIT_ACCOUNT_PATH)}`);
+            else setPage('login');
+          }} style={{ background:'var(--black)', color:'var(--white)', border:'none', padding:'14px 30px', fontSize:12, letterSpacing:'0.12em', cursor:'pointer', fontFamily:'var(--font-body)' }}>
             {lineBinding?.returned ? '以 Email 登入' : '前往登入'}
           </button>
         </div>

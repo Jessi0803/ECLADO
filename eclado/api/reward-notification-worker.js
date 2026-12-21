@@ -38,23 +38,34 @@ async function dispatchRewards({ env = process.env, fetchImpl = fetch, limit = 5
   }
   return { checked: results.length, accepted: results.filter(r => r.result === 'accepted' && r.stored).length };
 }
-async function dispatchCourseNotifications({ env, fetchImpl, paymentReminders = false }) {
+async function dispatchMemberNotices({ env, fetchImpl, claim, complete }) {
   let checked = 0;
   let accepted = 0;
   for (let index = 0; index < 4; index++) {
-    const job = await rpc(paymentReminders ? 'claim_course_payment_reminder' : 'claim_course_notification', {
+    const job = await rpc(claim, {
       p_line_available: Boolean(env.LINE_CHANNEL_ACCESS_TOKEN),
       p_email_from: env.ORDER_EMAIL_FROM || null,
     }, env, fetchImpl);
     if (!job) break;
     const delivery = await deliverRewardNotice(job, { env, fetchImpl });
-    const stored = await rpc('complete_course_notification', {
+    const stored = await rpc(complete, {
       p_id: job.id, p_token: job.lease_token, p_result: delivery.result,
     }, env, fetchImpl);
     checked++;
     if (stored && delivery.result === 'accepted') accepted++;
   }
   return { checked, accepted };
+}
+
+function dispatchCourseNotifications({ env, fetchImpl, paymentReminders = false }) {
+  return dispatchMemberNotices({ env, fetchImpl,
+    claim: paymentReminders ? 'claim_course_payment_reminder' : 'claim_course_notification',
+    complete: 'complete_course_notification' });
+}
+
+function dispatchShoppingCreditNotifications({ env, fetchImpl }) {
+  return dispatchMemberNotices({ env, fetchImpl,
+    claim: 'claim_shopping_credit_notification', complete: 'complete_shopping_credit_notification' });
 }
 
 module.exports = async function handler(req, res) {
@@ -82,4 +93,4 @@ module.exports = async function handler(req, res) {
     return res.status(503).json({ error: 'Reward background work did not finish; retry with the same run key' });
   }
 };
-module.exports._private = { dispatchRewards, dispatchCourseNotifications, authorized };
+module.exports._private = { dispatchRewards, dispatchCourseNotifications, dispatchShoppingCreditNotifications, authorized };
