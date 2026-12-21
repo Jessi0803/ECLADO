@@ -17,6 +17,7 @@ const APP_STATUS_LABEL = { pending: '待審核', approved: '已核准', rejected
 const APP_SOURCE_LABEL = { registration: '註冊申請', upgrade: '事後申請', standalone: '表單申請' };
 const APP_STATUS_COLOR = { pending: '#b8860b', approved: '#2e7d32', rejected: '#c62828' };
 const APP_STATUS_BG = { pending: '#fff8e1', approved: '#e8f5e9', rejected: '#ffebee' };
+const VALID_ORDER_COUNT_LABEL = '有效訂單數';
 
 function ApplicationCertificateImages({ certificates = [] }) {
   const [previews, setPreviews] = useState([]);
@@ -335,7 +336,7 @@ export default function Members({
             </colgroup>
             <thead>
               <tr style={{ borderBottom: '1px solid var(--border)', background: 'var(--off)' }}>
-                {['姓名', 'Email', '電話', '類型', '申請', '訂單數', '消費總額', '加入日期', '操作'].map(h => (
+                {['姓名', 'Email', '電話', '類型', '申請', VALID_ORDER_COUNT_LABEL, '消費總額', '加入日期', '操作'].map(h => (
                   <th key={h} style={{ padding: '12px 14px', textAlign: 'left', fontSize: 11, color: 'var(--mid)', fontWeight: 400, letterSpacing: '0.08em', whiteSpace: 'nowrap' }}>{h}</th>
                 ))}
               </tr>
@@ -358,6 +359,7 @@ export default function Members({
                 const showProfileName = contactName
                   && normalizeMemberSearch(contactName) !== normalizeMemberSearch(profileName);
                 const displayName = contactName || profileName;
+                const isLineMember = Boolean(m.lineUserId?.trim());
                 const applicationPhone = String(application?.phone || '').trim();
                 const studioPhone = String(m.studioPhone || '').trim();
                 const displayPhone = studioPhone || applicationPhone || m.phone || '';
@@ -366,11 +368,16 @@ export default function Members({
                 onMouseEnter={e => { if (selected?.id !== m.id) e.currentTarget.style.background = 'var(--off)'; }}
                 onMouseLeave={e => { if (selected?.id !== m.id) e.currentTarget.style.background = 'transparent'; }}>
                   <td data-label="姓名" className="member-identity-cell" style={{ padding: '13px 14px' }}>
-                    <div className="member-identity-primary">{displayName}</div>
+                    <div className="member-identity-primary">
+                      <span>{displayName}</span>
+                      {isLineMember && (
+                        <img className="member-line-icon" src="/assets/icons/line-login.png" width="18" height="18" alt="LINE 會員" title="LINE 會員" />
+                      )}
+                    </div>
                     {studioName && <div className="member-identity-studio">{studioName}</div>}
                     {showProfileName && (
                       <div className="member-identity-profile">
-                        {m.lineUserId ? 'LINE 名稱' : '會員名稱'}：{profileName}
+                        {isLineMember ? 'LINE 名稱' : '會員名稱'}：{profileName}
                       </div>
                     )}
                   </td>
@@ -390,7 +397,7 @@ export default function Members({
                       );
                     })()}
                   </td>
-                  <td data-label="訂單數" style={{ padding: '13px 14px', fontSize: 13 }}>{m.orders}</td>
+                  <td data-label={VALID_ORDER_COUNT_LABEL} style={{ padding: '13px 14px', fontSize: 13 }}>{m.validOrderCount ?? '—'}</td>
                   <td data-label="消費總額" style={{ padding: '13px 14px', fontSize: 13, fontWeight: 500 }}>NT$ {m.total.toLocaleString()}</td>
                   <td data-label="加入日期" style={{ padding: '13px 14px', fontSize: 12, color: 'var(--mid)', whiteSpace: 'nowrap' }}>{m.joined}</td>
                   <td data-label="操作" style={{ padding: '13px 14px' }}>

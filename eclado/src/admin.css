@@ -93,7 +93,11 @@ input, select, textarea { font-family: var(--font); }
 .members-search-counts { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 2px 12px; }
 .members-search-counts > span { white-space: nowrap; }
 .members-empty-row td { padding: 46px 20px !important; color: var(--mid); font-size: 12px; text-align: center; }
-.member-identity-primary { color: var(--dark); font-size: 13px; font-weight: 500; line-height: 1.45; }
+.member-identity-primary {
+  display: flex; align-items: flex-start; gap: 6px; overflow-wrap: anywhere;
+  color: var(--dark); font-size: 13px; font-weight: 500; line-height: 1.45;
+}
+.member-line-icon { flex: none; border-radius: 3px; background: #06c755; }
 .member-identity-studio { margin-top: 3px; color: var(--mid); font-size: 10px; line-height: 1.45; }
 .member-identity-profile { margin-top: 3px; color: var(--mid); font-size: 9px; line-height: 1.45; }
 .member-phone-cell { color: var(--mid); font-size: 12px; line-height: 1.45; }
@@ -175,13 +179,13 @@ input, select, textarea { font-family: var(--font); }
     white-space: nowrap;
   }
 
-  .admin-members-table { table-layout: fixed; min-width: 796px !important; }
+  .admin-members-table { table-layout: fixed; min-width: 822px !important; }
   .admin-members-table .members-col-name { width: 15%; }
   .admin-members-table .members-col-email { width: 16%; }
   .admin-members-table .members-col-phone { width: 10%; }
   .admin-members-table .members-col-type { width: 84px; }
   .admin-members-table .members-col-application { width: 74px; }
-  .admin-members-table .members-col-orders { width: 58px; }
+  .admin-members-table .members-col-orders { width: 86px; }
   .admin-members-table .members-col-total { width: 86px; }
   .admin-members-table .members-col-joined { width: 88px; }
   .admin-members-table .members-col-action { width: 150px; }

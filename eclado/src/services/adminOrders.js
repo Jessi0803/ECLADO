@@ -1,7 +1,31 @@
 import { supabase } from './supabase.js';
 import { normalizeMember, normalizeOrder } from '../admin/domain/mappers.js';
+import { isHistoricalOrder, SALES_COUNTED_STATUSES } from '../domain/sales.js';
 
 export const ADMIN_ORDER_PAGE_SIZE = 50;
+const MEMBER_ORDER_COUNT_PAGE_SIZE = 250;
+
+export async function fetchMemberValidOrderCounts() {
+  const counts = new Map();
+  let cursor = null;
+  while (true) {
+    let query = supabase.from('orders')
+      .select('id,user_id,status,order_source')
+      .order('id')
+      .limit(MEMBER_ORDER_COUNT_PAGE_SIZE);
+    if (cursor !== null) query = query.gt('id', cursor);
+    const { data, error } = await query;
+    if (error) throw error;
+    for (const order of data) {
+      if (!order.user_id || !SALES_COUNTED_STATUSES.has(order.status) || isHistoricalOrder(order)) continue;
+      counts.set(order.user_id, (counts.get(order.user_id) ?? 0) + 1);
+    }
+    if (data.length < MEMBER_ORDER_COUNT_PAGE_SIZE) return counts;
+    const nextCursor = data.at(-1).id;
+    if (nextCursor == null || nextCursor === cursor) throw new Error('Invalid member order count cursor');
+    cursor = nextCursor;
+  }
+}
 
 export async function fetchAdminOrdersPage({ page, status, inventory, search }, signal) {
   let request = supabase.rpc('get_admin_orders_page', {

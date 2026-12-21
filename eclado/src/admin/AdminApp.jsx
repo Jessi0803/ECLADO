@@ -7,6 +7,7 @@ import { optimizeProductImageFile, readImageDimensions } from '../utils/imageOpt
 import { createHistoricalOrder } from '../services/historicalOrders.js';
 import { fetchSidebarFavorites, saveSidebarFavorites } from '../services/adminPreferences.js';
 import { fetchAdminDashboard } from '../services/adminDashboard.js';
+import { fetchMemberValidOrderCounts } from '../services/adminOrders.js';
 import {
   saveProfessionalSalesAdjustment,
   setProfessionalMembershipStart,
@@ -114,6 +115,7 @@ export default function AdminApp({ adminEmail, adminUserId, backofficeAccess, on
   const canManageProcurementCost = hasPermission(BACKOFFICE_PERMISSIONS.PROCUREMENT_MANAGE);
   const canManageShoppingCredit = hasPermission(BACKOFFICE_PERMISSIONS.SHOPPING_CREDIT_MANAGE);
   const canManageInstructorStudents = hasPermission(BACKOFFICE_PERMISSIONS.INSTRUCTOR_STUDENTS_MANAGE);
+  const isMemberPage = page === 'members' || page === 'applications';
   const [assistedOrderOpen,setAssistedOrderOpen] = useState(false);
   const [assistedInitialMember,setAssistedInitialMember] = useState(null);
   const canCreateAssistedOrder = canWriteOrders && canReadMembers && canReadCatalog;
@@ -189,7 +191,7 @@ export default function AdminApp({ adminEmail, adminUserId, backofficeAccess, on
     setApplicationsLoading(canReadMembers);
     try {
       const emptyResult = () => Promise.resolve({ data: [], error: null });
-      const [ordersRes, profilesRes, catalogRes, applicationsRes, paymentMethodsRes, paymentDetailsRes, inventoryAllocationsRes, professionalSalesRes, memberNotesRes, shippingGroupsRes, orderNotesRes] = await Promise.all([
+      const [ordersRes, profilesRes, catalogRes, applicationsRes, paymentMethodsRes, paymentDetailsRes, inventoryAllocationsRes, professionalSalesRes, memberNotesRes, shippingGroupsRes, orderNotesRes, validOrderCounts] = await Promise.all([
         canReadOrders && includeOrders ? supabase.from('orders').select('*').order('created_at', { ascending: false }) : emptyResult(),
         canReadMembers ? supabase.from('profiles').select('*').order('created_at', { ascending: false }) : emptyResult(),
         canReadCatalog ? supabase.rpc('get_admin_catalog') : Promise.resolve({ data: { products: [], variants: [], images: [] }, error: null }),
@@ -201,6 +203,12 @@ export default function AdminApp({ adminEmail, adminUserId, backofficeAccess, on
         (canReadMembers || canReadOrders) ? supabase.rpc('get_admin_member_notes') : emptyResult(),
         canReadOrders && includeOrders ? supabase.rpc('get_admin_shipping_groups') : emptyResult(),
         canReadOrders && includeOrders ? supabase.rpc('get_admin_order_notes') : emptyResult(),
+        isMemberPage && canReadMembers && canReadOrders && includeOrders
+          ? fetchMemberValidOrderCounts().catch(error => {
+            console.error('member valid order counts fetch failed', error);
+            return null;
+          })
+          : null,
       ]);
       if (ordersRes.error) throw ordersRes.error;
       if (profilesRes.error) throw profilesRes.error;
@@ -264,11 +272,10 @@ export default function AdminApp({ adminEmail, adminUserId, backofficeAccess, on
           .map(payload => [String(payload.member_id), normalizeProfessionalSales(payload)]),
       );
       if (professionalSalesRes.error) console.error('professional sales fetch failed', professionalSalesRes.error);
-      const realMembers = (profilesRes.data || []).map(p => normalizeMember(
-        p,
-        realOrders,
-        professionalSalesByMember.get(String(p.id)) || null,
-      ));
+      const realMembers = (profilesRes.data || []).map(p => ({
+        ...normalizeMember(p, realOrders, professionalSalesByMember.get(String(p.id)) || null),
+        validOrderCount: validOrderCounts ? (validOrderCounts.get(p.id) ?? 0) : null,
+      }));
       const apps = applicationsRes.error ? [] : (applicationsRes.data || []);
 
       // 沒對到 profile 的 pending 申請（user_id null 或 user_id 對不到任何 profile）
@@ -285,6 +292,7 @@ export default function AdminApp({ adminEmail, adminUserId, backofficeAccess, on
           cert: a.certificate || '',
           joined: a.created_at ? a.created_at.slice(0, 10) : '',
           orders: 0,
+          validOrderCount: 0,
           total: 0,
         }));
       const allMembers = [...realMembers, ...orphanMembers];
@@ -346,7 +354,7 @@ export default function AdminApp({ adminEmail, adminUserId, backofficeAccess, on
   }
 
   const isDashboard = page === 'dashboard';
-  const dataMode = isDashboard ? 'dashboard' : ['analytics', 'courses'].includes(page) ? page : page === 'orders' ? 'orders' : 'full';
+  const dataMode = isDashboard ? 'dashboard' : ['analytics', 'courses', 'orders'].includes(page) ? page : isMemberPage ? 'members' : 'full';
   useEffect(() => {
     // Analytics owns its aggregate query; do not load raw orders or member data.
     if (dataMode === 'analytics' || dataMode === 'courses') return;
