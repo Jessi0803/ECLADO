@@ -10,11 +10,12 @@ export async function cvsApi(path, body, { member = false, signal } = {}) {
     headers.Authorization = `Bearer ${data.session.access_token}`;
   }
   const response = await fetch(`${PAYMENT_API_URL}/api/${path}`, {
-    method: 'POST', headers, body: JSON.stringify(body), credentials: 'omit', cache: 'no-store', signal,
+    method: 'POST', headers, body: JSON.stringify(body), credentials: 'same-origin', cache: 'no-store', signal,
   });
-  const result = await response.json();
-  if (!response.ok) {
-    const error = new Error(result?.error || '服務暫時無法使用，請稍後再試。');
+  const result = await response.json().catch(() => null);
+  if (!response.ok || !result) {
+    const message = typeof result?.error === 'string' ? result.error : '服務暫時無法使用，請稍後再試。';
+    const error = new Error(message);
     error.status = response.status;
     throw error;
   }
