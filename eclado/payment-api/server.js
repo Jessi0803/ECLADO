@@ -1703,10 +1703,10 @@ mountCoursePaymentRoutes(app, {
 
 let cvsRoutes;
 if (process.env.CVS_PICKUP_TEST_ENABLED === 'true') {
-  const paymentOrigin = new URL(process.env.PAYMENT_PUBLIC_URL).origin;
+  const paymentPublicUrl = new URL(process.env.PAYMENT_PUBLIC_URL);
   const forbiddenHosts = /(^|\.)ecladotaiwan\.com$|^ilvdvlkdpntwmaijncaz\.supabase\.co$/i;
   const bankHost = new URL(baseUrl).hostname;
-  if (process.env.ECLADO_ENV !== 'test' || [paymentOrigin, courseStorefrontOrigin, supabaseUrl]
+  if (process.env.ECLADO_ENV !== 'test' || [paymentPublicUrl, courseStorefrontOrigin, supabaseUrl]
       .some(value => forbiddenHosts.test(new URL(value).hostname.replace(/\.$/, '')))
       || !['localhost', '127.0.0.1', '[::1]', 'apisbx.sinopac.com'].includes(bankHost)) {
     throw new Error('CVS checkout requires explicitly isolated test services');
@@ -1714,7 +1714,7 @@ if (process.env.CVS_PICKUP_TEST_ENABLED === 'true') {
   cvsRoutes = mountCvsRoutes(app, {
     rpc: (name, body) => callSupabaseRpc(name, body, AbortSignal.timeout(8000)),
     authenticate: getSupabaseAuthUser, rateLimit: enforceSharedRateLimit,
-    storefrontOrigin: courseStorefrontOrigin, publicOrigin: paymentOrigin, buildCreateBody, callOrderApi,
+    storefrontOrigin: courseStorefrontOrigin, publicOrigin: paymentPublicUrl.href.replace(/\/$/, ''), buildCreateBody, callOrderApi,
     requireCreatedPayment, formatSinopacDeadline,
     requireBankPaymentAmount, queryOrder: queryOrderByOrderNo, requireBankOrder, bankQueryFoundNoOrder,
     validCleanup: hasValidCleanupKey, shopNo: process.env.SINOPAC_SHOP_NO, terminal: storefrontRetryTerminal,
