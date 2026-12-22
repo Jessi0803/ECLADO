@@ -1,0 +1,66 @@
+import React, { useEffect, useState } from 'react';
+import { cvsApi } from '../../services/cvsPickup.js';
+
+export default function CvsStorePicker({ selection, onChange, member }) {
+  const [pending, setPending] = useState(null);
+  const [starting, setStarting] = useState(false);
+  const [error, setError] = useState('');
+
+  useEffect(() => {
+    if (!pending?.opened) return;
+    const controller = new AbortController();
+    let timer;
+    async function check() {
+      try {
+        const result = await cvsApi('cvs-pickup/result', { token: pending.token }, { member, signal: controller.signal });
+        if (controller.signal.aborted) return;
+        if (result?.store) {
+          onChange({ ...result, token: pending.token });
+          setPending(null);
+          return;
+        }
+      } catch (failure) {
+        if (controller.signal.aborted) return;
+        if (failure.status === 404) {
+          setError(failure.message);
+          setPending(null);
+          return;
+        }
+      }
+      timer = window.setTimeout(check, document.hidden ? 2500 : 1800);
+    }
+    void check();
+    return () => { controller.abort(); window.clearTimeout(timer); };
+  }, [pending, member, onChange]);
+
+  async function prepareMap() {
+    setStarting(true);
+    setError('');
+    try {
+      const result = await cvsApi('cvs-pickup/start', { carrier: '7eleven' }, { member });
+      setPending({ ...result, opened: false });
+    } catch (failure) {
+      setError(failure.message);
+    } finally {
+      setStarting(false);
+    }
+  }
+
+  return <section aria-label="7-ELEVEN 取貨門市">
+    <p className="payment-method-description">超商取貨運費以單箱 NT$60 計算。若商品因體積或重量限制需分箱寄送，每增加一箱將另收 NT$60 運費，出貨前將另行通知補繳。</p>
+    <p className="payment-method-description">符合免運資格時，首箱免運。</p>
+    {pending ? <a className="payment-method-option" style={{ marginTop: 10, display: 'block' }}
+      target="_blank" rel="noopener noreferrer" href={pending.map}
+      onClick={() => setPending(previous => ({ ...previous, opened: true }))}>開啟 7-ELEVEN 電子地圖</a>
+      : <button type="button" className="payment-method-option" style={{ marginTop: 10 }} onClick={prepareMap} disabled={starting}>
+        <span className="payment-method-name">{starting ? '準備電子地圖…' : selection ? '重新選擇取貨門市' : '選擇取貨門市'}</span>
+      </button>}
+    <div role="status" aria-live="polite">
+      {pending?.opened && <p className="payment-method-description">選完門市後，請回到這個分頁。</p>}
+      {error && <p className="payment-method-description">{error}</p>}
+      {selection?.store && <p className="payment-method-description">
+        <strong>{selection.store.name}</strong>（{selection.store.code}）<br />{selection.store.address}
+      </p>}
+    </div>
+  </section>;
+}

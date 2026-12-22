@@ -81,6 +81,7 @@ export async function createAuthoritativeOrder({
   expectedQuote = null,
   checkoutTrace = null,
   checkoutRequest = null,
+  cvsPickupToken = null,
 }) {
   const args = {
     p_items: toPricingItems(items),
@@ -105,7 +106,15 @@ export async function createAuthoritativeOrder({
     } : {}),
   };
   function createOrderRpc(rpcArgs) {
-    const request = supabase.rpc(walletPricing ? 'create_order_with_wallets' : 'create_order_with_pricing', rpcArgs);
+    const { p_request_key, p_request_secret, p_expected_user_id, ...pricingArgs } = rpcArgs;
+    // The new selector shares the original idempotency key and priced-order creator.
+    const request = fulfillmentMethod === 'cvs_pickup'
+      ? supabase.rpc('create_cvs_checkout_order', {
+        p_request_key, p_request_secret, p_expected_user_id, p_cvs_token: cvsPickupToken,
+        p_payload: { wallet_pricing: walletPricing, ...Object.fromEntries(
+          Object.entries(pricingArgs).map(([key, value]) => [key.slice(2), value])) },
+      })
+      : supabase.rpc(walletPricing ? 'create_order_with_wallets' : 'create_order_with_pricing', rpcArgs);
     const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
     if (uuid.test(checkoutTrace?.flowId) && uuid.test(checkoutTrace?.attemptId)) {
       request.setHeader('x-client-info', `eclado-checkout/v1;flow=${checkoutTrace.flowId.toLowerCase()};attempt=${checkoutTrace.attemptId.toLowerCase()}`);

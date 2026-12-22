@@ -5,6 +5,8 @@ export const STANDARD_SHIPPING_FEE = 120;
 export const FREE_SHIPPING_PRODUCT_ID = 9;
 export const SF_EXPRESS_TRACKING_URL = 'https://htm.sf-express.com/tw/tc/';
 export const FULFILLMENT_DELIVERY = 'delivery';
+export const FULFILLMENT_CVS_PICKUP = 'cvs_pickup';
+export const CVS_BOX_FEE = 60;
 export const FULFILLMENT_ONSITE_PICKUP = 'onsite_pickup';
 
 export function areAllCustomOrderItems(items) {
@@ -21,5 +23,5 @@ export function calculateShipping(items, user, merchandiseAmount = 0, fulfillmen
   if (professionalProgress?.additionalOrder || professionalProgress?.freeShipping) return 0;
   return items.every(item => Number(item.id ?? item.product_id) === FREE_SHIPPING_PRODUCT_ID)
     ? 0
-    : STANDARD_SHIPPING_FEE;
+    : fulfillmentMethod === FULFILLMENT_CVS_PICKUP ? CVS_BOX_FEE : STANDARD_SHIPPING_FEE;
 }

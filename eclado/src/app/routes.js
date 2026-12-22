@@ -1,7 +1,7 @@
 import { COURSE_UUID, isCourseSlug } from '../domain/courseUrls.js';
 // ─── HISTORY / ROUTING ────────────────────────────────────────────────────────
 export const PAGE_PATHS = {
-  home: '/', shop: '/shop', cart: '/cart', checkout: '/checkout', 'order-payment':'/order-payment',
+  home: '/', shop: '/shop', cart: '/cart', checkout: '/checkout', 'order-payment':'/order-payment', 'shipping-payment':'/shipping-payment',
   login: '/login', 'pro-login': '/pro-login', 'reset-password': '/reset-password',
   'professional-apply': '/professional-apply', account: '/account', about: '/about', info: '/info',
   journal: '/journal', courses: '/courses', 'course-invitation':'/course-invitation',

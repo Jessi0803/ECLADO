@@ -1,0 +1,164 @@
+import { expect, test } from '@playwright/test';
+import { adminOrderRows, mockEcladoApis } from './support/eclado-mocks';
+
+test.skip(process.env.VITE_CVS_PICKUP_ENABLED !== 'true', '僅在隔離超商取貨測試執行');
+
+const origin = 'http://127.0.0.1:43982';
+const token = 'a'.repeat(64);
+const expiresAt = new Date(Date.now() + 48 * 3600000).toISOString();
+const store = { carrier: '7eleven', code: '012345', name: '測試門市', address: '台北市測試路 1 號' };
+const member = {
+  id: '11111111-1111-4111-8111-111111111111', email: 'checkout@example.test',
+  user_metadata: { name: '測試會員' }, app_metadata: { provider: 'email' },
+  aud: 'authenticated', role: 'authenticated', created_at: '2026-05-01',
+};
+
+for (const guest of [false, true]) {
+  test(`${guest ? '訪客' : '會員'}選店保留收件資訊，從結帳建立超商訂單`, async ({ page }) => {
+    await page.context().route('**/*', route => new URL(route.request().url()).hostname === '127.0.0.1'
+      ? route.continue() : route.abort('blockedbyclient'));
+    await mockEcladoApis(page, {
+      ...(guest ? {} : { authUser: member, memberCartItems: [{ id: 2, variantId: '', qty: 1 }] }),
+      profiles: [{ id: member.id, email: member.email, name: '測試會員', role: 'consumer' }],
+    });
+    if (guest) {
+      await page.addInitScript(() => {
+        localStorage.setItem('eclado_cart_v1', JSON.stringify([{ id: 2, qty: 1 }]));
+      });
+    }
+    let selected = false;
+    const callback = `${origin}/api/cvs-pickup/callback/${'c'.repeat(64)}`;
+    await page.route('**/api/cvs-pickup/start', route => {
+      expect(Boolean(route.request().headers().authorization)).toBe(!guest);
+      const url = new URL('/mock-presco-map.html', origin);
+      url.searchParams.set('servicetype', '1');
+      url.searchParams.set('url', callback);
+      return route.fulfill({ json: { token, map: url.href } });
+    });
+    await page.route('**/api/cvs-pickup/result', route =>
+      route.fulfill({ json: { store: selected ? store : null, expiresAt } }));
+    await page.context().route('**/mock-presco-map.html*', route => {
+      const url = new URL(route.request().url());
+      expect(url.searchParams.get('url')).toBe(callback);
+      selected = true;
+      return route.fulfill({ contentType: 'text/html; charset=utf-8', body: '<h1>門市已選擇</h1>' });
+    });
+    const quote = { subtotal: 3980, discount: 0, shipping: 60, total: 4040, payment_amount: 4040,
+      fulfillment_method: 'cvs_pickup',
+      items: [{ product_id: 2, name: '胜肽修護精華液', qty: 1, unit_price: 3980, line_total: 3980 }] };
+    await page.route('**/rest/v1/rpc/quote_order_pricing', route => route.fulfill({ json: quote }));
+    let created = false;
+    await page.route('**/rest/v1/rpc/create_cvs_checkout_order', route => {
+      const payload = route.request().postDataJSON();
+      expect(payload.p_cvs_token).toBe(token);
+      expect(payload.p_expected_user_id).toBe(guest ? null : member.id);
+      expect(payload.p_payload).toMatchObject({ fulfillment_method: 'cvs_pickup', phone: '0912345678', expected_quote: { shipping: 60 } });
+      created = true;
+      return route.fulfill({ json: { ...quote, cvs_store: store, order_id: 'ECL-CVS-TEST', payment_token: token, payment_due_at: expiresAt } });
+    });
+    await page.route('**/api/sinopac/create-payment', route => route.fulfill({ json: {
+      ok: true, recoveryStored: true, response: { Status: 'S', TSNo: 'TEST-CVS',
+        ATMParam: { AtmPayNo: '12345678901234', WebAtmURL: 'https://bank.example.test/atm' } },
+    } }));
+    await page.route('**/api/sinopac/query-payment', route => route.fulfill({ json: { ok: true, paymentState: 'pending' } }));
+    await page.goto('/cart');
+    await page.getByRole('button', { name: '前往結帳', exact: true }).click();
+    if (guest) await page.getByRole('button', { name: '訪客結帳', exact: true }).click();
+    await page.getByRole('button', { name: /7-ELEVEN 超商取貨/ }).click();
+    await page.locator('#checkout-name').fill('測試收件人');
+    await page.locator('#checkout-phone').fill('0912345678');
+    await page.locator('#checkout-email').fill('checkout@example.test');
+    await page.getByRole('button', { name: '選擇取貨門市', exact: true }).click();
+    const popupPromise = page.context().waitForEvent('page');
+    await page.getByRole('link', { name: '開啟 7-ELEVEN 電子地圖' }).click();
+    const popup = await popupPromise;
+    await expect(popup.getByRole('heading', { name: '門市已選擇' })).toBeVisible();
+    await expect(page.getByRole('region', { name: '7-ELEVEN 取貨門市' })).toContainText(store.code);
+    await expect(page.locator('#checkout-name')).toHaveValue('測試收件人');
+    await page.getByRole('button', { name: '繼續確認付款' }).click();
+    await expect(page.getByTestId('checkout-fields')).toContainText(store.address);
+    await page.getByRole('button', { name: '確認訂單', exact: true }).click();
+    await expect.poll(() => created).toBe(true);
+  });
+}
+
+test('專屬連結可選永豐付款方式並在補款成功後隱藏付款操作', async ({ page }) => {
+  await mockEcladoApis(page);
+  let state = 'open';
+  let attempt: object | null = null;
+  const response = () => ({ number: 'SF-12345678', state, amount: 120, expiresAt, attempt, methods: ['atm', 'card'] });
+  await page.route('**/api/shipping-payment/status', route => route.fulfill({ json: response() }));
+  await page.route('**/api/shipping-payment/start', route => {
+    expect(route.request().postDataJSON()).toEqual({ token, method: 'atm' });
+    attempt = { state: 'waiting', method: 'atm', expiresAt, instructions: { bank: '807', account: '12345678901234' } };
+    return route.fulfill({ json: response() });
+  });
+  await page.goto(`/shipping-payment#token=${token}`);
+  await expect(page.getByRole('heading', { name: '超商取貨補運費' })).toBeVisible();
+  const methods = page.getByRole('group', { name: '付款方式' });
+  await expect(methods.getByRole('button')).toHaveCount(2);
+  await expect(methods.getByRole('button', { name: /信用卡/ })).toBeVisible();
+  await expect(methods.getByRole('button', { name: /Apple Pay|Google Pay/ })).toHaveCount(0);
+  await methods.getByRole('button', { name: /轉帳/ }).click();
+  await page.getByRole('button', { name: '取得付款資訊' }).click();
+  await expect(page.getByText('虛擬帳號　12345678901234')).toBeVisible();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(page.viewportSize()!.width);
+  state = 'paid';
+  attempt = null;
+  await page.getByRole('button', { name: '重新查詢補款狀態' }).click();
+  await expect(page.getByText('補款已完成', { exact: true })).toBeVisible();
+  await expect(page.getByRole('button', { name: '取得付款資訊' })).toHaveCount(0);
+});
+
+test('後台保存每箱單號、建立補款連結並按補款結果解除出貨限制', async ({ page }) => {
+  const order = { ...adminOrderRows[1], fulfillment_method: 'cvs_pickup' };
+  const patches: Record<string, unknown>[] = [];
+  await mockEcladoApis(page, {
+    authUser: { ...member, id: 'admin-user-1', email: 'baby90522@gmail.com' }, orders: [order],
+    backofficeAccess: { role: 'admin', permissions: ['orders.read', 'orders.write'] },
+    onOrderUpdate: patch => patches.push(patch),
+  });
+  let boxes: string[] = [];
+  let adjustment: object | null = null;
+  let paid = false;
+  let alert = true;
+  let attempts: object[] = [];
+  const exception = { state: 'late', amount: 120, transaction: 'TEST-OLD-RECEIPT' };
+  await page.route('**/rest/v1/rpc/cvs_reconcile_health', route => route.fulfill({ json: {
+    failures: alert ? 3 : 0, alertOpenedAt: alert ? new Date().toISOString() : null,
+    lastFinishedAt: new Date().toISOString(), stalled: false,
+  } }));
+  await page.route('**/rest/v1/rpc/cvs_manage_shipment', route => {
+    const body = route.request().postDataJSON();
+    if (body.p_action === 'save') boxes = body.p_boxes;
+    if (body.p_action === 'issue') adjustment = { state: 'open', amount: 120, expiresAt };
+    if (paid) adjustment = { state: 'paid', amount: 120, expiresAt };
+    return route.fulfill({ json: { store, firstBoxShipping: 0, balance: paid ? 0 : Math.max(0, boxes.length - 1) * 60,
+      boxes, adjustment, attempts, exceptions: attempts.length ? [exception] : [] } });
+  });
+  await page.goto('/admin');
+  if ((page.viewportSize()?.width || 0) <= 900) await page.getByRole('button', { name: '開啟選單' }).click();
+  await page.locator('.app-sidebar button:not(.sidebar-star)').filter({ hasText: '訂單管理' }).first().click();
+  await page.getByText(order.id, { exact: true }).click();
+  const panel = page.getByRole('region', { name: '7-ELEVEN 出貨與補運費' });
+  await expect(panel.getByRole('alert')).toContainText('補款查單連續失敗');
+  await panel.getByLabel('出貨箱數').fill('3');
+  for (const box of [1, 2, 3]) await panel.getByLabel(`第 ${box} 箱物流單號`).fill(`TRACK-${box}`);
+  await panel.getByRole('button', { name: '儲存箱數與單號' }).click();
+  await expect(panel.getByText('尚需補款　NT$ 120')).toBeVisible();
+  await expect(panel.getByRole('button', { name: '確認出貨' })).toBeDisabled();
+  await panel.getByRole('button', { name: '建立 48 小時補款連結' }).click();
+  await expect(panel.getByLabel('補款連結', { exact: true })).toHaveValue(/\/shipping-payment#token=[0-9a-f]{64}$/);
+  attempts = [{ provider_order_no: 'CSF-OLD', state: 'waiting' }];
+  await panel.getByRole('button', { name: '重新查詢補款狀態' }).click();
+  await expect(panel.getByRole('button', { name: '建立 48 小時補款連結' })).toBeDisabled();
+  await expect(panel.getByText(/晚到款.*TEST-OLD-RECEIPT/)).toBeVisible();
+  paid = true;
+  alert = false;
+  attempts = [{ provider_order_no: 'CSF-NEW', state: 'paid' }];
+  await panel.getByRole('button', { name: '重新查詢補款狀態' }).click();
+  await expect(panel.getByRole('button', { name: '確認出貨' })).toBeEnabled();
+  await expect(panel.getByText('補款查單連續失敗', { exact: false })).toHaveCount(0);
+  await panel.getByRole('button', { name: '確認出貨' }).click();
+  await expect.poll(() => patches.at(-1)).toMatchObject({ status: 'shipped', shipping_carrier: '7-ELEVEN' });
+});

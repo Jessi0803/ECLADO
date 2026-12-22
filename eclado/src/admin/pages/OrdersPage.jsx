@@ -1,3 +1,5 @@
+import CvsShipmentPanel from '../components/CvsShipmentPanel.jsx';
+import { CVS_PICKUP_ENABLED } from '../../config/runtime.js';
 import React, { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import OrderPriceAdjustments from '../../components/OrderPriceAdjustments.jsx';
@@ -525,13 +527,15 @@ export default function Orders({ refreshVersion = 0, persistOrderPatch: persistO
 
   async function saveStatusChange(order, status, { tracking = '', bulk = false } = {}) {
     const isNewShipment = status === 'shipped' && order.status !== 'shipped';
-    if (isNewShipment && !(tracking || order.tracking?.trim())) {
+    if (isNewShipment && order.fulfillmentMethod !== 'cvs_pickup' && !(tracking || order.tracking?.trim())) {
       throw new Error('請先輸入順豐托運單號，再確認出貨。');
     }
     const patch = {
       status,
       ...(status === 'shipped' && tracking ? { tracking } : {}),
-      ...(isNewShipment && bulk ? { shipping_carrier: 'sf_express', shipped_at: new Date().toISOString() } : {}),
+      ...(isNewShipment && (bulk || order.fulfillmentMethod === 'cvs_pickup') ? {
+        shipping_carrier: order.fulfillmentMethod === 'cvs_pickup' ? '7-ELEVEN' : 'sf_express', shipped_at: new Date().toISOString(),
+      } : {}),
     };
 
     if (canConfirmPayments && status === 'paid' && order.orderSource !== 'historical_manual') {
@@ -559,7 +563,7 @@ export default function Orders({ refreshVersion = 0, persistOrderPatch: persistO
     if (patch.status === 'paid' && order.status !== 'paid') {
       return pushLineOrderNotice(updated, 'payment_paid', {}, report);
     }
-    if (patch.status === 'shipped' && order.status !== 'shipped') {
+    if (patch.status === 'shipped' && order.status !== 'shipped' && order.fulfillmentMethod !== 'cvs_pickup') {
       return sendShipmentNotice(updated, { report, savePatch: bulk ? persistOrderPatchRemote : persistOrderPatch });
     }
     return { ok: true };
@@ -1195,8 +1199,19 @@ export default function Orders({ refreshVersion = 0, persistOrderPatch: persistO
             <div style={{ fontSize: 11, color: 'var(--mid)', marginBottom: 8 }}>收件地址</div>
             <div style={{ fontSize: 12, lineHeight: 1.7, marginBottom: 20, color: 'var(--dark)' }}>{selected.address}</div>
           </>)}
+          {CVS_PICKUP_ENABLED && selected.fulfillmentMethod === 'cvs_pickup' && (
+            <CvsShipmentPanel key={selected.id} order={selected} canWrite={canWriteOrders}
+              onShip={async () => {
+                const patch = await saveStatusChange(selected, 'shipped');
+                if (patch) {
+                  setSelected(previous => previous?.id === selected.id
+                    ? { ...previous, status: 'shipped', storedStatus: 'shipped' } : previous);
+                  invalidateOrders();
+                }
+              }} />
+          )}
           {/* 托運/出貨區塊 */}
-          {selected.orderSource !== 'historical_manual' && selected.fulfillmentMethod !== 'onsite_pickup' && !['cancelled', 'returned'].includes(selected.status) && (
+          {selected.orderSource !== 'historical_manual' && !['onsite_pickup', 'cvs_pickup'].includes(selected.fulfillmentMethod) && !['cancelled', 'returned'].includes(selected.status) && (
             <div style={{ marginBottom: 20 }}>
               {['paid', 'preparing', 'shipped'].includes(selected.status) ? (
                 <>

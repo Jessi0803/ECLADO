@@ -1,3 +1,4 @@
+import CvsOrderDelivery from '../components/checkout/CvsOrderDelivery.jsx';
 import React, { useEffect, useState } from 'react';
 import OrderPriceAdjustments from '../components/OrderPriceAdjustments.jsx';
 import { getProductImagePublicUrl } from '../services/catalogData.js';
@@ -342,6 +343,8 @@ export default function GuestOrderLookupPage({ setPage }) {
                   <h2 style={{ fontSize:15, fontWeight:500, marginBottom:14 }}>{order.fulfillment_method === 'onsite_pickup' ? '取貨狀態' : '物流狀態'}</h2>
                   {order.fulfillment_method === 'onsite_pickup' ? (
                     <p style={{ fontSize:12, color:'var(--dark)', lineHeight:1.7 }}>{order.status === 'ready_for_pickup' ? '客訂商品已可現場取貨。' : order.status === 'picked_up' ? '客訂商品已完成取貨。' : '客訂商品正在處理中，完成備貨後將更新為可取貨。'}</p>
+                  ) : order.fulfillment_method === 'cvs_pickup' ? (
+                    <CvsOrderDelivery shipment={order.cvs_shipment} status={order.status} />
                   ) : order.tracking ? (
                     <>
                       <div style={{ fontSize:12, color:'var(--dark)', marginBottom:5 }}>物流公司：順豐速運</div>

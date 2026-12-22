@@ -1,5 +1,6 @@
-import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import CheckoutField from '../components/checkout/CheckoutField.jsx';
+import CvsStorePicker from '../components/checkout/CvsStorePicker.jsx';
 import CheckoutOrderSummary from '../components/checkout/CheckoutOrderSummary.jsx';
 import ProductRecommendations from '../components/product/ProductRecommendations.jsx';
 import { addRecommendationToCart, isRecommendationProductAvailable } from '../domain/productRecommendations.js';
@@ -18,6 +19,7 @@ import {
   areAllCustomOrderItems,
   calculateShipping,
   FULFILLMENT_DELIVERY,
+  FULFILLMENT_CVS_PICKUP,
   FULFILLMENT_ONSITE_PICKUP,
 } from '../domain/shipping.js';
 import {
@@ -35,7 +37,7 @@ import { beginCheckoutAttempt, checkoutErrorDetails } from '../services/checkout
 import { getCheckoutRequest, prepareCheckoutRequest, clearCheckoutRequest, isDefiniteOrderRejection } from '../services/checkoutRequest.js';
 import '../components/account/InstructorRewards.css';
 import {getMyRewardCredit} from '../services/instructorRewards.js';
-import { PAYMENT_ENABLED } from '../config/runtime.js';
+import { CVS_PICKUP_ENABLED, PAYMENT_ENABLED } from '../config/runtime.js';
 import { OFFICIAL_LINE_URL } from '../config/officialContact.json';
 import { formatShoppingCreditDate } from '../domain/shoppingCredit.js';
 import { getMyShoppingCredit } from '../services/shoppingCredit.js';
@@ -87,6 +89,13 @@ export default function CheckoutPage({ cart:storeCart, cartReady = true, checkou
   const [orderNo, setOrderNo] = useState('');
   const [paymentMethod, setPaymentMethod] = useState(checkoutReplacement?.method || 'atm');
   const [fulfillmentMethod, setFulfillmentMethod] = useState(FULFILLMENT_DELIVERY);
+  const [cvsSelection, setCvsSelection] = useState(null);
+  const [cvsError, setCvsError] = useState('');
+  const cvsAvailable = CVS_PICKUP_ENABLED && !checkoutReplacement;
+  const cvsAcceptance = cvsAvailable && fulfillmentMethod === FULFILLMENT_CVS_PICKUP
+    && import.meta.env.VITE_ECLADO_ENV === 'preview';
+  const checkoutPaymentMethods = cvsAcceptance ? ['atm', 'card'] : undefined;
+  const selectCvsStore = useCallback(selection => { setCvsSelection(selection); setCvsError(''); }, []);
   const [paymentResult, setPaymentResult] = useState(null);
   const [paymentSnapshot, setPaymentSnapshot] = useState(null);
   const [paymentSummary, setPaymentSummary] = useState(null);
@@ -204,7 +213,7 @@ export default function CheckoutPage({ cart:storeCart, cartReady = true, checkou
     rewardCreditAmount:appliedRewardCredit,
     paymentTotal: Number(baseCheckoutSummary.total || 0) - appliedShoppingCredit - appliedRewardCredit,
   };
-  const checkoutContextKey = JSON.stringify([user?.uid, user?.role, fulfillmentMethod,
+  const checkoutContextKey = JSON.stringify([user?.uid, user?.role, fulfillmentMethod, cvsSelection?.token,
     cart.map(item => [item.id, item.variantId || item.variant_id || item.variantSize, item.qty, getMemberPrice(item, user)]),
     paymentMethod, appliedCouponCode, form, invoiceType, invoiceCompanyName, invoiceTaxId,
     appliedShoppingCredit, appliedRewardCredit, rewardCredit.ready]);
@@ -426,7 +435,7 @@ export default function CheckoutPage({ cart:storeCart, cartReady = true, checkou
   }, [user?.uid, user?.role]);
 
   useEffect(() => {
-    if (!canPickup && fulfillmentMethod !== FULFILLMENT_DELIVERY) {
+    if (!canPickup && fulfillmentMethod === FULFILLMENT_ONSITE_PICKUP) {
       setFulfillmentMethod(FULFILLMENT_DELIVERY);
     }
   }, [canPickup, fulfillmentMethod]);
@@ -463,6 +472,7 @@ export default function CheckoutPage({ cart:storeCart, cartReady = true, checkou
       total: authoritativeOrder.total,
       items,
       fulfillmentMethod: authoritativeOrder.fulfillment_method || fulfillmentMethod,
+      cvsStore: authoritativeOrder.cvs_store || cvsSelection?.store,
       invoiceType: authoritativeOrder.invoice_type || invoiceType,
       invoiceCompanyName: authoritativeOrder.invoice_company_name || '',
       invoiceTaxId: authoritativeOrder.invoice_tax_id || '',
@@ -677,10 +687,19 @@ export default function CheckoutPage({ cart:storeCart, cartReady = true, checkou
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [orderNo, recoveringCheckoutPayment, paymentState, paymentResult?.attemptNo, submitting]);
 
+  const summaryStore = paymentSummary?.cvsStore || cvsSelection?.store;
+
   async function handleNext(e) {
     e.preventDefault();
     if (recoveringCheckoutPayment) return;
     if (!cartReady || recoveringOrder || orderRecoveryError) return;
+    if (fulfillmentMethod === FULFILLMENT_CVS_PICKUP
+      && (!cvsSelection?.token || Date.parse(cvsSelection.expiresAt) <= Date.now())) {
+      setCvsSelection(null);
+      setCvsError('請選擇有效的 7-ELEVEN 取貨門市。');
+      setStep(1);
+      return;
+    }
     if (step === 1) {
       if (invoiceType === 'company') {
         if (!invoiceCompanyName.trim()) {
@@ -693,6 +712,7 @@ export default function CheckoutPage({ cart:storeCart, cartReady = true, checkou
         }
       }
       setInvoiceError('');
+      if (cvsAcceptance && !checkoutPaymentMethods.includes(paymentMethod)) setPaymentMethod('atm');
       setStep(2);
       return;
     }
@@ -793,6 +813,7 @@ export default function CheckoutPage({ cart:storeCart, cartReady = true, checkou
           expectedQuote:latestQuote,
           checkoutTrace: checkoutAttempt.trace,
           checkoutRequest,
+          cvsPickupToken: cvsSelection?.token,
         });
       createdOrderNo = authoritativeOrder.order_id;
       if (!recoveryMounted.current) return;
@@ -952,7 +973,10 @@ export default function CheckoutPage({ cart:storeCart, cartReady = true, checkou
                 {[
                   ['聯絡人', form.name], ['手機', form.phone],
                   ...((paymentSummary?.fulfillmentMethod || fulfillmentMethod) === FULFILLMENT_DELIVERY ? [['地址', form.city + form.district + form.address]] : []),
-                  ['取貨方式', (paymentSummary?.fulfillmentMethod || fulfillmentMethod) === FULFILLMENT_ONSITE_PICKUP ? '現場自取（客訂商品）' : '宅配到府（順豐物流）'],
+                  ['取貨方式', (paymentSummary?.fulfillmentMethod || fulfillmentMethod) === FULFILLMENT_ONSITE_PICKUP ? '現場自取（客訂商品）'
+                    : (paymentSummary?.fulfillmentMethod || fulfillmentMethod) === FULFILLMENT_CVS_PICKUP ? '7-ELEVEN 超商取貨' : '宅配到府（順豐物流）'],
+                  ...(summaryStore && (paymentSummary?.fulfillmentMethod || fulfillmentMethod) === FULFILLMENT_CVS_PICKUP
+                    ? [['取貨門市', `${summaryStore.name}（${summaryStore.code}） ${summaryStore.address}`]] : []),
                 ].map(([k, v]) => (
                   <React.Fragment key={k}>
                     <span style={{ color:'var(--dark)', whiteSpace:'nowrap' }}>{k}</span>
@@ -1032,6 +1056,7 @@ export default function CheckoutPage({ cart:storeCart, cartReady = true, checkou
                     <div style={{ display:'grid', gridTemplateColumns: canPickup && !isMobile ? '1fr 1fr' : '1fr', gap:12 }}>
                       {[
                         [FULFILLMENT_DELIVERY, '宅配到府', shippingGroup?.id ? '順豐物流 · 合併出貨免收運費' : '順豐物流 · ' + (deliveryShipping === 0 ? '免運' : `NT$ ${deliveryShipping}`)],
+                        ...(cvsAvailable ? [[FULFILLMENT_CVS_PICKUP, '7-ELEVEN 超商取貨', '首箱按訂單免運資格計費 · 第二箱起每箱 NT$60']] : []),
                         ...(canPickup ? [[FULFILLMENT_ONSITE_PICKUP, '現場自取', '客訂商品現場取貨 · 免運']] : []),
                       ].map(([value, label, description]) => {
                         const active = fulfillmentMethod === value;
@@ -1047,6 +1072,14 @@ export default function CheckoutPage({ cart:storeCart, cartReady = true, checkou
                       })}
                     </div>
                   </div>
+
+                  {cvsAvailable && fulfillmentMethod === FULFILLMENT_CVS_PICKUP && (
+                    <div>
+                      <CvsStorePicker member={Boolean(user?.uid)} selection={cvsSelection} onChange={selectCvsStore} />
+                      {cvsError && <p className="payment-method-description" role="alert">{cvsError}</p>}
+                    </div>
+                  )}
+
 
                   <div style={{ display:'grid', gridTemplateColumns:'1fr', gap:20 }}>
                     <CheckoutField label="收件人姓名（請填寫證件上的姓名）" hint="為避免影響取件，請填寫與取件證件相符的姓名。" name="name" value={form.name} onChange={setField('name')} />
@@ -1143,7 +1176,10 @@ export default function CheckoutPage({ cart:storeCart, cartReady = true, checkou
                       {[
                         ['收件人', form.name], ['手機', form.phone], ['Email', form.email],
                         ...(fulfillmentMethod === FULFILLMENT_DELIVERY ? [['地址', form.city + form.district + form.address]] : []),
-                        ['取貨方式', fulfillmentMethod === FULFILLMENT_ONSITE_PICKUP ? '現場自取（客訂商品）' : '宅配到府（順豐物流）'],
+                        ['取貨方式', fulfillmentMethod === FULFILLMENT_ONSITE_PICKUP ? '現場自取（客訂商品）'
+                          : fulfillmentMethod === FULFILLMENT_CVS_PICKUP ? '7-ELEVEN 超商取貨' : '宅配到府（順豐物流）'],
+                        ...(fulfillmentMethod === FULFILLMENT_CVS_PICKUP && cvsSelection?.store
+                          ? [['取貨門市', `${cvsSelection.store.name}（${cvsSelection.store.code}） ${cvsSelection.store.address}`]] : []),
                       ].map(([k, v]) => (
                         <React.Fragment key={k}>
                           <span style={{ color:'var(--dark)', whiteSpace:'nowrap' }}>{k}</span>
@@ -1283,7 +1319,7 @@ export default function CheckoutPage({ cart:storeCart, cartReady = true, checkou
                   </div>}
 
                   {checkoutReplacement ? <p className="payment-method-name">付款方式　{PAYMENT_METHODS[paymentMethod]?.label}</p>
-                    : <PaymentMethodOptions value={paymentMethod} onChange={setPaymentMethod} />}
+                    : <PaymentMethodOptions value={paymentMethod} onChange={setPaymentMethod} allowedMethods={checkoutPaymentMethods} />}
 
                   <div style={{ background:'#fffbf0', border:'1px solid #e8d9b0', padding:'12px 14px', fontSize:11, color:'#5a4a1e', lineHeight:1.85, marginBottom:10 }}>
                     ⚠ <strong>退貨說明</strong>：本訂單商品為個人衛生用品，依《消費者保護法》第 19 條之 1，<strong>已拆封商品不適用七天猶豫期退貨</strong>。未拆封商品自收到次日起 7 日內可申請退貨（運費由消費者負擔）。如有品質瑕疵，不限拆封與否均可退換（運費由本公司負擔）。詳見<a href="/info" style={{ color:'#5a4a1e' }}>退換貨政策</a>。

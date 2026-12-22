@@ -1,0 +1,145 @@
+import React, { useEffect, useState } from 'react';
+import { manageCvsShipment, readCvsReconcileHealth } from '../../services/cvsPickup.js';
+
+const paymentStates = { open: '待補款', paid: '已補款', revoked: '已撤銷', expired: '已過期' };
+const receiptLabels = { late: '晚到款', duplicate: '重複收款' };
+const attemptLabels = { creating: '建立中', undelivered: '付款資訊未交付', waiting: '等待付款', unknown: '待銀行確認', closed: '已關閉', paid: '已收款' };
+const livePaymentStates = new Set(['creating', 'undelivered', 'waiting', 'unknown']);
+const formatTime = date => new Date(date).toLocaleString('zh-TW', { timeZone: 'Asia/Taipei', hour12: false });
+const control = { padding: '8px 10px', border: '1px solid var(--border)', fontSize: 12 };
+const actionButton = { ...control, background: 'var(--white)', color: 'var(--dark)', fontFamily: 'inherit' };
+
+export default function CvsShipmentPanel({ order, canWrite, onShip }) {
+  const [details, setDetails] = useState(null);
+  const [count, setCount] = useState('1');
+  const [boxes, setBoxes] = useState(['']);
+  const [link, setLink] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  const [notice, setNotice] = useState('');
+  const [health, setHealth] = useState(undefined);
+  const [healthVersion, setHealthVersion] = useState(0);
+  const editable = canWrite && ['paid', 'preparing'].includes(order.status);
+
+  function apply(result) {
+    setDetails(result);
+    setCount(String(result.boxes.length || 1));
+    setBoxes(result.boxes.length ? result.boxes.map(value => value || '') : ['']);
+  }
+
+  useEffect(() => {
+    let active = true;
+    manageCvsShipment(order.id).then(result => { if (active) apply(result); })
+      .catch(failure => { if (active) setError(failure.message); });
+    return () => { active = false; };
+  }, [order.id]);
+
+  useEffect(() => {
+    let active = true;
+    async function refreshHealth() {
+      try {
+        const result = await readCvsReconcileHealth();
+        if (active) setHealth(result);
+      } catch {
+        if (active) setHealth({ unavailable: true });
+      }
+    }
+    void refreshHealth();
+    const timer = window.setInterval(refreshHealth, 60_000);
+    return () => { active = false; window.clearInterval(timer); };
+  }, [healthVersion]);
+
+  const hasLivePayment = details?.attempts.some(attempt => livePaymentStates.has(attempt.state));
+  const reconciliationAlert = health?.unavailable ? '無法讀取補款查單監控，請通知維運。'
+    : health?.stalled ? '補款查單已超過 10 分鐘未完成，請通知維運。'
+    : health?.alertOpenedAt ? '補款查單連續失敗，請通知維運並保留付款憑證。' : '';
+
+  const validCount = /^\d+$/.test(count) && Number(count) >= 1 && Number(count) <= 99;
+  const dirty = !details || Number(count) !== details.boxes.length
+    || boxes.slice(0, Number(count)).some((box, index) => box.trim() !== (details.boxes[index] || ''));
+
+  async function run(action) {
+    if (busy) return;
+    setBusy(true);
+    setError('');
+    setNotice('');
+    try {
+      if (action === 'ship') {
+        await onShip();
+        return;
+      }
+      const result = await manageCvsShipment(order.id, action, action === 'save'
+        ? Array.from({ length: Number(count) }, (_, index) => boxes[index]?.trim() || null) : null);
+      if (action === 'read') {
+        setDetails(result);
+        setHealthVersion(previous => previous + 1);
+      } else apply(result);
+      if (action === 'issue') setLink(result.link);
+      else if (['revoked', 'expired', 'paid'].includes(result.adjustment?.state)) setLink('');
+      if (action === 'save') setNotice('已儲存出貨資料。');
+    } catch (failure) {
+      setError(failure.message || '操作失敗，請稍後再試。');
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return <section aria-label="7-ELEVEN 出貨與補運費" style={{ border: '1px solid var(--border)', padding: 12, marginBottom: 20, fontSize: 12 }}>
+    <h3 style={{ fontSize: 12, color: 'var(--dark)', margin: '0 0 10px' }}>7-ELEVEN 出貨與補運費</h3>
+    {reconciliationAlert && <p role="alert" style={{ color: 'var(--red)' }}>{reconciliationAlert}</p>}
+    {health?.lastFinishedAt && <p style={{ color: 'var(--mid)' }}>最近一輪查單　{formatTime(health.lastFinishedAt)}</p>}
+    {health === null && <p style={{ color: 'var(--mid)' }}>查單排程尚無執行紀錄。</p>}
+    {details && <>
+      <p>{details.store.name}（{details.store.code}）<br />{details.store.address}</p>
+      <p>原訂單首箱運費　NT$ {details.firstBoxShipping}</p>
+      <p>尚需補款　NT$ {details.balance}</p>
+      {details.adjustment && <p>{paymentStates[details.adjustment.state]} · NT$ {details.adjustment.amount} ·
+        到期 {formatTime(details.adjustment.expiresAt)}</p>}
+      {editable ? <>
+        <label style={{ display: 'block', margin: '10px 0' }}>出貨箱數 <input style={{ ...control, width: 74, marginLeft: 6 }}
+          type="number" min="1" max="99" value={count} onChange={event => setCount(event.target.value)} /></label>
+        {validCount && Array.from({ length: Number(count) }, (_, index) => <label key={index}
+          style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 6 }}>
+          第 {index + 1} 箱物流單號
+          <input style={{ ...control, flex: 1, minWidth: 0 }} maxLength={64} value={boxes[index] || ''} onChange={event => {
+            const value = event.target.value;
+            setBoxes(previous => Object.assign([...previous], { [index]: value }));
+          }} />
+        </label>)}
+      </> : <ul>{details.boxes.map((tracking, index) => <li key={index}>第 {index + 1} 箱　{tracking || '尚無單號'}</li>)}</ul>}
+      {editable && details.balance > 0 && hasLivePayment && (
+        <p style={{ color: 'var(--mid)' }}>舊付款單尚待銀行確認，請先查詢補款狀態。</p>
+      )}
+      <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginTop: 10 }}>
+        {editable && <button style={actionButton} type="button" disabled={busy || !validCount} onClick={() => run('save')}>儲存箱數與單號</button>}
+        {editable && details.balance > 0 && <button style={actionButton} type="button" disabled={busy || dirty || hasLivePayment} onClick={() => {
+          if (details.adjustment?.state !== 'open' || window.confirm('建立新連結將撤銷原連結。確定繼續嗎？')) void run('issue');
+        }}>建立 48 小時補款連結</button>}
+        {editable && details.adjustment?.state === 'open' && <button style={actionButton} type="button" disabled={busy} onClick={() => {
+          if (window.confirm('撤銷連結後，已發出的銀行付款資訊仍須核對。確定撤銷？')) void run('revoke');
+        }}>撤銷連結</button>}
+        <button style={actionButton} type="button" disabled={busy} onClick={() => run('read')}>重新查詢補款狀態</button>
+        {editable && <button style={actionButton} type="button" disabled={busy || dirty || details.balance > 0 || details.boxes.some(value => !value)}
+          onClick={() => run('ship')}>確認出貨</button>}
+      </div>
+      {link && <div style={{ marginTop: 10 }}>
+        <label style={{ display: 'block' }}>補款連結
+          <input style={{ ...control, display: 'block', width: '100%', boxSizing: 'border-box' }} value={link} readOnly />
+        </label>
+        <button style={actionButton} type="button" onClick={async () => {
+          try { await navigator.clipboard.writeText(link); setNotice('已複製補款連結。'); }
+          catch { setNotice('請選取欄位中的網址並手動複製。'); }
+        }}>複製連結</button>
+      </div>}
+      {details.attempts.length > 0 && <details style={{ marginTop: 10 }}><summary>銀行付款嘗試</summary>
+        <ul>{details.attempts.map(attempt => <li key={attempt.provider_order_no}>{attempt.provider_order_no} · {attemptLabels[attempt.state]}</li>)}</ul>
+      </details>}
+      {details.exceptions.length > 0 && <ul role="status">
+        {details.exceptions.map(receipt => <li key={receipt.transaction}>{receiptLabels[receipt.state]} · NT$ {receipt.amount} · 銀行交易編號 {receipt.transaction}
+          {receipt.receivedAt && <> · {formatTime(receipt.receivedAt)}</>}，請交由財務核對。</li>)}
+      </ul>}
+    </>}
+    {error && <p role="alert" style={{ color: 'var(--red)' }}>{error}</p>}
+    {notice && <p role="status">{notice}</p>}
+  </section>;
+}

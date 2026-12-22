@@ -27,6 +27,7 @@ import PromoDiagnosticBar from '../components/common/PromoDiagnosticBar.jsx';
 import AboutPage from '../pages/AboutPage.jsx';
 import AccountPage from '../pages/AccountPage.jsx';
 import CartPage from '../pages/CartPage.jsx';
+import ShippingPaymentPage from '../pages/ShippingPaymentPage.jsx';
 import CheckoutPage from '../pages/CheckoutPage.jsx';
 import CourseInvitationPage from '../pages/CourseInvitationPage.jsx';
 import CourseRegistrationPage from '../pages/CourseRegistrationPage.jsx';
@@ -81,7 +82,7 @@ function StorefrontApp() {
     }
     return pageFromPath(window.location.pathname);
   });
-  const privatePage = ['cart', 'checkout', 'login', 'pro-login', 'reset-password', 'professional-apply', 'account', 'line-callback', 'payment-result', 'order-lookup','order-payment'].includes(page);
+  const privatePage = ['cart', 'checkout', 'login', 'pro-login', 'reset-password', 'professional-apply', 'account', 'line-callback', 'payment-result', 'order-lookup','order-payment','shipping-payment'].includes(page);
   useNoIndex(privatePage);
   useEffect(() => {
     if (privatePage) pauseStorefrontAnalytics();
@@ -271,6 +272,7 @@ function StorefrontApp() {
       case 'line-callback': return <LineCallbackPage />;
       case 'payment-result': return <PaymentResultPage setPage={setPage} user={user} lineBinding={lineBinding} />;
       case 'order-lookup': return <GuestOrderLookupPage setPage={setPage} />;
+      case 'shipping-payment': return <ShippingPaymentPage />;
       case 'order-payment': return <AssistedPaymentPage />;
       case 'privacy':  return <PrivacyPage />;
       case 'contact':  return <ContactPage />;
@@ -279,7 +281,7 @@ function StorefrontApp() {
   }
 
   const authPage = page === 'login' || page === 'pro-login' || page === 'reset-password' || page === 'line-callback';
-  const needsSignIn = sessionExpired && !authPage && page !== 'professional-apply';
+  const needsSignIn = sessionExpired && !authPage && !['professional-apply','shipping-payment'].includes(page);
   const showPromoBar = !authPage;
 
   function dismissProBanner() {
@@ -297,7 +299,7 @@ function StorefrontApp() {
       {showPromoBar && (
         <PromoDiagnosticBar status={promoFetchStatus} errorText={promoFetchError} />
       )}
-      {showProBanner && !authPage && !cartOpen && !['checkout','payment-result','order-lookup'].includes(page) && (
+      {showProBanner && !authPage && !cartOpen && !['checkout','payment-result','order-lookup','shipping-payment'].includes(page) && (
         <div className="storefront-pro-banner" style={{ position:'fixed', bottom:24, left:'50%', transform:'translateX(-50%)', zIndex:200, background:'var(--black)', color:'var(--white)', padding:'16px 20px', display:'flex', alignItems:'center', gap:16, boxShadow:'0 4px 24px rgba(0,0,0,0.25)', maxWidth:'calc(100vw - 32px)', width:440 }}>
           <div style={{ flex:1 }}>
             <div style={{ fontSize:11, letterSpacing:'0.14em', color:'var(--accent-on-dark-text)', textTransform:'uppercase', marginBottom:4 }}>美容師專業會員</div>

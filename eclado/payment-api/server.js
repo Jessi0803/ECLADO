@@ -9,6 +9,7 @@ const { verifiedRewardPaymentEvidence, verifiedRewardPaymentFailure, rewardBankA
 const { createCourseInvitations, invitationAuthClients } = require('./course-invitations.cjs');
 const { createCourseGuestPayments } = require('./course-guest-payments.cjs');
 const { createGuestCourseMailer, createGuestCourseAdminMailer } = require('./course-guest-email.cjs');
+const { mountCvsRoutes } = require('./cvs-pickup.cjs');
 const { mountCoursePaymentRoutes } = require('./course-payments.cjs');
 const { createPaymentTrace } = require('./checkout-events.cjs');
 const { createDiagnosticWriter } = require('./sinopac-diagnostics.cjs');
@@ -356,7 +357,7 @@ async function updateSupabaseOrder(orderNo, patch, auditSource = 'payment-api') 
   return data;
 }
 
-async function callSupabaseRpc(name, body) {
+async function callSupabaseRpc(name, body, signal) {
   if (!supabaseUrl || !supabaseServiceKey) {
     throw new Error('Missing env: SUPABASE_URL or SUPABASE_SERVICE_ROLE_KEY');
   }
@@ -369,6 +370,7 @@ async function callSupabaseRpc(name, body) {
       'X-ECLADO-Audit-Source': 'payment-api',
     },
     body: JSON.stringify(body),
+    signal,
   });
   const text = await response.text();
   if (!response.ok) {
@@ -1696,6 +1698,27 @@ mountCoursePaymentRoutes(app, {
   coursePaymentAbsent: verifiedCoursePaymentAbsent,
 });
 
+let cvsRoutes;
+if (process.env.CVS_PICKUP_TEST_ENABLED === 'true') {
+  const paymentOrigin = new URL(process.env.PAYMENT_PUBLIC_URL).origin;
+  const forbiddenHosts = /(^|\.)ecladotaiwan\.com$|^ilvdvlkdpntwmaijncaz\.supabase\.co$/i;
+  const bankHost = new URL(baseUrl).hostname;
+  if (process.env.ECLADO_ENV !== 'test' || [paymentOrigin, courseStorefrontOrigin, supabaseUrl]
+      .some(value => forbiddenHosts.test(new URL(value).hostname.replace(/\.$/, '')))
+      || !['localhost', '127.0.0.1', '[::1]', 'apisbx.sinopac.com'].includes(bankHost)) {
+    throw new Error('CVS checkout requires explicitly isolated test services');
+  }
+  cvsRoutes = mountCvsRoutes(app, {
+    rpc: (name, body) => callSupabaseRpc(name, body, AbortSignal.timeout(8000)),
+    authenticate: getSupabaseAuthUser, rateLimit: enforceSharedRateLimit,
+    storefrontOrigin: courseStorefrontOrigin, publicOrigin: paymentOrigin, buildCreateBody, callOrderApi,
+    requireCreatedPayment, formatSinopacDeadline,
+    requireBankPaymentAmount, queryOrder: queryOrderByOrderNo, requireBankOrder, bankQueryFoundNoOrder,
+    validCleanup: hasValidCleanupKey, shopNo: process.env.SINOPAC_SHOP_NO, terminal: storefrontRetryTerminal,
+    allowWallets: process.env.CVS_PICKUP_TEST_WALLETS_ENABLED === 'true',
+  });
+}
+
 app.get('/health', (req, res) => {
   res.json({
     ok: true,
@@ -1736,6 +1759,17 @@ async function redirectPaymentReturn(req, res) {
   let resolvedOrderNo = String(orderNo || '').trim();
   let result = 'pending';
   let resultAccessToken = '';
+
+  if (cvsRoutes && req.query.shipping === '1') {
+    try {
+      const payment = await resolvePaymentStateFromWebhook(input, { requirePayTokenOrder: true });
+      if (!cvsRoutes.matches(payment.orderNo)) throw new Error('Shipping payment identity mismatch');
+      requirePaymentOrderHints([req.query, req.body], payment.orderNo, payment.orderNo);
+      return cvsRoutes.redirect(res, await cvsRoutes.reconcile(payment));
+    } catch {
+      return cvsRoutes.redirect(res, 'pending');
+    }
+  }
 
   // 信用卡(含行動支付)的付款結果是經由 ReturnURL 同步回拋，
   // 這裡用 PayToken 向豐收款確認付款結果後更新訂單，再導回前台。
@@ -1807,6 +1841,8 @@ app.post('/api/sinopac/create-payment', async (req, res) => {
     checkoutTrace.record('payment_api_received');
     void checkoutTrace.flush();
     const inner = await buildAuthoritativeCreateBody(req.body || {}, async (order, method) => {
+      if (cvsRoutes && process.env.VERCEL_ENV === 'preview' && order.fulfillment_method === 'cvs_pickup'
+        && !['atm','card'].includes(method)) throw new Error('超商取貨測試請選擇信用卡或 ATM。');
       const replacement = req.body?.replacement;
       if (replacement) {
         const originalOrderNo = String(replacement.originalOrderNo || '');
@@ -2271,7 +2307,8 @@ app.post('/api/orders/guest-lookup', async (req, res) => {
     const paymentState = paymentPresentationState(order, instruction);
     res.json({
       ok: true,
-      order: toPublicOrderPaymentState(order),
+      order: { ...toPublicOrderPaymentState(order), ...(cvsRoutes && order.fulfillment_method === 'cvs_pickup'
+        ? { cvs_shipment: await callSupabaseRpc('cvs_public_shipment', { p_order_id: order.id }) } : {}) },
       instruction: toPublicGuestPaymentInstruction(instruction, paymentState),
       paymentState,
       guestAccessToken: createGuestAccessToken(order.id),
@@ -2294,7 +2331,8 @@ app.post('/api/orders/guest-details', async (req, res) => {
     const paymentState = paymentPresentationState(order, instruction);
     res.json({
       ok: true,
-      order: toPublicOrderPaymentState(order),
+      order: { ...toPublicOrderPaymentState(order), ...(cvsRoutes && order.fulfillment_method === 'cvs_pickup'
+        ? { cvs_shipment: await callSupabaseRpc('cvs_public_shipment', { p_order_id: order.id }) } : {}) },
       instruction: toPublicGuestPaymentInstruction(instruction, paymentState),
       paymentState,
       guestAccessToken,
@@ -2396,6 +2434,11 @@ app.post('/api/sinopac/notify', async (req, res) => {
 
     const payment = await resolvePaymentStateFromWebhook(body);
     const providerOrderNo = payment.orderNo;
+    if (cvsRoutes?.matches(providerOrderNo)) {
+      requirePaymentOrderHints([body], providerOrderNo, providerOrderNo);
+      await cvsRoutes.reconcile(payment);
+      return res.json({ Status: 'S', OrderNo: providerOrderNo });
+    }
     const orderNo = await resolveSiteOrderNo(providerOrderNo);
 
     if (!orderNo) {
@@ -2468,6 +2511,9 @@ if (require.main === module) {
   validateRequiredRuntimeEnv();
   app.listen(port, '127.0.0.1', () => {
     console.log(`ECLADO payment API listening on 127.0.0.1:${port}`);
+    if (process.env.CVS_RECONCILE_TEST_WORKER_ENABLED === 'true' && cvsRoutes) {
+      void cvsRoutes.worker.start();
+    }
   });
 }
 

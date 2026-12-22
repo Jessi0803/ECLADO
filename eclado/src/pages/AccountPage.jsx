@@ -1,3 +1,4 @@
+import CvsOrderDelivery from '../components/checkout/CvsOrderDelivery.jsx';
 import React, { useEffect, useState } from 'react';
 import OrderPriceAdjustments from '../components/OrderPriceAdjustments.jsx';
 import {
@@ -698,7 +699,12 @@ export default function AccountPage({ user, setPage, onSignOut, onUserUpdated, l
                             客訂商品現場自取{order.status === 'ready_for_pickup' ? '，商品已可取貨' : order.status === 'picked_up' ? '，已完成取貨' : '，目前正在處理中'}。
                           </div>
                         )}
-                        {order.fulfillment_method !== 'onsite_pickup' && order.tracking && (
+                        {order.fulfillment_method === 'cvs_pickup' && (
+                          <div style={{ marginTop:4, padding:'12px 14px', background:'var(--off-white)', border:'1px solid var(--light)' }}>
+                            <CvsOrderDelivery orderId={order.id} status={order.status} />
+                          </div>
+                        )}
+                        {!['onsite_pickup','cvs_pickup'].includes(order.fulfillment_method) && order.tracking && (
                           <div style={{ marginTop:4, padding:'12px 14px', background:'var(--off-white)', border:'1px solid var(--light)' }}>
                             <div style={{ fontSize:12, color:'var(--dark)', marginBottom:5 }}>物流公司：順豐速運</div>
                             <div style={{ fontSize:12, color:'var(--dark)', marginBottom:10 }}>托運單號：{order.tracking}</div>
