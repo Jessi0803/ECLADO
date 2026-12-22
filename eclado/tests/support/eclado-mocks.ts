@@ -600,6 +600,7 @@ export async function mockEcladoApis(page: Page, options: MockEcladoApiOptions =
     totalMembers: 0,
     unknownStartMembers: 0,
     groups: [0, 1, 2, 6].map(bucket => ({ bucket, all: 0, recent: 0 })),
+    recentZeroGroups: { neverOrdered: 0, previouslyOrdered: 0 },
     months: Array.from({ length: 6 }, (_, index) => ({
       month: `2026-${String(index + 7).padStart(2, '0')}`, eligibleMembers: 0, orderingMembers: 0,
     })),

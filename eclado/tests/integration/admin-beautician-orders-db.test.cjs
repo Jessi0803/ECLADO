@@ -31,7 +31,7 @@ test('beautician dashboard counts only dated role periods and protects member dr
       $$;
       insert into public.profiles
       select fixture_id(n), ('Member ' || n), case when n=6 then 'instructor' else 'pro' end
-      from generate_series(1,7) n;
+      from generate_series(1,8) n;
       create temp table dates as select date_trunc('month', current_date)::date as month;
       select fixture_role(1,'consumer','pro',month - interval '1 month'),
         fixture_role(2,'consumer','pro',current_date),
@@ -42,7 +42,8 @@ test('beautician dashboard counts only dated role periods and protects member dr
         fixture_role(5,'consumer','pro',current_date),
         fixture_role(6,'consumer','pro',month - interval '2 months'),
         fixture_role(6,'pro','instructor',month - interval '1 month'),
-        fixture_role(7,'pro','pro',current_date)
+        fixture_role(7,'pro','pro',current_date),
+        fixture_role(8,'consumer','pro',month - interval '3 months')
       from dates;
       insert into public.orders(user_id,date,created_at,status,order_source)
       select fixture_id(n), ordered_on::text, now(), status, source from dates cross join lateral (values
@@ -58,7 +59,9 @@ test('beautician dashboard counts only dated role periods and protects member dr
         (5,(month - interval '4 months')::date,'shipped','online'),
         (5,(month - interval '2 months')::date,'paid','online'),
         (6,(month - interval '2 months')::date,'paid','online'),
-        (7,current_date,'paid','online')
+        (7,current_date,'paid','online'),
+        (8,current_date - 40,'paid','online'),
+        (8,current_date - 30,'returned','online')
       ) records(n,ordered_on,status,source);
       insert into public.orders
       select fixture_id(4), null, now(), status, null
@@ -79,26 +82,39 @@ test('beautician dashboard counts only dated role periods and protects member dr
     await db.exec("set test.actor = '00000000-0000-0000-0000-000000000099'; set test.member_access = 'false'");
     await expectAccessDenied(call());
     await expectAccessDenied(call('all', 0));
+    await expectAccessDenied(call('30days', -2));
     await db.exec("set test.member_access = 'true'");
     await assert.rejects(call('all', 5), { code: '22023' });
     await assert.rejects(call('all', 0, 0), { code: '22023' });
+    await assert.rejects(call('all', -1), { code: '22023' });
+    await assert.rejects(call('all', -2), { code: '22023' });
 
     const summary = await call();
-    assert.equal(summary.totalMembers, 5);
+    assert.equal(summary.totalMembers, 6);
     assert.equal(summary.unknownStartMembers, 1);
     assert.deepEqual(summary.groups, [
-      { bucket: 0, all: 2, recent: 2 }, { bucket: 1, all: 1, recent: 2 },
+      { bucket: 0, all: 2, recent: 3 }, { bucket: 1, all: 2, recent: 2 },
       { bucket: 2, all: 1, recent: 0 }, { bucket: 6, all: 1, recent: 1 },
     ]);
+    assert.deepEqual(summary.recentZeroGroups, { neverOrdered: 2, previouslyOrdered: 1 });
     assert.equal(summary.months.length, 6);
     assert.equal(summary.months[0].eligibleMembers, 0);
     assert.equal(summary.months[1].eligibleMembers, 1);
     assert.equal(summary.months[1].orderingMembers, 1);
-    assert.equal(summary.months.at(-1).eligibleMembers, 5);
+    assert.equal(summary.months.at(-1).eligibleMembers, 6);
     assert.ok(summary.months.every(month => month.orderingMembers <= month.eligibleMembers));
     assert.deepEqual((await call('all', 0)).members.map(m => m.name), ['Member 1', 'Member 5']);
+    const never = await call('30days', -1);
+    const previous = await call('30days', -2);
+    assert.deepEqual(never.members.map(m => [m.name, m.lastOrderOn]), [['Member 1', null], ['Member 5', null]]);
+    const { date: priorDate } = (await db.query('select (current_date - 40)::text as date')).rows[0];
+    assert.deepEqual(previous.members.map(m => [m.name, m.orderCount, m.lastOrderOn]), [['Member 8', 0, priorDate]]);
+    assert.equal((await call('30days', 0)).total, never.total + previous.total);
     assert.deepEqual((await call('30days', 1)).members.map(m => [m.name, m.orderCount]), [['Member 2', 1], ['Member 3', 1]]);
-    assert.equal((await call('all', 6)).members[0].orderCount, 6);
+    assert.equal((await call('all', 2)).members[0].lastOrderOn, summary.recentStartsOn);
+    const frequent = (await call('all', 6)).members[0];
+    assert.equal(frequent.orderCount, 6);
+    assert.equal(frequent.lastOrderOn, summary.asOf);
     assert.deepEqual(await call('30days', 2), { total: 0, pageSize: 25, members: [] });
     assert.ok(!JSON.stringify(summary).includes('Member 1'));
 

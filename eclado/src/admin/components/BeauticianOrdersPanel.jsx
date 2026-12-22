@@ -4,6 +4,10 @@ import './BeauticianOrdersPanel.css';
 
 const periods = { all: '累計', '30days': '近 30 天' };
 const bucketLabels = { 0: '0 筆', 1: '1 筆', 2: '2～5 筆', 6: '6 筆以上' };
+const zeroOrderGroups = [
+  { bucket: -1, key: 'neverOrdered', label: '取得資格後從未下單' },
+  { bucket: -2, key: 'previouslyOrdered', label: '以前買過、近 30 天沒下單' },
+];
 const percentFormat = new Intl.NumberFormat('zh-TW', { style: 'percent', maximumFractionDigits: 1 });
 const formatRate = (count, total) => total ? percentFormat.format(count / total) : '—';
 
@@ -87,6 +91,10 @@ function BeauticianGroupDialog({ bucket, period, refreshToken, onDismiss, onOpen
   const request = useBeauticianOrders({ refreshToken, period, bucket, page });
   const { data, lastData } = request;
   const lastPage = lastData ? Math.max(1, Math.ceil(lastData.total / lastData.pageSize)) : 1;
+  const zeroOrderGroup = zeroOrderGroups.find(group => group.bucket === bucket);
+  const title = zeroOrderGroup ? `${zeroOrderGroup.label} · ` : `${periods[period]} ${bucketLabels[bucket]}`;
+  const showLastOrder = bucket === 2 || bucket === 6 || (period === 'all' && bucket === 1)
+    || zeroOrderGroup?.key === 'previouslyOrdered';
 
   useEffect(() => { dialog.current.showModal(); }, []);
   useEffect(() => {
@@ -96,20 +104,24 @@ function BeauticianGroupDialog({ bucket, period, refreshToken, onDismiss, onOpen
   return (
     <dialog ref={dialog} className="order-return-dialog order-status-dialog beautician-group-dialog" aria-labelledby="beautician-group-title" onClose={onDismiss}>
       <header>
-        <h2 id="beautician-group-title">{periods[period]} {bucketLabels[bucket]}會員名單</h2>
+        <h2 id="beautician-group-title">{title}<span>會員名單</span></h2>
         <button type="button" className="admin-secondary-btn" onClick={() => dialog.current.close()}>關閉</button>
       </header>
       <LoadMessage {...request} message="無法載入美容師名單。" />
       {lastData && <p className="beautician-orders-note">共 {lastData.total} 位</p>}
       {data?.total === 0 && <p className="admin-message">這一組目前沒有會員。</p>}
       {data?.members.length > 0 && (
-        <table className="beautician-group-table">
-          <thead><tr><th scope="col">會員</th><th scope="col">資格起算日</th><th scope="col">有效訂單數</th></tr></thead>
+        <table className={`beautician-group-table${showLastOrder ? ' beautician-group-table--with-last-order' : ''}`}>
+          <thead><tr>
+            <th scope="col">會員</th><th scope="col">資格起算日</th><th scope="col">有效訂單數</th>
+            {showLastOrder && <th scope="col">最後購買日</th>}
+          </tr></thead>
           <tbody>{data.members.map(member => (
             <tr key={member.id}>
               <td><button type="button" className="beautician-member-link" onClick={() => onOpenMember(member.id)}>{member.name}</button></td>
               <td>{member.startedOn}</td>
-              <td>{member.orderCount}</td>
+              <td className="beautician-order-count">{member.orderCount}</td>
+              {showLastOrder && <td>{member.lastOrderOn ? <time dateTime={member.lastOrderOn}>{member.lastOrderOn}</time> : '—'}</td>}
             </tr>
           ))}</tbody>
         </table>
@@ -164,6 +176,19 @@ export default function BeauticianOrdersPanel({ refreshToken, onOpenMember }) {
                       <span className="beautician-order-group-value">{count} 位 · {formatRate(count, data.totalMembers)}</span>
                       <span aria-hidden="true">›</span>
                     </button>
+                    {period === '30days' && group.bucket === 0 && data.recentZeroGroups && (
+                      <ul className="beautician-zero-order-groups" aria-label="近 30 天 0 筆細分">
+                        {zeroOrderGroups.map(segment => (
+                          <li key={segment.key}>
+                            <button type="button" aria-haspopup="dialog" onClick={() => setBucket(segment.bucket)}>
+                              <span>{segment.label}</span>
+                              <span>{data.recentZeroGroups[segment.key]} 位</span>
+                              <span aria-hidden="true">›</span>
+                            </button>
+                          </li>
+                        ))}
+                      </ul>
+                    )}
                   </li>
                 );
               })}

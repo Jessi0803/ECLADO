@@ -17,6 +17,8 @@ declare
   today date := current_date;
   month_start date := date_trunc('month', current_date::timestamp)::date;
   page_size constant integer := 25;
+  never_ordered constant integer := -1;
+  previously_ordered constant integer := -2;
   result jsonb;
 begin
   if auth.uid() is null or not public.is_eclado_admin()
@@ -26,7 +28,8 @@ begin
   end if;
 
   if p_period is null or p_period not in ('all', '30days')
-    or (p_bucket is not null and p_bucket not in (0, 1, 2, 6))
+    or (p_bucket is not null and p_bucket not in (0, 1, 2, 6, never_ordered, previously_ordered))
+    or (p_bucket in (never_ordered, previously_ordered) and p_period <> '30days')
     or p_page is null or p_page < 1 then
     raise exception 'Invalid beautician orders filters' using errcode = '22023';
   end if;
@@ -76,11 +79,12 @@ begin
     join periods p on p.user_id = o.user_id and o.ordered_on >= p.started_on
       and (p.ended_on is null or o.ordered_on < p.ended_on)
     where o.ordered_on <= today
-      and (p_bucket is null or p_period = 'all' or o.ordered_on >= today - 29)
+      and (p_bucket is null or p.ended_on is null)
   ), member_counts as (
     select p.user_id, p.started_on,
       count(o.ordered_on) as total_orders,
-      count(o.ordered_on) filter (where o.ordered_on >= today - 29) as recent_orders
+      count(o.ordered_on) filter (where o.ordered_on >= today - 29) as recent_orders,
+      max(o.ordered_on) as last_order_on
     from current_periods p
     left join qualifying_orders o on o.user_id = p.user_id and o.ordered_on >= p.started_on
     group by p.user_id, p.started_on
@@ -104,13 +108,18 @@ begin
       and o.ordered_on < least(m.ends_before, coalesce(p.ended_on, m.ends_before))
     group by m.starts_on
   ), selected_members as (
-    select user_id, started_on,
+    select user_id, started_on, last_order_on,
       case when p_period = 'all' then total_orders else recent_orders end as order_count
     from member_buckets
-    where (case when p_period = 'all' then all_bucket else recent_bucket end) = p_bucket
+    where case
+      when p_bucket = never_ordered then total_orders = 0
+      when p_bucket = previously_ordered then recent_orders = 0 and total_orders > 0
+      when p_period = 'all' then all_bucket = p_bucket
+      else recent_bucket = p_bucket
+    end
   ), member_page as (
     select m.user_id, coalesce(nullif(btrim(p.name), ''), '未命名') as name,
-      m.started_on, m.order_count
+      m.started_on, m.order_count, m.last_order_on
     from selected_members m
     join public.profiles p on p.id = m.user_id
     order by m.order_count desc, name, m.user_id
@@ -127,6 +136,10 @@ begin
       'all', (select count(*) from member_buckets where all_bucket = bucket),
       'recent', (select count(*) from member_buckets where recent_bucket = bucket)
     ) order by bucket) from (values (0),(1),(2),(6)) ranges(bucket)),
+    'recentZeroGroups', (select jsonb_build_object(
+      'neverOrdered', count(*) filter (where total_orders = 0),
+      'previouslyOrdered', count(*) filter (where recent_orders = 0 and total_orders > 0)
+    ) from member_buckets),
     'months', (select jsonb_agg(jsonb_build_object(
       'month', to_char(m.starts_on, 'YYYY-MM'),
       'eligibleMembers', m.eligible_members,
@@ -136,7 +149,7 @@ begin
     'total', (select count(*) from selected_members),
     'pageSize', page_size,
     'members', coalesce((select jsonb_agg(jsonb_build_object(
-      'id', user_id, 'name', name, 'startedOn', started_on, 'orderCount', order_count
+      'id', user_id, 'name', name, 'startedOn', started_on, 'orderCount', order_count, 'lastOrderOn', last_order_on
     ) order by order_count desc, name, user_id) from member_page), '[]'::jsonb)
   ) end into result;
   return result;

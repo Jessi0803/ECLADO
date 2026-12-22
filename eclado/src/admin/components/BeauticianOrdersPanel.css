@@ -57,6 +57,7 @@
 .beautician-period-switch button[aria-pressed="true"] { background: var(--dark); color: var(--white); }
 
 .beautician-order-groups,
+.beautician-zero-order-groups,
 .beautician-rate-values {
   margin: 0;
   padding: 0;
@@ -64,11 +65,10 @@
 }
 
 .beautician-order-groups { margin-top: 12px; }
-.beautician-order-groups li + li { border-top: 1px solid var(--border); }
+.beautician-order-groups > li + li { border-top: 1px solid var(--border); }
 
 .beautician-order-groups button {
   display: grid;
-  grid-template-columns: 5em minmax(0, 1fr) 8em auto;
   align-items: center;
   gap: 10px;
   width: 100%;
@@ -83,9 +83,24 @@
   cursor: pointer;
 }
 
+.beautician-order-groups > li > button { grid-template-columns: 5em minmax(0, 1fr) 8em auto; }
 .beautician-order-groups button:hover { background: var(--off); }
 .beautician-order-group-value { text-align: right; font-variant-numeric: tabular-nums; }
 .beautician-order-groups button > :last-child { color: var(--gold); font-size: 18px; }
+
+.beautician-zero-order-groups {
+  margin: 0 0 8px 8px;
+  padding-inline-start: 10px;
+  border-inline-start: 1px solid var(--border);
+}
+
+.beautician-zero-order-groups button {
+  grid-template-columns: minmax(0, 1fr) auto auto;
+  font-size: 12px;
+  line-height: 1.45;
+}
+
+.beautician-zero-order-groups button > :nth-child(2) { white-space: nowrap; }
 
 .beautician-order-track {
   height: 8px;
@@ -151,15 +166,21 @@
 .beautician-rate-values li > span { font-size: 10px; }
 
 .beautician-group-dialog { max-width: 560px; }
+.beautician-group-dialog header { flex-wrap: nowrap; align-items: flex-start; }
 .beautician-group-dialog h2 { margin: 0; font-weight: 500; }
+.beautician-group-dialog h2 > span { white-space: nowrap; }
 .beautician-group-table { width: 100%; margin-top: 10px; border-collapse: collapse; text-align: left; }
 .beautician-group-table th,
 .beautician-group-table td { padding: 8px; border-bottom: 1px solid var(--border); }
 .beautician-group-table th { color: var(--mid); font-size: 12px; font-weight: 400; }
 .beautician-group-table td { font-size: 13px; }
 .beautician-group-table th:first-child { width: 50%; }
-.beautician-group-table td:nth-child(2) { white-space: nowrap; }
-.beautician-group-table :is(td, th):last-child { text-align: right; }
+.beautician-group-table--with-last-order th:first-child { width: auto; }
+.beautician-group-table td:nth-child(2),
+.beautician-group-table time { white-space: nowrap; }
+.beautician-group-table th:nth-child(3),
+.beautician-group-table .beautician-order-count,
+.beautician-group-table--with-last-order :last-child:is(td, th) { text-align: right; }
 
 .beautician-member-link {
   padding: 4px 0;
