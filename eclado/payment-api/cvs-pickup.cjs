@@ -9,7 +9,7 @@ const bankOrderKey = provider => ({ p_provider_order_no: provider });
 const liveLink = attempt => Date.parse(attempt?.expires_at) > Date.now();
 
 function mountCvsRoutes(app, {
-  rpc, authenticate, rateLimit, storefrontOrigin, publicOrigin, buildCreateBody, callOrderApi, requireCreatedPayment,
+  rpc, authenticate, rateLimit, storefrontOrigin, publicOrigin, prescoCallbackBase, buildCreateBody, callOrderApi, requireCreatedPayment,
   formatSinopacDeadline, requireBankPaymentAmount, queryOrder, requireBankOrder, bankQueryFoundNoOrder,
   validCleanup, shopNo, terminal, allowWallets = false,
 }) {
@@ -39,7 +39,7 @@ function mountCvsRoutes(app, {
       await storeAccess('start', { token, callback, owner: await owner(req) });
       const map = new URL('https://emap.presco.com.tw/c2cemap.ashx');
       map.searchParams.set('servicetype', '1');
-      map.searchParams.set('url', `${publicOrigin}/api/cvs-pickup/callback/${callback}`);
+      map.searchParams.set('url', `${prescoCallbackBase || `${publicOrigin}/api/cvs-pickup/callback`}/${callback}`);
       res.json({ token, map: map.href });
     } catch {
       fail(res, '暫時無法開啟門市地圖，請稍後再試。');

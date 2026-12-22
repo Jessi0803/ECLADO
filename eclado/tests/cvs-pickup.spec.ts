@@ -68,9 +68,8 @@ for (const guest of [false, true]) {
     await page.locator('#checkout-name').fill('測試收件人');
     await page.locator('#checkout-phone').fill('0912345678');
     await page.locator('#checkout-email').fill('checkout@example.test');
-    await page.getByRole('button', { name: '選擇取貨門市', exact: true }).click();
     const popupPromise = page.context().waitForEvent('page');
-    await page.getByRole('link', { name: '開啟 7-ELEVEN 電子地圖' }).click();
+    await page.getByRole('button', { name: '選擇取貨門市', exact: true }).click();
     const popup = await popupPromise;
     await expect(popup.getByRole('heading', { name: '門市已選擇' })).toBeVisible();
     await expect(page.getByRole('region', { name: '7-ELEVEN 取貨門市' })).toContainText(store.code);

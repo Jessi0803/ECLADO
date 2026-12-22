@@ -29,6 +29,7 @@ module.exports = function handler(req, res) {
   const origin = 'https://' + previewHost;
   const database = (process.env.SUPABASE_URL || '').replace(/\/$/, '');
   if (database !== testDatabase || process.env.SINOPAC_API_BASE_URL !== sandboxBank
+      || process.env.CVS_PRESCO_CALLBACK_URL !== testDatabase + '/functions/v1/cvs-presco-callback'
       || process.env.PAYMENT_PUBLIC_URL !== origin + '/__cvs-test'
       || process.env.COURSE_STOREFRONT_ORIGIN !== origin
       || process.env.ECLADO_ENV !== 'test'
@@ -39,10 +40,9 @@ module.exports = function handler(req, res) {
   const incoming = new URL(req.url, origin);
   const route = incoming.pathname.startsWith(routePrefix)
     ? incoming.pathname.slice(routePrefix.length) : incoming.searchParams.get('__cvs_route');
-  const callback = typeof route === 'string' && /^api\/cvs-pickup\/callback\/[0-9a-f]{64}$/.test(route);
   const readOnly = route === 'health';
   const browserReturn = route === 'return';
-  const valid = (req.method === 'POST' && (callback || browserReturn || endpoints.has(route)))
+  const valid = (req.method === 'POST' && (browserReturn || endpoints.has(route)))
     || (req.method === 'GET' && (readOnly || browserReturn));
   if (!valid) return res.status(404).end();
 

@@ -1715,6 +1715,7 @@ if (process.env.CVS_PICKUP_TEST_ENABLED === 'true') {
     rpc: (name, body) => callSupabaseRpc(name, body, AbortSignal.timeout(8000)),
     authenticate: getSupabaseAuthUser, rateLimit: enforceSharedRateLimit,
     storefrontOrigin: courseStorefrontOrigin, publicOrigin: paymentPublicUrl.href.replace(/\/$/, ''), buildCreateBody, callOrderApi,
+    prescoCallbackBase: process.env.CVS_PRESCO_CALLBACK_URL,
     requireCreatedPayment, formatSinopacDeadline,
     requireBankPaymentAmount, queryOrder: queryOrderByOrderNo, requireBankOrder, bankQueryFoundNoOrder,
     validCleanup: hasValidCleanupKey, shopNo: process.env.SINOPAC_SHOP_NO, terminal: storefrontRetryTerminal,

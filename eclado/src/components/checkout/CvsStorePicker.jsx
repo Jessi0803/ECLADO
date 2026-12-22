@@ -7,7 +7,7 @@ export default function CvsStorePicker({ selection, onChange, member }) {
   const [error, setError] = useState('');
 
   useEffect(() => {
-    if (!pending?.opened) return;
+    if (!pending) return;
     const controller = new AbortController();
     let timer;
     async function check() {
@@ -34,12 +34,24 @@ export default function CvsStorePicker({ selection, onChange, member }) {
   }, [pending, member, onChange]);
 
   async function prepareMap() {
+    const mapWindow = window.open('about:blank', '_blank');
+    if (!mapWindow) {
+      setError('瀏覽器封鎖了電子地圖。請允許開啟新分頁後再試。');
+      return;
+    }
+    mapWindow.opener = null;
+    mapWindow.document.title = '7-ELEVEN 電子地圖';
+    mapWindow.document.body.textContent = '正在開啟 7-ELEVEN 電子地圖…';
     setStarting(true);
     setError('');
+    setPending(null);
     try {
       const result = await cvsApi('cvs-pickup/start', { carrier: '7eleven' }, { member });
-      setPending({ ...result, opened: false });
+      if (mapWindow.closed) return;
+      mapWindow.location.replace(result.map);
+      setPending({ token: result.token });
     } catch (failure) {
+      mapWindow.close();
       setError(failure.message);
     } finally {
       setStarting(false);
@@ -49,14 +61,11 @@ export default function CvsStorePicker({ selection, onChange, member }) {
   return <section aria-label="7-ELEVEN 取貨門市">
     <p className="payment-method-description">超商取貨運費以單箱 NT$60 計算。若商品因體積或重量限制需分箱寄送，每增加一箱將另收 NT$60 運費，出貨前將另行通知補繳。</p>
     <p className="payment-method-description">符合免運資格時，首箱免運。</p>
-    {pending ? <a className="payment-method-option" style={{ marginTop: 10, display: 'block' }}
-      target="_blank" rel="noopener noreferrer" href={pending.map}
-      onClick={() => setPending(previous => ({ ...previous, opened: true }))}>開啟 7-ELEVEN 電子地圖</a>
-      : <button type="button" className="payment-method-option" style={{ marginTop: 10 }} onClick={prepareMap} disabled={starting}>
-        <span className="payment-method-name">{starting ? '準備電子地圖…' : selection ? '重新選擇取貨門市' : '選擇取貨門市'}</span>
-      </button>}
+    <button type="button" className="payment-method-option" style={{ marginTop: 10 }} onClick={prepareMap} disabled={starting}>
+      <span className="payment-method-name">{starting ? '正在開啟電子地圖…' : selection || pending ? '重新選擇取貨門市' : '選擇取貨門市'}</span>
+    </button>
     <div role="status" aria-live="polite">
-      {pending?.opened && <p className="payment-method-description">選完門市後，請回到這個分頁。</p>}
+      {pending && <p className="payment-method-description">選完門市後，請回到這個分頁。</p>}
       {error && <p className="payment-method-description">{error}</p>}
       {selection?.store && <p className="payment-method-description">
         <strong>{selection.store.name}</strong>（{selection.store.code}）<br />{selection.store.address}
