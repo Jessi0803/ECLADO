@@ -21,6 +21,12 @@ function mountCvsRoutes(app, {
 
   const owner = async req => req.get('Authorization') ? (await authenticate(req)).id : null;
   const fail = (res, error, status = 503) => res.status(status).json({ error });
+  const reportBankError = (stage, error, response) => {
+    const diagnostic = error.sinopacDiagnostic;
+    const code = /^[ESM]\d{4}\b/.exec(response?.Description || '')?.[0];
+    console.warn(`[cvs payment] ${stage}: ${diagnostic?.kind || code || 'invalid payment response'}`,
+      ...(Number.isInteger(diagnostic?.httpStatus) ? [diagnostic.httpStatus] : []));
+  };
 
   app.post('/api/cvs-pickup/start', async (req, res) => {
     res.set('Cache-Control', 'no-store');
@@ -94,7 +100,13 @@ function mountCvsRoutes(app, {
   async function queryAttempt(provider) {
     const target = await rpc('cvs_bank_target', bankOrderKey(provider));
     if (!target || !await rpc('cvs_begin_bank_check', bankOrderKey(provider))) return false;
-    const result = await queryOrder(provider);
+    let result;
+    try {
+      result = await queryOrder(provider);
+    } catch (error) {
+      reportBankError('OrderQuery', error);
+      throw error;
+    }
     if (result.ShopNo != null && result.ShopNo !== shopNo) throw new Error('Bank payment merchant mismatch');
     if (bankQueryFoundNoOrder(result)) {
       const undelivered = !target.instructions && !target.provider_transaction_no;
@@ -160,6 +172,7 @@ function mountCvsRoutes(app, {
           value = await access(method);
           if (value.allocated) {
             const attempt = value.attempt;
+            let response;
             try {
               const deadline = formatSinopacDeadline(attempt.expires_at);
               const input = buildCreateBody({ ...methods[method], amount: value.amount, orderNo: attempt.provider_order_no,
@@ -167,14 +180,15 @@ function mountCvsRoutes(app, {
                 expMinutes: method === 'atm' ? 10 : Math.max(1, Math.floor((Date.parse(attempt.expires_at) - Date.now()) / 60000)),
                 returnUrl: `${publicOrigin}/return?shipping=1` });
               input.PrdtName = 'ECLADO追加運費';
-              const response = (await callOrderApi('OrderCreate', input)).data;
+              response = (await callOrderApi('OrderCreate', input)).data;
               requireCreatedPayment(response, input);
               const gateway = methods[method];
               const url = new URL(response[gateway.field][gateway.link]);
               if (url.protocol !== 'https:' || url.username || url.password) throw new Error('Invalid bank payment link');
               await writeBank(attempt.provider_order_no, 'waiting', response.TSNo,
                 { url: url.href, ...(method === 'atm' ? { account: response.ATMParam.AtmPayNo, bank: '807' } : {}) });
-            } catch {
+            } catch (error) {
+              reportBankError('OrderCreate', error, response);
               await writeBank(attempt.provider_order_no, 'undelivered');
             }
             value = await access(null);
