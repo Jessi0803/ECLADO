@@ -4,7 +4,7 @@
   "cleanUrls": true,
   "trailingSlash": false,
   "functions": {
-    "api/cvs-uat.js": { "maxDuration": 90, "regions": ["hkg1"] },
+    "api/cvs-uat.js": { "maxDuration": 90 },
     "api/review-storefront-payments.js": { "maxDuration": 60 },
     "api/remind-abandoned-carts.js": { "maxDuration": 120 },
     "api/course-page.js": { "includeFiles": "dist/index.html" },
