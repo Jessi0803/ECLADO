@@ -594,6 +594,17 @@ export async function mockEcladoApis(page: Page, options: MockEcladoApiOptions =
     });
   });
 
+  await page.route('**/rest/v1/rpc/get_admin_beautician_orders', async route => json(route, {
+    asOf: '2026-12-22',
+    recentStartsOn: '2026-11-23',
+    totalMembers: 0,
+    unknownStartMembers: 0,
+    groups: [0, 1, 2, 6].map(bucket => ({ bucket, all: 0, recent: 0 })),
+    months: Array.from({ length: 6 }, (_, index) => ({
+      month: `2026-${String(index + 7).padStart(2, '0')}`, eligibleMembers: 0, orderingMembers: 0,
+    })),
+  }));
+
   await page.route('**/rest/v1/rpc/get_admin_catalog', async route => {
     const canManageProcurement = !options.backofficeAccess
       || options.backofficeAccess.permissions.includes('procurement.manage');

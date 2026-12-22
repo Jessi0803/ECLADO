@@ -3,8 +3,9 @@ import { Badge, PaymentStateBadge } from '../components/StatusIndicators.jsx';
 import { MiniBarChart, StatCard } from '../components/DashboardWidgets.jsx';
 import { revenueGrowth } from '../domain/analytics.js';
 import { isHistoricalOrder } from '../../domain/sales.js';
+import BeauticianOrdersPanel from '../components/BeauticianOrdersPanel.jsx';
 
-export default function Dashboard({ summary, loading, error, onRetry, adminEmail, onGoToPendingMembers, onGoToOrders, onGoToAnalytics }) {
+export default function Dashboard({ summary, loading, error, onRetry, adminEmail, onGoToPendingMembers, onGoToOrders, onGoToAnalytics, onOpenMember }) {
   if (!summary) return (
     <div>
       <h1 style={{ fontSize: 28, fontWeight: 400, marginBottom: 24 }}>儀表板</h1>
@@ -61,6 +62,8 @@ export default function Dashboard({ summary, loading, error, onRetry, adminEmail
           </div>
           <MiniBarChart data={monthlyRevenue} color="var(--dark)" height={120} />
         </div>
+
+        {onOpenMember && <BeauticianOrdersPanel refreshToken={summary} onOpenMember={onOpenMember} />}
 
         {/* Low stock alert */}
         <div data-testid="dashboard-low-stock-panel" style={{ minWidth: 0, maxWidth: '100%', overflow: 'hidden', background: 'var(--white)', border: '1px solid var(--border)', padding: '28px' }}>

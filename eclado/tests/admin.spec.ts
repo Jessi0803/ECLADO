@@ -258,6 +258,87 @@ test('儀表板只查摘要，等待期間不顯示零元並在切換頁面後�
   await expect(page.getByTestId('dashboard-data')).toHaveAttribute('aria-busy', 'false');
 });
 
+test('儀表板美容師分布可切換期間、查看名單與開啟會員資料', async ({ page }, testInfo) => {
+  await mockAdminApis(page);
+  const details: Array<{ p_period: string; p_bucket: number; p_page: number }> = [];
+  await page.route('**/rest/v1/rpc/get_admin_beautician_orders', async route => {
+    const filters = route.request().postDataJSON();
+    if (filters.p_bucket !== null) {
+      details.push(filters);
+      return route.fulfill({ json: {
+        total: 27,
+        pageSize: 25,
+        members: [{
+          id: 'user-line-1', name: 'LINE 會員', startedOn: '2026-06-20', orderCount: 1,
+        }],
+      } });
+    }
+    return route.fulfill({ json: {
+      asOf: '2026-12-22', recentStartsOn: '2026-11-23', totalMembers: 100, unknownStartMembers: 3,
+      groups: [
+        { bucket: 0, all: 10, recent: 70 }, { bucket: 1, all: 20, recent: 27 },
+        { bucket: 2, all: 30, recent: 3 }, { bucket: 6, all: 40, recent: 0 },
+      ],
+      months: [0, 2, 6, 4, 5, 3].map((orderingMembers, index) => ({
+        month: `2026-${String(index + 7).padStart(2, '0')}`, orderingMembers, eligibleMembers: index ? 10 : 0,
+      })),
+    } });
+  });
+  await page.goto('/admin');
+  const cumulative = page.getByRole('button', { name: '累計', exact: true });
+  const recent = page.getByRole('button', { name: '近 30 天', exact: true });
+  await expect(cumulative).toHaveAttribute('aria-pressed', 'true');
+  await expect(page.getByRole('button', { name: '6 筆以上 40 位 · 40%' })).toBeVisible();
+  await expect(page.getByText(/另有 3 位缺少可確認/)).toBeVisible();
+  const trend = page.getByRole('list', { name: '各月美容師下單率' });
+  await expect(trend.getByRole('listitem')).toHaveCount(6);
+  await expect(trend.getByRole('listitem').last()).toHaveText('12月30%3/10 位');
+  const [revenueBox, beauticianBox, stockBox] = await Promise.all([
+    page.getByTestId('dashboard-revenue-panel').boundingBox(),
+    page.locator('.beautician-orders-panels').boundingBox(),
+    page.getByTestId('dashboard-low-stock-panel').boundingBox(),
+  ]);
+  expect(beauticianBox!.y).toBeGreaterThan(revenueBox!.y + revenueBox!.height);
+  expect(stockBox!.y).toBeGreaterThan(beauticianBox!.y + beauticianBox!.height);
+  expect(details).toEqual([]);
+  await recent.click();
+  await expect(recent).toHaveAttribute('aria-pressed', 'true');
+  await expect(page.getByText('2026-11-23 ～ 2026-12-22 · 共 100 位')).toBeVisible();
+  await expect(page.getByRole('button', { name: '0 筆 70 位 · 70%' })).toBeVisible();
+  await expect(trend.getByRole('listitem').last()).toHaveText('12月30%3/10 位');
+  await page.getByTestId('dashboard-data').screenshot({ path: testInfo.outputPath('beautician-dashboard.png') });
+  await page.locator('.beautician-orders-panels').screenshot({ path: testInfo.outputPath('beautician-orders.png') });
+  const bucket = page.getByRole('button', { name: '1 筆 27 位 · 27%' });
+  await bucket.click();
+  const dialog = page.getByRole('dialog', { name: '近 30 天 1 筆會員名單' });
+  await expect(dialog.getByRole('row', { name: 'LINE 會員 2026-06-20 1' })).toBeVisible();
+  expect(details[0]).toEqual({ p_period: '30days', p_bucket: 1, p_page: 1 });
+  await dialog.getByRole('button', { name: '下一頁' }).click();
+  await expect(dialog.getByText('第 2 / 2 頁')).toBeVisible();
+  await expect(dialog.getByRole('row', { name: 'LINE 會員 2026-06-20 1' })).toBeVisible();
+  expect(details[1]).toEqual({ p_period: '30days', p_bucket: 1, p_page: 2 });
+  await dialog.screenshot({ path: testInfo.outputPath('beautician-members.png') });
+  await dialog.getByRole('button', { name: '關閉' }).click();
+  await expect(dialog).toHaveCount(0);
+  await expect(bucket).toBeFocused();
+  await bucket.click();
+  await dialog.getByRole('button', { name: 'LINE 會員' }).click();
+  await expect(page.getByRole('heading', { name: '會員管理', exact: true })).toBeVisible();
+  await expect(page.getByText('line-member@example.com')).not.toHaveCount(0);
+});
+
+test('儀表板缺少會員讀取權限時不讀美容師統計', async ({ page }) => {
+  await mockAdminApis(page, { backofficeAccess: { role: 'admin', permissions: ['orders.read'] } });
+  let reads = 0;
+  page.on('request', request => {
+    if (request.url().endsWith('/rpc/get_admin_beautician_orders')) reads += 1;
+  });
+  await page.goto('/admin');
+  await expect(page.getByTestId('dashboard-data')).toHaveAttribute('aria-busy', 'false');
+  await expect(page.getByRole('heading', { name: '美容師有效訂單分布' })).toHaveCount(0);
+  expect(reads).toBe(0);
+});
+
 test('儀表板摘要失敗可重試且不退回完整資料查詢', async ({ page }) => {
   await mockAdminApis(page);
   let attempts = 0;

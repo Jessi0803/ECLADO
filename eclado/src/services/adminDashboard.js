@@ -11,3 +11,18 @@ export async function fetchAdminDashboard() {
   }
   return data;
 }
+
+export async function fetchAdminBeauticianOrders({ period, bucket, page, signal }) {
+  const { data, error } = await supabase.rpc('get_admin_beautician_orders', {
+    p_period: period,
+    p_bucket: bucket,
+    p_page: page,
+  }).abortSignal(signal);
+  if (error) throw error;
+  if (!data || (bucket === null
+    ? !Array.isArray(data.groups) || data.groups.length !== 4 || !Array.isArray(data.months) || data.months.length !== 6
+    : !Array.isArray(data.members) || !Number.isInteger(data.total) || !(data.pageSize > 0))) {
+    throw new Error('Invalid beautician orders response');
+  }
+  return data;
+}
