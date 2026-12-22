@@ -1023,6 +1023,9 @@ async function updateOrderEmailDelivery(orderNo, { sent, error = '' }) {
 
 async function sendGuestOrderCreatedEmail(order) {
   if (order.user_id || !order.email) return { sent: false, skipped: true };
+  if (process.env.ECLADO_ENV === 'test' && process.env.CVS_PICKUP_TEST_ENABLED === 'true') {
+    return { sent: false, skipped: true };
+  }
   const secret = must(process.env.PAYMENT_NOTIFY_SECRET, 'PAYMENT_NOTIFY_SECRET');
   const emailUrl = process.env.ORDER_EMAIL_URL || 'https://ecladotaiwan.com/api/order-email';
   const lookupCode = normalizeLookupCode(order.public_lookup_code);
