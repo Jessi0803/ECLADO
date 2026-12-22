@@ -24,8 +24,9 @@ function mountCvsRoutes(app, {
   const reportBankError = (stage, error, response) => {
     const diagnostic = error.sinopacDiagnostic;
     const code = /^[ESM]\d{4}\b/.exec(response?.Description || '')?.[0];
-    console.warn(`[cvs payment] ${stage}: ${diagnostic?.kind || code || 'invalid payment response'}`,
-      ...(Number.isInteger(diagnostic?.httpStatus) ? [diagnostic.httpStatus] : []));
+    const detail = Number.isInteger(diagnostic?.httpStatus) ? diagnostic.httpStatus
+      : /^[A-Z][A-Z0-9_]{2,40}$/.exec(error.cause?.code || '')?.[0] || '';
+    console.warn(`[cvs payment] ${stage}: ${diagnostic?.kind || code || 'invalid payment response'} ${detail}`.trim());
   };
 
   app.post('/api/cvs-pickup/start', async (req, res) => {
