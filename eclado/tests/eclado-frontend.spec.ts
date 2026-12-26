@@ -1,4 +1,5 @@
-import { expect, test } from '@playwright/test';
+import { expect, test, type Route } from '@playwright/test';
+import sharp from 'sharp';
 import {
   activePromotion,
   adminApplicationRows,
@@ -1031,6 +1032,85 @@ test('DB 的 is_pro_only=true 會讓原本公開商品變院線限定', async ({
   expect(descriptionTop).toBeLessThan(featureTop);
   await expect(page.getByText('多重胜肽複合修護')).toBeVisible();
   await expect(page.getByRole('button', { name: /加入購物車/ })).toHaveCount(0);
+});
+
+test('商品介紹首張提前載入，後續圖片在距畫面 1,000 px 內開始下載', async ({ page }) => {
+  const product = {
+    ...mockProducts[1],
+    description_image: ['first.png', 'second.png'].map(file => ({
+      storage_path: `products/intro/${file}`,
+      width: 1080,
+      height: 1350,
+    })),
+  };
+  await mockEcladoApis(page, { products: [product], promotions: [] });
+  const png = await sharp({ create: { width: 1080, height: 1350, channels: 3, background: '#46668a' } }).png().toBuffer();
+  const fulfillImage = (route: Route) => route.fulfill({ contentType: 'image/png', body: png });
+  await page.route(product.image_url, fulfillImage);
+
+  const requests: string[] = [];
+  let releaseFirstImage!: () => void;
+  const firstImage = new Promise<void>(resolve => { releaseFirstImage = resolve; });
+  await page.route('**/storage/v1/object/product-description-images/**', async route => {
+    const file = new URL(route.request().url()).pathname.split('/').pop() || '';
+    requests.push(file);
+    if (file === 'first.png') await firstImage;
+    else await new Promise(resolve => setTimeout(resolve, 200));
+    await fulfillImage(route);
+  });
+
+  try {
+    await page.goto(`/products/${product.slug}`);
+    await expect.poll(() => requests).toEqual(['first.png']);
+    expect(await page.evaluate(() => window.scrollY)).toBe(0);
+    await expect(page.getByRole('heading', { name: product.name_zh })).toBeVisible();
+    await expect(page.getByText(product.description, { exact: true })).toBeVisible();
+    await expect(page.getByText('NT$ 3,980', { exact: true })).toBeVisible();
+    await expect(page.getByRole('img', { name: product.name_zh, exact: true }).first()).toHaveJSProperty('naturalWidth', 1080);
+    await expect(page.getByRole('region', { name: '商品介紹' }).getByRole('img')).toHaveCount(0);
+  } finally {
+    releaseFirstImage();
+  }
+
+  const details = page.getByRole('region', { name: '商品介紹' });
+  const second = details.locator('.product-description-images > :nth-child(2)');
+  const scrollToDistance = (distance: number) => second.evaluate(async (element, target) => {
+    window.scrollBy({ top: element.getBoundingClientRect().top - window.innerHeight - target, behavior: 'instant' });
+    await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+    return Math.round(element.getBoundingClientRect().top - window.innerHeight);
+  }, distance);
+
+  await expect(details.getByRole('img').first()).toHaveJSProperty('naturalWidth', 1080);
+  expect(await scrollToDistance(1020)).toBeGreaterThan(1000);
+  expect(requests).toEqual(['first.png']);
+  const distance = await scrollToDistance(950);
+  expect(distance).toBeGreaterThan(500);
+  expect(distance).toBeLessThan(1000);
+  await expect.poll(() => requests).toEqual(['first.png', 'second.png']);
+
+  const loadedOnEntry = await second.evaluate(element => {
+    const container = element.parentElement!;
+    const startY = window.scrollY;
+    const startTime = performance.now();
+    return new Promise<boolean>(resolve => {
+      function scrollFrame(now: number) {
+        const progress = Math.min(1, (now - startTime) / 450);
+        window.scrollTo({ top: startY + 1000 * progress, behavior: 'instant' });
+        const slice = container.children[1];
+        if (slice.getBoundingClientRect().top < window.innerHeight || progress === 1) {
+          resolve(slice instanceof HTMLImageElement && slice.complete && slice.naturalWidth === 1080);
+          return;
+        }
+        requestAnimationFrame(scrollFrame);
+      }
+      requestAnimationFrame(scrollFrame);
+    });
+  });
+  expect(loadedOnEntry).toBe(true);
+  const secondImage = details.getByRole('img').nth(1);
+  await expect(secondImage).toHaveJSProperty('naturalWidth', 1080);
+  await expect(secondImage).toBeInViewport();
+  await expect(details).toHaveText('');
 });
 
 for (const role of ['guest', 'consumer', 'pro']) {
