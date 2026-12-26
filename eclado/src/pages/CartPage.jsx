@@ -1,6 +1,7 @@
 import { useFulfillmentDisplay } from '../hooks/useStorefrontDisplay.jsx';
 import React, { useEffect, useRef, useState } from 'react';
 import CheckoutChoiceModal from '../components/cart/CheckoutChoiceModal.jsx';
+import ProductImage from '../components/product/ProductImage.jsx';
 import useIsMobile from '../hooks/useIsMobile.js';
 import { CHECKOUT_LOGIN_REDIRECT_KEY } from '../app/authSession.js';
 import {
@@ -8,7 +9,9 @@ import {
   getFulfillmentInfo,
   getMemberPrice,
   getMemberTier,
+  getProductImage,
 } from '../domain/catalog.jsx';
+import { isTrialPack } from '../domain/shopCategories.mjs';
 import {
   calculateDiscount,
   isPromotionLive,
@@ -189,13 +192,16 @@ export default function CartPage({ cart, setCart, setPage, user, promotions = []
             <div className={drawer ? `cart-drawer-items${itemsScrolling ? ' is-scrolling' : ''}` : ''} onScroll={drawer ? handleItemsScroll : undefined}>
               {cart.map(item => {
                 const fulfillment = getFulfillmentInfo(item);
+                const thumbnail = isTrialPack(item) ? '' : getProductImage(item, 150);
                 const quotedItem = user?.role === 'distributor' && displayQuote?.items?.find(line =>
                   line.line_type !== 'gift' && String(line.product_id ?? line.id) === String(item.id)
                   && String(line.variant_id) === String(item.variantId ?? item.variant_id));
                 const unitPrice = quotedItem?.unit_price ?? getMemberPrice(item, user);
                 return (
-                  <div key={getCartKey(item)} style={{ display:'grid', gridTemplateColumns:'72px 1fr auto', gap:16, alignItems:'center', padding:'20px 0', borderBottom:'1px solid var(--light)' }}>
-                    <img src={item.img} alt={item.nameZh} style={{ width:72, height:72, objectFit:'contain', background:'var(--off-white)', display:'block' }} />
+                  <div key={getCartKey(item)} data-testid="cart-item" style={{ display:'grid', gridTemplateColumns:'72px minmax(0, 1fr) auto', gap:16, alignItems:'center', padding:'20px 0', borderBottom:'1px solid var(--light)' }}>
+                    <ProductImage src={thumbnail} alt={item.nameZh} fallbackText="暫無圖片"
+                      fallbackStyle={{ padding:4, fontSize:10, color:'var(--mid)' }}
+                      style={{ width:72, height:72, objectFit:'contain', background:'var(--off-white)', display:'block' }} />
                     <div>
                       <p data-testid="cart-item-name" style={{ fontFamily:'var(--font-display)', fontSize:14, fontWeight:400, marginBottom:3 }}>{item.nameZh}</p>
                       <p data-testid="cart-item-specification" style={{ fontSize:12, color:'var(--dark)', marginBottom:6 }}>{item.size}</p>

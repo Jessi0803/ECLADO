@@ -563,6 +563,53 @@ for (const role of ['consumer', 'distributor']) {
   });
 }
 
+test('購物車的試用包與載入失敗的商品保留對齊的暫無圖片欄位', async ({ page }) => {
+  const regular = mockProducts[0];
+  const broken = { ...mockProducts[1], image_url: 'https://example.com/cart-broken-image.png' };
+  const trial = {
+    ...mockProducts[6], id: 145, slug: 'cart-trial-pack', category: '試用包', series: '試用包',
+    name_zh: '記憶修護霜（試用包）', size: '2g × 50 包', pro_price: 850,
+    image_url: 'https://example.com/cart-trial-old-image.png',
+  };
+  await mockEcladoApis(page, {
+    authUser: authUser('cart-preview@example.com'),
+    profiles: [profile('distributor', 'cart-preview@example.com')],
+    products: [regular, broken, trial],
+    memberCartItems: [regular, broken, trial].map(({ id }) => ({ id, variantId: '', qty: 1 })),
+    promotions: [],
+  });
+  const thumbnail = await sharp({ create: { width: 48, height: 48, channels: 3, background: '#46668a' } }).png().toBuffer();
+  await page.route(regular.image_url, route => route.fulfill({ contentType: 'image/png', body: thumbnail }));
+  await page.route(broken.image_url, route => route.fulfill({ status: 404 }));
+  const trialRequests: string[] = [];
+  page.on('request', request => {
+    if (request.url() === trial.image_url) trialRequests.push(request.url());
+  });
+
+  await page.goto('/cart');
+  const rows = page.getByTestId('cart-item');
+  const regularRow = rows.filter({ hasText: regular.name_zh });
+  await expect(regularRow.getByRole('img', { name: regular.name_zh })).toHaveJSProperty('naturalWidth', 48);
+  await expect(rows.filter({ hasText: broken.name_zh }).getByRole('img', { name: '暫無圖片' })).toBeVisible();
+  const trialRow = rows.filter({ hasText: trial.name_zh });
+  await expect(trialRow.getByTestId('cart-item-specification')).toHaveText(trial.size);
+  await expect(trialRow.getByRole('img', { name: '暫無圖片' })).toHaveText('暫無圖片');
+  await expect(trialRow.locator('img')).toHaveCount(0);
+  await expect(trialRow.getByRole('button', { name: '+', exact: true })).toBeVisible();
+  const regularName = await regularRow.getByTestId('cart-item-name').boundingBox();
+  const trialName = await trialRow.getByTestId('cart-item-name').boundingBox();
+  expect(trialName?.x).toBeCloseTo(regularName!.x);
+  expect(trialRequests).toHaveLength(0);
+
+  await page.goto('/shop/category/trial');
+  await expect(page.getByRole('heading', { name: '試用包', exact: true })).toBeVisible();
+  const drawer = await openCart(page);
+  const drawerTrialRow = drawer.getByTestId('cart-item').filter({ hasText: trial.name_zh });
+  await expect(drawerTrialRow.getByTestId('cart-item-specification')).toHaveText(trial.size);
+  await expect(drawerTrialRow.getByRole('img', { name: '暫無圖片' })).toBeVisible();
+  expect(trialRequests).toHaveLength(0);
+});
+
 test('手機分類橫向選單會自動捲入目前選取項目', async ({ page, isMobile }) => {
   test.skip(!isMobile, '僅驗證手機版橫向分類列');
 
