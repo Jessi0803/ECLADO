@@ -1,12 +1,12 @@
 import React, { useRef, useState } from 'react';
-import { SERIES_LINKS, seriesDisplayName } from '../../app/navigation.js';
+import { NAV_LINKS, SERIES_LINKS, seriesDisplayName } from '../../app/navigation.js';
 import { normalizeProductImageScale } from '../domain/mappers.js';
 import usePanelHistory from '../hooks/usePanelHistory.js';
 import ProductDescriptionImagesField from '../components/ProductDescriptionImagesField.jsx';
 import { PRICING_ROLES, PRICING_LABELS, LEGACY_PRICING_DEFAULTS, formatFold, parseFold } from '../../domain/memberPricing.js';
 import { MEMBER_TIERS } from '../../domain/catalog.jsx';
 
-const PRODUCT_CATEGORIES = ['清潔卸妝', '化妝水', '安瓶精華', '乳霜', '面膜', '防曬底妝', '其他', '院線課程儀器（含試用包）'];
+const PRODUCT_CATEGORIES = NAV_LINKS;
 const MAX_PRODUCT_IMAGE_BYTES = 5 * 1024 * 1024;
 const PRODUCT_IMAGE_TYPES = new Set(['image/jpeg', 'image/png', 'image/webp']);
 const PRODUCT_AUDIENCE_ROLES = ['consumer', 'pro', 'instructor', 'distributor', 'staff'];

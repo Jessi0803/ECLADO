@@ -225,8 +225,8 @@ function chooseProductRow(parsed, rows) {
 }
 
 function inferCategory(name) {
-  if (/試用包/.test(name)) return '院線課程儀器（含試用包）';
-  if (/多功能護理儀/.test(name)) return '院線課程儀器（含試用包）';
+  if (/試用包/.test(name)) return '試用包';
+  if (/多功能護理儀/.test(name)) return '院線課程儀器';
   if (/刮痧板|爆水按摩霜|矽膠刷|空瓶/.test(name)) return '其他';
   if (/防曬|BB霜/.test(name)) return '防曬底妝';
   if (/AHA|PHA|潔顏|清潔|卸妝/.test(name)) return '清潔卸妝';

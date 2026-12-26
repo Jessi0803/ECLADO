@@ -91,7 +91,9 @@ function breadcrumbSchema(items) {
 }
 
 async function renderProductBody(product) {
-  const { productBreadcrumbItems } = await import('../src/domain/shopCategories.mjs');
+  const { isTrialPack, LEGACY_PROFESSIONAL_CATEGORY, PROFESSIONAL_CATEGORY, productBreadcrumbItems, TRIAL_PACK_CATEGORY } = await import('../src/domain/shopCategories.mjs');
+  const trialPack = isTrialPack(product);
+  const category = product.category === LEGACY_PROFESSIONAL_CATEGORY ? PROFESSIONAL_CATEGORY : product.category;
   const slug = String(product.slug || '').trim();
   const path = `/products/${encodeURIComponent(slug)}`;
   const nameZh = product.name_zh || product.nameZh || '';
@@ -102,8 +104,8 @@ async function renderProductBody(product) {
   const price = Number(product.price || 0);
   const items = productBreadcrumbItems(product, nameZh, path);
   return `<main class="seo-shell">${breadcrumb(items)}<article>
-    ${image ? `<img class="seo-hero" src="${escapeHtml(image)}" alt="${escapeHtml(nameZh)}">` : ''}
-    <p class="seo-muted">${escapeHtml([product.category, seriesDisplayName(product.series)].filter(Boolean).join('｜'))}</p>
+    ${image && !trialPack ? `<img class="seo-hero" src="${escapeHtml(image)}" alt="${escapeHtml(nameZh)}">` : ''}
+    <p class="seo-muted">${escapeHtml(trialPack ? TRIAL_PACK_CATEGORY : [category, seriesDisplayName(product.series)].filter(Boolean).join('｜'))}</p>
     <h1>${escapeHtml(nameZh)}</h1><p>${escapeHtml(name)}${product.size ? ` · ${escapeHtml(product.size)}` : ''}</p>
     ${price && !product.is_pro_only && !product.isProOnly ? `<p class="seo-price">NT$ ${price.toLocaleString('en-US')}</p>` : ''}
     <h2>商品描述</h2>${String(description).split(/\n+/).filter(Boolean).map(text => `<p>${escapeHtml(text)}</p>`).join('')}

@@ -483,13 +483,84 @@ test('商品新分類正確，院線商品不重複出現在一般分類', async
   await expect(page.getByText('急救修護安瓶組').first()).toBeVisible();
   await expect(page.getByText('NK細胞活化安瓶').first()).toHaveCount(0);
 
-  await page.getByRole('link', { name: '院線課程儀器（含試用包）', exact: true }).click();
+  await page.getByRole('link', { name: '院線課程儀器', exact: true }).click();
   await expect(page.getByText('NK細胞活化安瓶').first()).toBeVisible();
   await expect(page.getByText('急救修護安瓶組').first()).toHaveCount(0);
 
   await page.getByRole('link', { name: '其他', exact: true }).click();
   await expect(page.getByText('此分類暫無商品，歡迎瀏覽其他分類。')).toBeVisible();
 });
+
+for (const role of ['consumer', 'distributor']) {
+  test(`試用包獨立列出並保留 ${role} 的價格與購買資格`, async ({ page, isMobile }) => {
+    const trialPack = {
+      ...mockProducts[6],
+      id: 145,
+      slug: 'test-trial-pack',
+      category: '院線課程儀器（含試用包）',
+      series: '試用包',
+      name_zh: '記憶修護霜（試用包）',
+      size: '2g × 50 包',
+      price: 1200,
+      pro_price: 850,
+      stock: 12,
+    };
+    const migratedTrialPack = {
+      ...trialPack,
+      id: 146,
+      slug: 'test-migrated-trial-pack',
+      category: '試用包',
+      name_zh: '溫和增效潔面乳（試用包）',
+    };
+    await mockEcladoApis(page, {
+      authUser: authUser('trial-pack@example.com'),
+      profiles: [profile(role, 'trial-pack@example.com')],
+      products: [...mockProducts, trialPack, migratedTrialPack],
+      promotions: [],
+    });
+    await page.goto('/shop/category/trial');
+    const tabs = page.locator('.filter-tabs');
+    expect((await tabs.getByRole('link').allTextContents()).slice(-3)).toEqual(['其他', '試用包', '院線課程儀器']);
+    const rows = page.locator('.product-text-row');
+    await expect(rows).toHaveCount(2);
+    await expect(rows.locator('img')).toHaveCount(0);
+    const row = rows.filter({ hasText: trialPack.name_zh });
+    const productLink = row.getByRole('link', { name: trialPack.name_zh });
+    await expect(productLink).toBeVisible();
+    await expect(row.getByText(trialPack.size)).toBeVisible();
+
+    const info = await row.locator('.product-text-row-info').boundingBox();
+    const action = await row.locator('.product-text-row-action').boundingBox();
+    expect(info).not.toBeNull();
+    expect(action).not.toBeNull();
+    if (isMobile) expect(action!.y).toBeGreaterThanOrEqual(info!.y + info!.height);
+    else expect(action!.x).toBeGreaterThanOrEqual(info!.x + info!.width);
+    expect(action!.x + action!.width).toBeLessThanOrEqual(page.viewportSize()!.width);
+
+    if (role === 'distributor') {
+      await expect(row.getByText('NT$ 553', { exact: true })).toBeVisible();
+      await expect(row.getByText('經銷價・專業價6.5折')).toBeVisible();
+      await row.getByRole('button', { name: '加入購物車' }).click();
+      const drawer = await openCart(page);
+      await expect(drawer.getByText(trialPack.name_zh)).toBeVisible();
+      await drawer.getByRole('button', { name: '關閉購物車' }).click();
+    } else {
+      await expect(row.getByText('院線商品', { exact: true })).toBeVisible();
+      await expect(row.getByText(/NT\$/)).toHaveCount(0);
+      await expect(row.getByRole('button', { name: '加入購物車' })).toHaveCount(0);
+    }
+
+    await productLink.click();
+    await expect(page).toHaveURL(/\/products\/test-trial-pack$/);
+    await expect(page.getByRole('heading', { name: trialPack.name_zh })).toBeVisible();
+    await expect(page.getByRole('img', { name: trialPack.name_zh })).toHaveCount(0);
+    await expect(page.getByRole('navigation', { name: '麵包屑' }).getByRole('link', { name: '試用包' })).toHaveAttribute('href', '/shop/category/trial');
+    await page.goto('/shop/category/professional');
+    await expect(page.locator('.g4lg').getByRole('link', { name: '查看NK細胞活化安瓶', exact: true })).toBeVisible();
+    await expect(page.getByText(trialPack.name_zh)).toHaveCount(0);
+    await expect(page.getByText(migratedTrialPack.name_zh)).toHaveCount(0);
+  });
+}
 
 test('手機分類橫向選單會自動捲入目前選取項目', async ({ page, isMobile }) => {
   test.skip(!isMobile, '僅驗證手機版橫向分類列');
@@ -498,7 +569,7 @@ test('手機分類橫向選單會自動捲入目前選取項目', async ({ page,
 
   const tabs = page.locator('.filter-tabs');
   const selectedCategory = page.getByRole('link', {
-    name: '院線課程儀器（含試用包）',
+    name: '院線課程儀器',
     exact: true,
   });
 
@@ -852,7 +923,7 @@ for (const role of ['instructor', 'distributor', 'staff']) {
 
     await page.goto('/shop');
     await page.getByRole('link', { name: '依功效分類' }).click();
-    await page.getByRole('link', { name: '院線課程儀器（含試用包）' }).click();
+    await page.getByRole('link', { name: '院線課程儀器', exact: true }).click();
     const card = page.getByText('金箔片 · 50片／盒').locator('xpath=ancestor::div[2]');
     await expect(card.getByText('NT$ 4,000')).toBeVisible();
     await expect(card.getByText('固定專業價')).toBeVisible();

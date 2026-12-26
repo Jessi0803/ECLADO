@@ -8,7 +8,10 @@ const SERIES_SLUGS = {
   SOS: 'respiration', '試用包': 'trial', Special: 'special',
 };
 
-function productCards(products) {
+function productCards(products, textOnly) {
+  if (textOnly) {
+    return `<ul>${products.map(product => `<li><a href="/products/${encodeURIComponent(product.slug)}">${escapeHtml(product.name_zh)}</a>${product.size ? ` · ${escapeHtml(product.size)}` : ''}</li>`).join('')}</ul>`;
+  }
   return `<div class="seo-grid">${products.map(product => {
     const href = `/products/${encodeURIComponent(product.slug)}`;
     const image = product.image_url || product.image_urls?.[0] || '';
@@ -16,31 +19,33 @@ function productCards(products) {
   }).join('')}</div>`;
 }
 
-function shopPage(title, route, products, intro, seo) {
+function shopPage(title, route, products, intro, { seo, textOnly = false } = {}) {
   const itemList = {
     '@context': 'https://schema.org', '@type': 'ItemList', name: title,
     itemListElement: products.map((product, index) => ({ '@type': 'ListItem', position: index + 1, name: product.name_zh, url: absoluteUrl(`/products/${product.slug}`) })),
   };
   return {
     seo: { title: `${seo?.searchTitle || title}｜ECLADO 韓國院線保養`, description: seo?.description || intro, path: route, image: '/assets/images/shop-hero-cleansing-wide.png', jsonLd: itemList },
-    body: `<main class="seo-shell">${siteNavigation()}<h1>${escapeHtml(title)}</h1>${seo ? '' : `<p>${escapeHtml(intro)}</p>`}${productCards(products)}</main>`,
+    body: `<main class="seo-shell">${siteNavigation()}<h1>${escapeHtml(title)}</h1>${seo ? '' : `<p>${escapeHtml(intro)}</p>`}${productCards(products, textOnly)}</main>`,
   };
 }
 
 
 async function catalogPage(view, slug, products) {
+  const { isProductInCategory, SHOP_CATEGORY_SLUGS, TRIAL_PACK_CATEGORY } = await import('../src/domain/shopCategories.mjs');
   if (view === 'category') {
-    const { isProductInCategory, SHOP_CATEGORY_SLUGS } = await import('../src/domain/shopCategories.mjs');
     const category = Object.keys(SHOP_CATEGORY_SLUGS).find(key => SHOP_CATEGORY_SLUGS[key] === slug);
     if (category) return shopPage(category, `/shop/category/${slug}`, products.filter(product => isProductInCategory(product, category)),
-      `瀏覽 ECLADO ${category}商品，查看產品特色、規格與專業保養資訊。`, categorySeo[slug]);
+      `瀏覽 ECLADO ${category}商品，查看產品特色、規格與專業保養資訊。`,
+      { seo: categorySeo[slug], textOnly: category === TRIAL_PACK_CATEGORY });
   }
   if (view === 'series') {
     const series = Object.keys(SERIES_SLUGS).find(key => SERIES_SLUGS[key] === slug);
     if (series) {
       const name = seriesDisplayName(series);
       const matching = products.filter(product => seriesDisplayName(product.series) === name);
-      return shopPage(`${name} 系列`, `/shop/series/${slug}`, matching, `瀏覽 ECLADO ${name} 系列商品與專業保養資訊。`);
+      return shopPage(`${name} 系列`, `/shop/series/${slug}`, matching, `瀏覽 ECLADO ${name} 系列商品與專業保養資訊。`,
+        { textOnly: series === TRIAL_PACK_CATEGORY });
     }
     return shopPage('所有系列', '/shop/series', products, '依 ECLADO 產品系列瀏覽專業保養商品。');
   }

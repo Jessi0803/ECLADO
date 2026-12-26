@@ -19,7 +19,7 @@ import {
 import useDocumentMeta from '../hooks/useDocumentMeta.js';
 import { getProductSlug } from '../app/routes.js';
 import categorySeo from '../data/shopCategorySeo.json';
-import { isProductInCategory, SHOP_CATEGORY_SLUGS } from '../domain/shopCategories.mjs';
+import { isProductInCategory, SHOP_CATEGORY_SLUGS, TRIAL_PACK_CATEGORY } from '../domain/shopCategories.mjs';
 
 function isProductInSeries(product, series) {
   if (series === '所有系列') return true;
@@ -45,6 +45,7 @@ export default function ShopPage({
   const searchToolbarRef = useRef(null);
   const filterModesRef = useRef(null);
   const memberView = activeFilter.view === 'member';
+  const textOnly = !memberView && activeFilter.value === TRIAL_PACK_CATEGORY;
   const viewStatus = memberView ? memberStatus : productsStatus;
   const filterItems = activeFilter.view === 'series' ? PRODUCT_SERIES_LINKS : PRODUCT_NAV_LINKS;
   const isMobile = useIsMobile();
@@ -246,8 +247,8 @@ export default function ShopPage({
         {viewStatus === 'ready' && (
           <>
             {searchTerms.length > 0 && <p role="status" aria-live="polite" style={{fontSize:12,color:'var(--dark)',marginBottom:20,lineHeight:1.7}}>{memberView ? '目前專區' : '目前分類／系列'}內找到 {filtered.length} 項商品</p>}
-            <div className="g4lg">
-              {filtered.map(p => <ProductCard key={p.id} product={p} user={user} onAdd={() => addToCart(p)} onSelect={() => onSelectProduct(p, shopBreadcrumb)} promotions={promotions} />)}
+            <div className={textOnly ? 'product-text-list' : 'g4lg'}>
+              {filtered.map(p => <ProductCard key={p.id} product={p} user={user} onAdd={() => addToCart(p)} onSelect={() => onSelectProduct(p, shopBreadcrumb)} promotions={promotions} textOnly={textOnly} />)}
             </div>
             {filtered.length === 0 && <div className="product-list-empty">
               {memberView ? (

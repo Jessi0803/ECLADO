@@ -1,6 +1,7 @@
 import { useFulfillmentDisplay } from '../../hooks/useStorefrontDisplay.jsx';
 import React, { useEffect, useRef, useState } from 'react';
 import { seriesDisplayName } from '../../app/navigation.js';
+import { isTrialPack, LEGACY_PROFESSIONAL_CATEGORY, PROFESSIONAL_CATEGORY, TRIAL_PACK_CATEGORY } from '../../domain/shopCategories.mjs';
 import useIsMobile from '../../hooks/useIsMobile.js';
 import { OFFICIAL_LINE_URL } from '../../config/officialContact.json';
 import PromotionLabel from './PromotionLabel.jsx';
@@ -34,6 +35,9 @@ export default function ProductDetail({ product, shopBreadcrumb, user, onAdd, on
   const [showBackToTop, setShowBackToTop] = useState(false);
   const firstBreadcrumb = useRef(null);
   const isMobile = useIsMobile();
+  const trialPack = isTrialPack(product);
+  const category = product.category === LEGACY_PROFESSIONAL_CATEGORY ? PROFESSIONAL_CATEGORY : product.category;
+  const productClassification = trialPack ? TRIAL_PACK_CATEGORY : [category, seriesDisplayName(product.series)].filter(Boolean).join('｜');
   const images = getProductImages(product);
   const variants = getProductVariants(product);
   const selectedVariant = variants[activeVariant] || null;
@@ -118,10 +122,10 @@ export default function ProductDetail({ product, shopBreadcrumb, user, onAdd, on
 
       {/* 主體內容 */}
       <div className="product-detail-content" style={{ paddingBlock: isMobile ? 32 : 56 }}>
-        <div style={{ display:'grid', gridTemplateColumns: isMobile ? '1fr' : '1fr 1fr', gap: isMobile ? 36 : 72, alignItems:'start' }}>
+        <div style={{ display:'grid', gridTemplateColumns: isMobile || trialPack ? '1fr' : '1fr 1fr', gap: isMobile ? 36 : 72, alignItems:'start', maxWidth: trialPack ? 680 : undefined, margin: trialPack ? '0 auto' : undefined }}>
 
           {/* 左：圖片 */}
-          <div style={{ position: isMobile ? 'static' : 'sticky', top:90 }}>
+          {!trialPack && <div style={{ position: isMobile ? 'static' : 'sticky', top:90 }}>
             <div style={{ position:'relative', overflow:'hidden' }}>
               <ProductImage src={images[activeImage] || getProductImage(product, 900)} alt={product.nameZh} style={{ width:'100%', aspectRatio:'1', objectFit:'contain', background:'var(--off-white)', display:'block' }} />
             </div>
@@ -135,11 +139,11 @@ export default function ProductDetail({ product, shopBreadcrumb, user, onAdd, on
                 ))}
               </div>
             )}
-          </div>
+          </div>}
 
           {/* 右：資訊 */}
           <div>
-            <p style={{ fontSize:10, letterSpacing:'0.2em', color:'var(--accent)', textTransform:'uppercase', marginBottom:10 }}>{[product.category, seriesDisplayName(product.series)].filter(Boolean).join('｜')}</p>
+            <p style={{ fontSize:10, letterSpacing:'0.2em', color:'var(--accent)', textTransform:'uppercase', marginBottom:10 }}>{productClassification}</p>
             <h1 style={{ fontFamily:'var(--font-display)', fontSize: isMobile ? 26 : 34, fontWeight:300, color:'var(--black)', lineHeight:1.2, marginBottom:6 }}>{product.nameZh}</h1>
             {product.subtitle && <p style={{ fontSize:13, color:'var(--accent)', letterSpacing:'0.08em', marginBottom:8 }}>{product.subtitle}</p>}
             <p style={{ fontSize:12, color:'var(--dark)', letterSpacing:'0.1em', marginBottom:28 }}>{product.name} · {displayProduct.size}</p>

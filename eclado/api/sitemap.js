@@ -25,7 +25,7 @@ const STATIC_PATHS = [
 const SHOP_FILTER_PATHS = [
   '/shop/category/cleansing', '/shop/category/toner', '/shop/category/ampoule-serum',
   '/shop/category/cream', '/shop/category/mask', '/shop/category/sun-makeup',
-  '/shop/category/other', '/shop/category/professional', '/shop/series',
+  '/shop/category/other', '/shop/category/trial', '/shop/category/professional', '/shop/series',
   '/shop/series/cleansing', '/shop/series/micro-essence', '/shop/series/professional-kits',
   '/shop/series/air-jet', '/shop/series/rescuer', '/shop/series/mask', '/shop/series/deep',
   '/shop/series/extra', '/shop/series/cell', '/shop/series/ac', '/shop/series/respiration',

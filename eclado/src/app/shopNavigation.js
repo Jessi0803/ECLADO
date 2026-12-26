@@ -1,5 +1,5 @@
 import { PRODUCT_NAV_LINKS, PRODUCT_SERIES_LINKS, seriesKey } from './navigation.js';
-import { SHOP_CATEGORY_SLUGS } from '../domain/shopCategories.mjs';
+import { LEGACY_PROFESSIONAL_CATEGORY, PROFESSIONAL_CATEGORY, SHOP_CATEGORY_SLUGS } from '../domain/shopCategories.mjs';
 
 export const SHOP_CATEGORY_EVENT = 'eclado-shop-category-change';
 
@@ -40,7 +40,8 @@ export function shopFilterFromLocation() {
     const requested = seriesKey(rawSeries === '呼吸系列' ? '呼吸' : rawSeries);
     return { view, value: PRODUCT_SERIES_LINKS.includes(requested) ? requested : '所有系列' };
   }
-  const requested = params.get('category');
+  const rawCategory = params.get('category');
+  const requested = rawCategory === LEGACY_PROFESSIONAL_CATEGORY ? PROFESSIONAL_CATEGORY : rawCategory;
   return { view, value: PRODUCT_NAV_LINKS.includes(requested) ? requested : '所有產品' };
 }
 

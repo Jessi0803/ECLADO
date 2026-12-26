@@ -1,4 +1,6 @@
-const PROFESSIONAL_CATEGORY = '院線課程儀器（含試用包）';
+export const TRIAL_PACK_CATEGORY = '試用包';
+export const PROFESSIONAL_CATEGORY = '院線課程儀器';
+export const LEGACY_PROFESSIONAL_CATEGORY = '院線課程儀器（含試用包）';
 
 const CATEGORY_RULES = {
   '清潔卸妝': { slug: 'cleansing', pattern: /清潔|卸妝/ },
@@ -8,15 +10,28 @@ const CATEGORY_RULES = {
   '面膜': { slug: 'mask', pattern: /面膜/ },
   '防曬底妝': { slug: 'sun-makeup', pattern: /防曬|底妝/ },
   '其他': { slug: 'other' },
-  [PROFESSIONAL_CATEGORY]: { slug: 'professional', pattern: /院線|課程|儀器|試用包/ },
+  [TRIAL_PACK_CATEGORY]: { slug: 'trial' },
+  [PROFESSIONAL_CATEGORY]: { slug: 'professional', pattern: /院線|課程|儀器/ },
 };
 
 export const SHOP_CATEGORY_SLUGS = Object.fromEntries(
   Object.entries(CATEGORY_RULES).map(([name, { slug }]) => [name, slug]),
 );
 
+export function isTrialPack(product) {
+  const category = String(product.category || '').trim();
+  const status = product.publicationStatus || product.publication_status;
+  return category === TRIAL_PACK_CATEGORY || (
+    category === LEGACY_PROFESSIONAL_CATEGORY && product.series === TRIAL_PACK_CATEGORY
+    && product.active !== false && (!status || status === 'active')
+  );
+}
+
 export function isProductInCategory(product, category) {
   if (category === '所有產品' || category === '全部') return true;
+  const trialPack = isTrialPack(product);
+  if (category === TRIAL_PACK_CATEGORY) return trialPack;
+  if (trialPack) return false;
 
   const value = String(product.category || '');
   const isProfessional = Boolean(product.isProOnly || product.is_pro_only || CATEGORY_RULES[PROFESSIONAL_CATEGORY].pattern.test(value));
@@ -24,7 +39,7 @@ export function isProductInCategory(product, category) {
   if (isProfessional) return false;
   if (category === '其他') return value === '其他';
 
-  return Object.hasOwn(CATEGORY_RULES, category) && CATEGORY_RULES[category].pattern.test(value);
+  return CATEGORY_RULES[category]?.pattern?.test(value) ?? false;
 }
 
 export function productBreadcrumbItems(product, name, path) {

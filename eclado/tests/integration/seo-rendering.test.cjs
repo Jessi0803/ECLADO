@@ -44,9 +44,10 @@ test('product breadcrumbs share the same category target in HTML and structured 
     [{ category: '面膜' }, '面膜', '/shop/category/mask'],
     [{ category: '底妝' }, '防曬底妝', '/shop/category/sun-makeup'],
     [{ category: '其他' }, '其他', '/shop/category/other'],
-    [{ category: '試用包' }, '院線課程儀器（含試用包）', '/shop/category/professional'],
-    [{ category: '急救安瓶', is_pro_only: true }, '院線課程儀器（含試用包）', '/shop/category/professional'],
-    [{ category: '急救安瓶', isProOnly: true }, '院線課程儀器（含試用包）', '/shop/category/professional'],
+    [{ category: '試用包', is_pro_only: true }, '試用包', '/shop/category/trial'],
+    [{ category: '院線課程儀器（含試用包）', series: '試用包' }, '試用包', '/shop/category/trial'],
+    [{ category: '急救安瓶', is_pro_only: true }, '院線課程儀器', '/shop/category/professional'],
+    [{ category: '急救安瓶', isProOnly: true }, '院線課程儀器', '/shop/category/professional'],
     [{ category: '安瓶面膜' }, '全部商品', '/shop'],
     [{ category: '保養' }, '全部商品', '/shop'],
     [{ category: '' }, '全部商品', '/shop'],
@@ -117,6 +118,39 @@ test('product fallback returns HTTP 404 and noindex for unknown products', async
     assert.equal(res.statusCode, 404);
     assert.match(res.body, /<meta name="robots" content="noindex,nofollow">/);
     assert.match(res.body, /<h1>找不到此商品<\/h1>/);
+  } finally {
+    global.fetch = originalFetch;
+  }
+});
+
+test('the trial pack category serves a text list across legacy and migrated catalog data', async () => {
+  const originalFetch = global.fetch;
+  const legacyCategory = '院線課程儀器（含試用包）';
+  const sample = {
+    category: legacyCategory, series: '試用包', publication_status: 'active',
+    is_pro_only: true, image_url: '/assets/sample.png', size: '2g × 50 包',
+  };
+  const products = [
+    { ...sample, id: 1, slug: 'legacy-sample', name_zh: '舊分類試用包' },
+    { ...sample, id: 2, slug: 'migrated-sample', name_zh: '已搬移試用包', category: '試用包' },
+    { ...sample, id: 3, slug: 'gift-sample', name_zh: '贈品試用包', publication_status: 'gift_only' },
+    { id: 4, slug: 'instrument', name_zh: '院線儀器', category: legacyCategory, is_pro_only: true },
+  ];
+  global.fetch = async url => String(url).includes('/rest/v1/rpc/get_storefront_catalog')
+    ? { ok: true, json: async () => ({ products }) }
+    : { ok: true, text: async () => template };
+  try {
+    const trial = responseRecorder();
+    const professional = responseRecorder();
+    await shopPageHandler({ method: 'GET', query: { view: 'category', slug: 'trial' } }, trial);
+    await shopPageHandler({ method: 'GET', query: { view: 'category', slug: 'professional' } }, professional);
+    assert.match(trial.body, /<h1>試用包<\/h1>/);
+    assert.match(trial.body, /<li><a href="\/products\/legacy-sample">舊分類試用包<\/a> · 2g × 50 包<\/li>/);
+    assert.match(trial.body, /<li><a href="\/products\/migrated-sample">已搬移試用包<\/a>/);
+    assert.doesNotMatch(trial.body, /<img|贈品試用包|院線儀器/);
+    assert.match(professional.body, /<h1>院線課程儀器<\/h1>/);
+    assert.match(professional.body, /<a href="\/products\/instrument">院線儀器<\/a>/);
+    assert.doesNotMatch(professional.body, /舊分類試用包|已搬移試用包|贈品試用包/);
   } finally {
     global.fetch = originalFetch;
   }

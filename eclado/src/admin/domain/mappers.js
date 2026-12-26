@@ -1,6 +1,7 @@
 import { seriesKey } from '../../app/navigation.js';
 import { isHistoricalOrder, SALES_COUNTED_STATUSES } from '../../domain/sales.js';
 import { pricingFieldsFromRow } from '../../domain/memberPricing.js';
+import { PROFESSIONAL_CATEGORY, TRIAL_PACK_CATEGORY } from '../../domain/shopCategories.mjs';
 
 const INVENTORY_ACTIVE_ORDER_STATUSES = new Set([
   'paid',
@@ -194,7 +195,8 @@ export function normalizeProductImageScale(value) {
 
 export function normalizeProductCategory(value, isProOnly = false) {
   const category = String(value || '').trim();
-  if (isProOnly || /院線|課程|儀器|試用包/.test(category)) return '院線課程儀器（含試用包）';
+  if (category === TRIAL_PACK_CATEGORY) return TRIAL_PACK_CATEGORY;
+  if (isProOnly || /院線|課程|儀器/.test(category)) return PROFESSIONAL_CATEGORY;
   if (/清潔|卸妝/.test(category)) return '清潔卸妝';
   if (/化妝水/.test(category)) return '化妝水';
   if (/安瓶|精華/.test(category)) return '安瓶精華';
