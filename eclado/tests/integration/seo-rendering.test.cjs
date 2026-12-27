@@ -101,7 +101,7 @@ function responseRecorder() {
   };
 }
 
-test('product links prefer the active primary image, then legacy images, then the shop banner', async (t) => {
+test('product links prefer the active primary image, then legacy images, then the ECLADO logo', async (t) => {
   const base = resolveSupabaseUrl({ allowVite: true });
   const storageImages = `${base}/storage/v1/object/public/product-images`;
   const cases = [
@@ -111,7 +111,7 @@ test('product links prefer the active primary image, then legacy images, then th
       expected: 'https://ecladotaiwan.com/legacy.jpg' },
     { id: 3, slug: 'with-legacy-gallery', image_urls: ['', '/gallery.jpg'],
       expected: 'https://ecladotaiwan.com/gallery.jpg' },
-    { id: 4, slug: 'without-primary-or-legacy', expected: 'https://ecladotaiwan.com/assets/images/shop-hero-cleansing-wide.png' },
+    { id: 4, slug: 'without-primary-or-legacy', expected: 'https://ecladotaiwan.com/assets/images/logo.jpg' },
     { id: 5, slug: 'new-product', expected: `${storageImages}/products/asset-5/primary.webp` },
   ];
   t.mock.method(globalThis, 'fetch', async url => {
@@ -137,6 +137,12 @@ test('product links prefer the active primary image, then legacy images, then th
     assert.equal(res.body.match(/<meta property="og:image" content="([^"]+)">/)?.[1], expected, slug);
     assert.equal(res.body.match(/<meta name="twitter:image" content="([^"]+)">/)?.[1], expected, slug);
   }
+
+  const shop = responseRecorder();
+  await shopPageHandler({ method: 'GET', query: {} }, shop);
+  assert.equal(shop.statusCode, 200);
+  assert.equal(shop.body.match(/<meta property="og:image" content="([^"]+)">/)?.[1],
+    'https://ecladotaiwan.com/assets/images/shop-hero-cleansing-wide.png');
 });
 
 test('product fallback returns HTTP 301 for legacy slugs', async () => {

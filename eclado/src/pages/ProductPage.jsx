@@ -38,7 +38,7 @@ export default function ProductPage({
   const breadcrumbs = product && !isPrivate ? productBreadcrumbItems(product, product.nameZh, canonicalPath) : [];
   if (entryBreadcrumb && breadcrumbs.length) breadcrumbs[1] = entryBreadcrumb;
   const shareImage = product && !isPrivate
-    ? product.shareImage || '/assets/images/shop-hero-cleansing-wide.png'
+    ? product.shareImage || '/assets/images/logo.jpg'
     : product?.img;
   const seoDescription = product?.desc || product?.subtitle || (product ? `選購 ${product.nameZh}，查看產品特色、成分與適合膚質。` : '找不到此商品');
   const publicPrice = Number(product?.price || 0);

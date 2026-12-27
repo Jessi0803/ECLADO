@@ -1299,7 +1299,7 @@ test('商品多容量規格可切換價格並分開加入購物車', async ({ pa
   await expect(cartDrawer.getByText('NT$ 6,880').first()).toBeVisible();
 });
 
-test('DB 新增的商品會顯示在商城', async ({ page }) => {
+test('DB 新增的無圖商品會顯示在商城，單品分享縮圖使用 Logo', async ({ page }) => {
   await mockEcladoApis(page, {
     products: [
       ...mockProducts,
@@ -1314,7 +1314,7 @@ test('DB 新增的商品會顯示在商城', async ({ page }) => {
         stock: 12,
         min_stock: 3,
         is_pro_only: false,
-        image_url: 'https://example.com/new-product.jpg',
+        image_url: null,
         description: '新增商品測試',
         skin_type: '全膚質',
         ingredients: '玻尿酸',
@@ -1326,10 +1326,14 @@ test('DB 新增的商品會顯示在商城', async ({ page }) => {
   });
 
   await page.goto('/shop');
-  await expect(page.getByText('新款保濕乳霜')).toBeVisible();
-  await page.getByRole('link', { name: '查看新款保濕乳霜', exact: true }).click();
+  const productLink = page.getByRole('link', { name: '新款保濕乳霜 · 50ml', exact: true });
+  await expect(productLink).toBeVisible();
+  const shareImage = page.locator('meta[property="og:image"]');
+  await expect(shareImage).toHaveAttribute('content', 'https://ecladotaiwan.com/assets/images/shop-hero-cleansing-wide.png');
+  await productLink.click();
   await expect(page.getByText('新增商品測試')).toBeVisible();
   await expect(page.getByText('NT$ 1,880').first()).toBeVisible();
+  await expect(shareImage).toHaveAttribute('content', 'https://ecladotaiwan.com/assets/images/logo.jpg');
 });
 
 test('DB 下架的商品不會顯示在商城', async ({ page }) => {

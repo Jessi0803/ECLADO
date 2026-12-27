@@ -123,7 +123,7 @@ async function productSeo(product) {
   const nameZh = product.name_zh || product.nameZh || '';
   const description = product.description || product.desc || product.subtitle || `選購 ${nameZh}，查看產品特色、規格與專業保養資訊。`;
   const legacyGalleryImage = Array.isArray(product.image_urls) ? product.image_urls.find(Boolean) : undefined;
-  const image = product.primaryImageUrl || product.image_url || legacyGalleryImage || '/assets/images/shop-hero-cleansing-wide.png';
+  const image = product.primaryImageUrl || product.image_url || legacyGalleryImage || '/assets/images/logo.jpg';
   const activeVariants = Array.isArray(product.variants)
     ? product.variants.filter(variant => variant.active !== false)
     : [];
