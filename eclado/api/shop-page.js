@@ -49,7 +49,7 @@ async function catalogPage(view, slug, products) {
     }
     return shopPage('所有系列', '/shop/series', products, '依 ECLADO 產品系列瀏覽專業保養商品。');
   }
-  return shopPage('全部商品', '/shop', products, '瀏覽 ECLADO 全部院線與居家保養商品，依功效與系列找到適合的保養選擇。');
+  return shopPage('全部產品', '/shop', products, '瀏覽 ECLADO 全部院線與居家保養商品，依功效與系列找到適合的保養選擇。');
 }
 
 module.exports = async function handler(req, res) {

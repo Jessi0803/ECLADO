@@ -140,7 +140,7 @@ export default function ShopPage({
   const livePromosShop = promotions.filter(p => isPromotionLive(p, user));
   const filterTitle = memberView ? memberLabel || '會員限定商品' : activeFilter.view === 'series'
     ? (activeFilter.value === '所有系列' ? '所有系列' : `${seriesDisplayName(activeFilter.value)} 系列`)
-    : (activeFilter.value === '所有產品' ? '全部商品' : activeFilter.value);
+    : (activeFilter.value === '所有產品' ? '全部產品' : activeFilter.value);
   const canonicalPath = shopPath(activeFilter.view, activeFilter.value);
   const shopBreadcrumb = memberView ? undefined : { name: filterTitle, path: canonicalPath };
   const seo = activeFilter.view === 'category' ? categorySeo[SHOP_CATEGORY_SLUGS[activeFilter.value]] : undefined;

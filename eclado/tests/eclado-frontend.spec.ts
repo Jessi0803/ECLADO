@@ -284,13 +284,13 @@ test('LINE 內建瀏覽器只對固定導覽列啟用合成層穩定處理', asy
   await expect(page.locator('.home-hero')).toHaveCSS('height', initialHeroHeight);
 });
 
-test('首頁依指定順序呈現熱門商品、品牌理念、三大系列與保養專欄', async ({ page }) => {
+test('首頁依指定順序呈現熱門產品、品牌理念、三大系列與保養專欄', async ({ page }) => {
   await page.goto('/');
 
   await expect(page.getByTestId('browser-debug-panel')).toHaveCount(0);
 
   const headings = await page.locator('h2').allTextContents();
-  const popularIndex = headings.findIndex(text => text.includes('熱門商品'));
+  const popularIndex = headings.findIndex(text => text === '熱門產品');
   const aboutIndex = headings.findIndex(text => text.includes('源自韓國醫美診所'));
   const memoryIndex = headings.findIndex(text => text.includes('記憶系列'));
   const essentialIndex = headings.findIndex(text => text.includes('精粹系列'));
@@ -322,7 +322,7 @@ test('首頁第一張與第三張輪播的探索系列按鈕皆前往商城', as
     await expect(hero.getByRole('heading', { level: 1 })).toContainText(slide === 1 ? 'No.1 Pro Brand.' : 'Beyond Limits.');
     await hero.getByRole('button', { name: '探索系列', exact: true }).click();
     await expect(page).toHaveURL('/shop');
-    await expect(page.getByRole('heading', { name: '全部商品', exact: true })).toBeVisible();
+    await expect(page.getByRole('heading', { level: 1, name: '全部產品', exact: true })).toBeVisible();
   }
 });
 
