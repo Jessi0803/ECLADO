@@ -4,6 +4,7 @@ const path = require('node:path');
 const { test } = require('node:test');
 const productPageHandler = require('../../api/product-page.js');
 const shopPageHandler = require('../../api/shop-page.js');
+const { resolveSupabaseUrl } = require('../../api/_supabase-env.js');
 const {
   LEGACY_PRODUCT_SLUGS,
   injectSeoDocument,
@@ -99,6 +100,44 @@ function responseRecorder() {
     end(body = '') { this.body = body; return this; },
   };
 }
+
+test('product links prefer the active primary image, then legacy images, then the shop banner', async (t) => {
+  const base = resolveSupabaseUrl({ allowVite: true });
+  const storageImages = `${base}/storage/v1/object/public/product-images`;
+  const cases = [
+    { id: 1, slug: 'with-primary', image_url: '/legacy.jpg', image_urls: ['/gallery.jpg'],
+      expected: `${storageImages}/products/asset-1/%E9%A6%96%E5%9C%96%20new.webp` },
+    { id: 2, slug: 'with-legacy', image_url: '/legacy.jpg', image_urls: ['/gallery.jpg'],
+      expected: 'https://ecladotaiwan.com/legacy.jpg' },
+    { id: 3, slug: 'with-legacy-gallery', image_urls: ['', '/gallery.jpg'],
+      expected: 'https://ecladotaiwan.com/gallery.jpg' },
+    { id: 4, slug: 'without-primary-or-legacy', expected: 'https://ecladotaiwan.com/assets/images/shop-hero-cleansing-wide.png' },
+    { id: 5, slug: 'new-product', expected: `${storageImages}/products/asset-5/primary.webp` },
+  ];
+  t.mock.method(globalThis, 'fetch', async url => {
+    if (String(url) === `${base}/rest/v1/rpc/get_storefront_catalog`) {
+      return { ok: true, json: async () => ({
+        products: cases.map(({ expected, ...product }) => ({ ...product, name_zh: '測試商品' })),
+        images: [
+          { product_id: 1, active: true, is_primary: false, storage_path: 'products/asset-1/detail.webp' },
+          { product_id: 1, active: true, is_primary: true, storage_path: 'products/asset-1/首圖 new.webp' },
+          { product_id: 2, active: false, is_primary: true, storage_path: 'products/asset-2/inactive.webp' },
+          { product_id: 4, active: true, is_primary: false, storage_path: 'products/asset-4/detail.webp' },
+          { product_id: 5, active: true, is_primary: true, storage_path: 'products/asset-5/primary.webp' },
+        ],
+      }) };
+    }
+    return { ok: true, text: async () => template };
+  });
+
+  for (const { slug, expected } of cases) {
+    const res = responseRecorder();
+    await productPageHandler({ method: 'GET', query: { slug } }, res);
+    assert.equal(res.statusCode, 200, slug);
+    assert.equal(res.body.match(/<meta property="og:image" content="([^"]+)">/)?.[1], expected, slug);
+    assert.equal(res.body.match(/<meta name="twitter:image" content="([^"]+)">/)?.[1], expected, slug);
+  }
+});
 
 test('product fallback returns HTTP 301 for legacy slugs', async () => {
   const res = responseRecorder();

@@ -37,6 +37,9 @@ export default function ProductPage({
   const canonicalPath = `${routeBase}/${product ? getProductSlug(product) : encodeURIComponent(productSlug)}`;
   const breadcrumbs = product && !isPrivate ? productBreadcrumbItems(product, product.nameZh, canonicalPath) : [];
   if (entryBreadcrumb && breadcrumbs.length) breadcrumbs[1] = entryBreadcrumb;
+  const shareImage = product && !isPrivate
+    ? product.shareImage || '/assets/images/shop-hero-cleansing-wide.png'
+    : product?.img;
   const seoDescription = product?.desc || product?.subtitle || (product ? `選購 ${product.nameZh}，查看產品特色、成分與適合膚質。` : '找不到此商品');
   const publicPrice = Number(product?.price || 0);
   const hasPublicOffer = !product?.isProOnly && Number.isFinite(publicPrice) && publicPrice > 0;
@@ -44,7 +47,7 @@ export default function ProductPage({
     title: product ? `${product.nameZh}｜ECLADO` : '找不到商品｜ECLADO',
     description: seoDescription,
     canonicalPath,
-    image: product?.img,
+    image: shareImage,
     type: 'product',
     robots: isPrivate ? 'noindex,nofollow,noarchive' : product ? 'index,follow' : null,
     jsonLd: product && !isPrivate ? [

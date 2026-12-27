@@ -305,11 +305,12 @@ export function mergeProductsWithStock(stockRows, variantMap, imageMap = null, o
   const includeInactive = options.includeInactive === true;
   return (stockRows || []).filter(row => includeInactive || row.active !== false).map(row => {
     const rowImages = normalizeJsonArray(row.image_urls).filter(Boolean);
+    const legacyImage = row.image_url || rowImages[0] || '';
     const storageImages = imageMap?.get(Number(row.id)) || [];
     const imageUrls = storageImages.length
       ? storageImages.map(image => image.url)
       : rowImages;
-    const primaryStorageImage = storageImages.find(image => image.isPrimary) || storageImages[0];
+    const primaryStorageImage = storageImages.find(image => image.isPrimary);
     const variantSource = variantMap?.get(Number(row.id)) || [];
     const variants = variantSource
       .map(normalizeProductVariant)
@@ -332,7 +333,8 @@ export function mergeProductsWithStock(stockRows, variantMap, imageMap = null, o
       ...pricingFieldsFromRow(row),
       price: primaryVariant?.price || Number(row.price ?? 0),
       proPrice: primaryVariant?.proPrice || Number(row.pro_price ?? 0),
-      img: primaryStorageImage?.url || row.image_url || imageUrls[0] || '',
+      img: primaryStorageImage?.url || storageImages[0]?.url || legacyImage,
+      shareImage: primaryStorageImage?.url || legacyImage,
       imageUrls,
       productImages: storageImages,
       variants,

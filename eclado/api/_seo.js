@@ -122,7 +122,8 @@ async function productSeo(product) {
   const path = `/products/${encodeURIComponent(slug)}`;
   const nameZh = product.name_zh || product.nameZh || '';
   const description = product.description || product.desc || product.subtitle || `選購 ${nameZh}，查看產品特色、規格與專業保養資訊。`;
-  const image = product.image_url || product.img || product.image_urls?.[0] || '/assets/images/shop-hero-cleansing-wide.png';
+  const legacyGalleryImage = Array.isArray(product.image_urls) ? product.image_urls.find(Boolean) : undefined;
+  const image = product.primaryImageUrl || product.image_url || legacyGalleryImage || '/assets/images/shop-hero-cleansing-wide.png';
   const activeVariants = Array.isArray(product.variants)
     ? product.variants.filter(variant => variant.active !== false)
     : [];
@@ -166,10 +167,18 @@ async function fetchStorefrontCatalog() {
   const payload = await response.json();
   if (!Array.isArray(payload?.products)) throw new Error('Invalid storefront catalog');
   const variants = Array.isArray(payload.variants) ? payload.variants : [];
+  const images = Array.isArray(payload.images) ? payload.images : [];
+  const primaryImageUrls = new Map();
+  for (const image of images) {
+    if (image.active !== true || image.is_primary !== true || !image.storage_path) continue;
+    const storagePath = image.storage_path.split('/').map(encodeURIComponent).join('/');
+    primaryImageUrls.set(Number(image.product_id), `${supabaseUrl}/storage/v1/object/public/product-images/${storagePath}`);
+  }
   return payload.products
     .filter(isPublicCatalogProduct)
     .map(product => ({
       ...product,
+      primaryImageUrl: primaryImageUrls.get(Number(product.id)),
       variants: variants.filter(variant => Number(variant.product_id) === Number(product.id)),
     }));
 }

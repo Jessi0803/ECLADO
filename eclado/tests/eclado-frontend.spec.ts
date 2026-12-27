@@ -1254,6 +1254,10 @@ test('Storage 商品圖片優先於舊欄位，並套用首圖、排序與停用
   );
 
   await page.getByText('胜肽修護精華液').first().click();
+  await expect(page.locator('meta[property="og:image"]')).toHaveAttribute(
+    'content',
+    /\/storage\/v1\/object\/public\/product-images\/products\/asset-2\/hero\.webp$/,
+  );
   await expect(page.getByRole('button', { name: '查看商品圖片 1' })).toBeVisible();
   await expect(page.getByRole('button', { name: '查看商品圖片 2' })).toBeVisible();
   await expect(page.getByRole('button', { name: '查看商品圖片 3' })).toHaveCount(0);
