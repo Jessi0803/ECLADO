@@ -314,6 +314,20 @@ test('首頁依指定順序呈現熱門產品、品牌理念、三大系列與�
   await expect(page).toHaveURL(/\/shop\/series\/cell$/);
 });
 
+test('不存在的活動網址顯示首頁時，輪播和品牌照片可從網站根目錄載入', async ({ page }) => {
+  await page.goto('/event/limit');
+
+  const images = page.locator('.home-hero img, img[src$="/about-eclado-clinic.jpg"]');
+  await expect(images).toHaveCount(4);
+  expect(await images.evaluateAll(elements => elements.map(image => new URL((image as HTMLImageElement).src).pathname))).toEqual([
+    '/assets/images/hero-cover.jpg',
+    '/assets/images/hero-cover-2.png',
+    '/assets/images/hero-cover-3.jpg',
+    '/assets/images/about-eclado-clinic.jpg',
+  ]);
+  await expect.poll(() => images.evaluateAll(elements => elements.every(image => (image as HTMLImageElement).naturalWidth > 0))).toBe(true);
+});
+
 test('首頁第一張與第三張輪播的探索系列按鈕皆前往商城', async ({ page }) => {
   for (const slide of [1, 3]) {
     await page.goto('/');
