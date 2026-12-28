@@ -50,6 +50,31 @@ function follow(event, callback) {
   callback();
 }
 
+function CourseListSection({ kind, label, items, now, onOpenCourse }) {
+  if (items.length === 0) return null;
+
+  return (
+    <section className={`course-store-list-section course-store-list-section--${kind}`} aria-label={label}>
+      <h2>{label}</h2>
+      <div className="course-store-list-grid">
+        {items.map(item => (
+          <a key={item.id} className="course-store-card" href={coursePath(item)} onClick={event => follow(event, () => onOpenCourse(item.slug || item.id))}>
+            <CourseImage path={item.image_path} alt="" className="course-store-image" />
+            <div className="course-store-card-content">
+              <CourseSchedule course={item} />
+              {courseRegistrationNotice(item, now) && <p className="course-registration-notice">{courseRegistrationNotice(item, now)}</p>}
+              <h3>{item.name}</h3>
+              <CourseInstructor name={item.instructor_name} />
+              {item.overview && <p className="course-store-card-description">{item.overview}</p>}
+              <p className="course-store-price">{formatCoursePrice(item.price_twd)}</p>
+            </div>
+          </a>
+        ))}
+      </div>
+    </section>
+  );
+}
+
 export default function CoursesPage({ courseId = null, canRegister, memberId, onOpenCourse, user }) {
   const [request, setRequest] = useState(0);
   const [result, setResult] = useState(null);
@@ -127,7 +152,6 @@ export default function CoursesPage({ courseId = null, canRegister, memberId, on
         </header>
       )}
       {courseId && !course && <header className="course-store-heading"><h1>專業課程</h1></header>}
-      {!courseId && <FacultySection />}
       <div id={courseId ? undefined : 'education-courses'} className={courseId ? undefined : 'course-store-list-content'}>
         {!courseId && (
           <div className="education-course-heading">
@@ -172,32 +196,16 @@ export default function CoursesPage({ courseId = null, canRegister, memberId, on
             </div>
           </div>
         )}
-        {[
-          ['upcoming', '可報名課程', upcoming],
-          ['announced', '即將開放報名', announced],
-          ['ongoing', '進行中課程', inProgress],
-          ['past', '歷年課程', past],
-        ].map(([kind, label, items]) => items.length > 0 && (
-          <section key={kind} className={`course-store-list-section course-store-list-section--${kind}`} aria-label={label}>
-            <h2>{label}</h2>
-            <div className="course-store-list-grid">
-              {items.map(item => (
-                <a key={item.id} className="course-store-card" href={coursePath(item)} onClick={event => follow(event, () => onOpenCourse(item.slug || item.id))}>
-                  <CourseImage path={item.image_path} alt="" className="course-store-image" />
-                  <div className="course-store-card-content">
-                    <CourseSchedule course={item} />
-                    {courseRegistrationNotice(item, now) && <p className="course-registration-notice">{courseRegistrationNotice(item, now)}</p>}
-                    <h3>{item.name}</h3>
-                    <CourseInstructor name={item.instructor_name} />
-                    {item.overview && <p className="course-store-card-description">{item.overview}</p>}
-                    <p className="course-store-price">{formatCoursePrice(item.price_twd)}</p>
-                  </div>
-                </a>
-              ))}
-            </div>
-          </section>
-        ))}
+        <CourseListSection kind="upcoming" label="可報名課程" items={upcoming} now={now} onOpenCourse={onOpenCourse} />
       </div>
+      {!courseId && <FacultySection />}
+      {!courseId && (announced.length > 0 || inProgress.length > 0 || past.length > 0) && (
+        <div className="course-store-list-content">
+          <CourseListSection kind="announced" label="即將開放報名" items={announced} now={now} onOpenCourse={onOpenCourse} />
+          <CourseListSection kind="ongoing" label="進行中課程" items={inProgress} now={now} onOpenCourse={onOpenCourse} />
+          <CourseListSection kind="past" label="歷年課程" items={past} now={now} onOpenCourse={onOpenCourse} />
+        </div>
+      )}
       {!courseId && (
         <section className="education-faq" aria-labelledby="education-faq-heading">
           <h2 id="education-faq-heading">報名與上課常見問題</h2>

@@ -715,14 +715,36 @@ test('LINE 課程登入回來後會回到原報名頁', async ({ page }) => {
   await expect(page.getByRole('button', { name: '前往付款', exact: true })).toBeVisible();
 });
 
-test('課程列表優先顯示可報名課程並收錄已結束課程', async ({ page }) => {
+test('可報名課程顯示在地區師資總覽上方，歷年課程顯示在下方', async ({ page }) => {
   await mockMember(page, 'instructor');
   const past = { ...course, id: orderId, name: '過往課程', starts_at: '2020-01-01T00:00:00Z', ends_at: '2020-01-01T02:00:00Z' };
   await page.route('**/rest/v1/rpc/get_published_courses', route => route.fulfill({ json: [past, course] }));
   await page.goto('/courses');
-  await expect(page.locator('#education-courses section > h2')).toHaveText(['可報名課程', '歷年課程']);
+  await expect(page.getByRole('heading', { level: 2 }).filter({ hasText: /^(專業課程|可報名課程|地區師資總覽|歷年課程)$/ }))
+    .toHaveText(['專業課程', '可報名課程', '地區師資總覽', '歷年課程']);
   await expect(page.getByRole('region', { name: '可報名課程' }).getByRole('link', { name: /專業護膚課程/ })).toBeVisible();
   await expect(page.getByRole('region', { name: '歷年課程' }).getByRole('link', { name: /過往課程/ })).toBeVisible();
+  const jumps = page.getByRole('navigation', { name: '教育專欄導覽' });
+  for (const [link, hash, title] of [
+    ['認識師資', '#faculty', '地區師資總覽'],
+    ['查看課程', '#education-courses', '專業課程'],
+  ]) {
+    await test.step(link, async () => {
+      await jumps.getByRole('link', { name: link, exact: true }).click();
+      await expect(page).toHaveURL(`/courses${hash}`);
+
+      const target = page.locator(hash);
+      await expect.poll(() => target.evaluate(element => {
+        const { scrollMarginTop } = getComputedStyle(element);
+        return Math.abs(element.getBoundingClientRect().top - parseFloat(scrollMarginTop));
+      })).toBeLessThanOrEqual(1);
+
+      const heading = target.getByRole('heading', { name: title, exact: true });
+      await expect(heading).toBeInViewport({ ratio: 1 });
+      const navBottom = await page.locator('.site-nav').evaluate(nav => nav.getBoundingClientRect().bottom);
+      expect(await heading.evaluate(element => element.getBoundingClientRect().top)).toBeGreaterThanOrEqual(navBottom);
+    });
+  }
 });
 
 test('已結束課程只向有該堂報名紀錄的會員顯示紀錄入口', async ({ page }) => {
