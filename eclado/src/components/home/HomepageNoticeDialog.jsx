@@ -1,4 +1,6 @@
 import React, { useId, useLayoutEffect, useRef, useState } from 'react';
+import { PAGE_PATHS } from '../../app/routes.js';
+import { normalizeHomepageNoticeHref } from '../../domain/homepageNoticeLinks.js';
 import './HomepageNoticeDialog.css';
 
 function hasSameCopy(first, second) {
@@ -7,7 +9,7 @@ function hasSameCopy(first, second) {
     && first.button_text === second.button_text;
 }
 
-export default function HomepageNoticeDialog({ slides, initialIndex = 0, onDismiss, onAction }) {
+export default function HomepageNoticeDialog({ slides, initialIndex = 0, onDismiss, onShop }) {
   const dialog = useRef(null);
   const track = useRef(null);
   const copy = useRef(null);
@@ -18,7 +20,8 @@ export default function HomepageNoticeDialog({ slides, initialIndex = 0, onDismi
   const headingId = useId();
   const [activeIndex, setActiveIndex] = useState(initialIndex);
   const [displayIndex, setDisplayIndex] = useState(initialIndex);
-  const { imageUrl, title, content, button_text: buttonText } = slides[displayIndex];
+  const { imageUrl, title, content, button_text: buttonText, button_href: buttonHref } = slides[displayIndex];
+  const destination = normalizeHomepageNoticeHref(buttonHref) || PAGE_PATHS.shop;
   const count = slides.length;
 
   useLayoutEffect(() => {
@@ -169,6 +172,13 @@ export default function HomepageNoticeDialog({ slides, initialIndex = 0, onDismi
     goToSlide(settled.current + Math.sign(gesture.distance));
   }
 
+  function followShopLink(event) {
+    if (destination !== PAGE_PATHS.shop || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+    event.preventDefault();
+    dialog.current.close();
+    onShop();
+  }
+
   return (
     <dialog ref={dialog} className="homepage-notice" onClose={() => { if (!dialog.current?.open) onDismiss(); }}
       aria-labelledby={title ? headingId : undefined} aria-label={title ? undefined : '首頁通知'}>
@@ -207,12 +217,10 @@ export default function HomepageNoticeDialog({ slides, initialIndex = 0, onDismi
           onTouchEnd={swipeCopy} onTouchCancel={() => { copyTouch.current = null; }} onWheel={scrollCopy}>
           {title && <h2 id={headingId}>{title}</h2>}
           {content && <p>{content}</p>}
-          {buttonText && (
-            <button type="button" className="homepage-notice__action" onClick={() => {
-              dialog.current.close();
-              onAction?.();
-            }}>{buttonText}</button>
-          )}
+          {buttonText && (onShop
+            ? <a className="homepage-notice__action" href={destination} onClick={followShopLink}>{buttonText}</a>
+            : <button type="button" className="homepage-notice__action"
+                onClick={() => dialog.current.close()}>{buttonText}</button>)}
         </div>
       )}
     </dialog>

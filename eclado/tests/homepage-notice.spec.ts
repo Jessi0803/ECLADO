@@ -4,7 +4,7 @@ import { mockEcladoApis } from './support/eclado-mocks';
 const adminId = '11111111-1111-1111-1111-111111111111';
 const landscape = 'public/assets/images/hero-cover.jpg';
 const square = 'public/assets/images/about-eclado-clinic.jpg';
-type Slide = { image_path: string | null; title: string; content: string; button_text: string };
+type Slide = { image_path: string | null; title: string; content: string; button_text: string; button_href?: string };
 const notice = { enabled: false, slides: [] as Slide[], version: 0 };
 const slide = (fields: Partial<Slide>): Slide => ({ image_path: null, title: '', content: '', button_text: '', ...fields });
 
@@ -92,6 +92,7 @@ test('後台最多五組，可編輯、排序、刪除、預覽及儲存', async
   const title = form.getByRole('textbox', { name: '標題（選填）' });
   const content = form.getByRole('textbox', { name: '內容（選填）' });
   const button = form.getByRole('textbox', { name: '按鈕文字（選填）' });
+  const link = form.getByRole('textbox', { name: '按鈕連結（選填）' });
   const preview = form.getByRole('button', { name: '預覽首頁通知' });
 
   await expect(duplicate).toBeDisabled();
@@ -100,11 +101,18 @@ test('後台最多五組，可編輯、排序、刪除、預覽及儲存', async
   await title.fill('  全館保養優惠  ');
   await content.fill('全館滿額享優惠\n活動詳情請見商品頁');
   await button.fill('查看全系列商品');
+  await link.fill('https://outside.example/products/not-from-this-shop');
+  await save.click();
+  await expect(form.getByRole('alert')).toContainText('按鈕連結請使用本站網址');
+  expect(uploads).toHaveLength(0);
+  const productHref = '/products/peptide-fixed-url?from=notice#details';
+  await link.fill(`https://ecladotaiwan.com${productHref}`);
   await duplicate.click();
   await expect(order.getByRole('button', { name: /第 2 組 · 全館保養優惠/ })).toHaveAttribute('aria-pressed', 'true');
   await expect(title).toHaveValue('  全館保養優惠  ');
   await expect(content).toHaveValue('全館滿額享優惠\n活動詳情請見商品頁');
   await expect(button).toHaveValue('查看全系列商品');
+  await expect(link).toHaveValue(`https://ecladotaiwan.com${productHref}`);
   await form.getByRole('button', { name: '刪除第 1 組' }).click();
   await add.click();
   await picker.setInputFiles(square);
@@ -156,8 +164,8 @@ test('後台最多五組，可編輯、排序、刪除、預覽及儲存', async
   expect(uploads).toHaveLength(2);
   expect(saved).toEqual({ enabled: true, version: 1, slides: [
     slide({ image_path: uploads[0], title: '品牌故事', content: '了解專業皮膚管理。' }),
-    slide({ image_path: uploads[1], title: '全館保養優惠', content: '全館滿額享優惠\n活動詳情請見商品頁', button_text: '查看全系列商品' }),
-    slide({ image_path: uploads[1], title: '保養優惠第二波', content: '全館滿額享優惠\n活動詳情請見商品頁', button_text: '查看全系列商品' }),
+    slide({ image_path: uploads[1], title: '全館保養優惠', content: '全館滿額享優惠\n活動詳情請見商品頁', button_text: '查看全系列商品', button_href: productHref }),
+    slide({ image_path: uploads[1], title: '保養優惠第二波', content: '全館滿額享優惠\n活動詳情請見商品頁', button_text: '查看全系列商品', button_href: productHref }),
   ] });
 
   await openAdminSettings(page);
@@ -165,6 +173,7 @@ test('後台最多五組，可編輯、排序、刪除、預覽及儲存', async
   await expect(title).toHaveValue('品牌故事');
   await form.getByRole('button', { name: '刪除第 1 組' }).click();
   await expect(title).toHaveValue('全館保養優惠');
+  await expect(link).toHaveValue(productHref);
   await save.click();
   await expect(form.getByRole('status')).toHaveText('首頁通知設定已儲存。');
   expect(saved.slides.map(entry => entry.image_path)).toEqual([uploads[1], uploads[1]]);
@@ -225,9 +234,9 @@ test('首頁切換圖片，純圖片收合文案，按鈕可前往商品列表',
   await expect(copy).toHaveCount(0);
   await dialog.getByRole('button', { name: '查看第 1 組通知' }).click();
   await expectSlide(dialog, 1);
-  await expect(dialog.getByRole('button', { name: '查看全系列商品' })).toBeVisible();
+  await expect(dialog.getByRole('link', { name: '查看全系列商品' })).toHaveAttribute('href', '/shop');
   await page.screenshot({ path: testInfo.outputPath('storefront-notice.png') });
-  await dialog.getByRole('button', { name: '查看全系列商品' }).click();
+  await dialog.getByRole('link', { name: '查看全系列商品' }).click();
   await expect(page).toHaveURL(/\/shop(?:\?|$)/);
 
   await page.goto('/');
@@ -278,7 +287,7 @@ test('相同文案在圖片滑動時固定，不同文案在停妥後淡入淡�
   await dialog.getByRole('button', { name: '查看第 2 組通知' }).click();
   await expectSlide(dialog, 2);
   await expect(heading).toHaveText(shared.title);
-  await expect(dialog.getByRole('button', { name: shared.button_text })).toBeVisible();
+  await expect(dialog.getByRole('link', { name: shared.button_text })).toBeVisible();
   await dialog.getByRole('button', { name: '查看第 3 組通知' }).click();
   await expectSlide(dialog, 3);
   await expect(heading).toHaveText('會員公告');
@@ -291,7 +300,7 @@ test('相同文案在圖片滑動時固定，不同文案在停妥後淡入淡�
   const settled = samples.filter(({ position, width }) => Math.abs(position - 2 * width) <= 1);
   expect(settled.some(sample => sample.title === shared.title && sample.opacity < 1)).toBe(true);
   expect(settled.some(sample => sample.title === '會員公告' && sample.opacity < 1)).toBe(true);
-  await expect(dialog.getByRole('button', { name: shared.button_text })).toHaveCount(0);
+  await expect(dialog.getByRole('link', { name: shared.button_text })).toHaveCount(0);
 });
 
 test('短視窗維持單屏，滑到另一組後關閉和行動按鈕完整可用', async ({ page }, testInfo) => {
@@ -318,6 +327,33 @@ test('短視窗維持單屏，滑到另一組後關閉和行動按鈕完整可�
   await page.setViewportSize({ width: 680, height: 320 });
   await expectNoticeToFit(dialog);
   await page.screenshot({ path: testInfo.outputPath('short-landscape.png') });
-  await dialog.getByRole('button', { name: '查看全系列商品與會員活動詳情' }).click();
+  await dialog.getByRole('link', { name: '查看全系列商品與會員活動詳情' }).click();
   await expect(page).toHaveURL(/\/shop(?:\?|$)/);
+});
+
+test('首頁通知連結可前往指定商品或其他站內頁面', async ({ page }) => {
+  await mockEcladoApis(page);
+  let version = 1;
+  let destination = '/products/peptide-fixed-url?from=notice';
+  await page.route('**/rest/v1/homepage_notice?**', route => route.fulfill({ json: [{
+    enabled: true, version, slides: [slide({ title: '最新消息', button_text: '查看詳情', button_href: destination })],
+  }] }));
+  await page.goto('/');
+  const action = page.getByRole('dialog').getByRole('link', { name: '查看詳情' });
+  await expect(action).toHaveAttribute('href', destination);
+  await action.click();
+  await expect(page).toHaveURL(/\/products\/peptide-fixed-url\?from=notice$/);
+  await expect(page.getByRole('heading', { name: '胜肽修護精華液' })).toBeVisible();
+
+  version++;
+  destination = '/courses?from=notice#faculty';
+  await page.goto('/');
+  await expect(action).toHaveAttribute('href', destination);
+  await action.click();
+  await expect(page).toHaveURL(/\/courses\?from=notice#faculty$/);
+
+  version++;
+  destination = '//outside.example/';
+  await page.goto('/');
+  await expect(action).toHaveAttribute('href', '/shop');
 });

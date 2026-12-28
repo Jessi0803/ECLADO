@@ -41,7 +41,7 @@ export async function saveHomepageNotice({ enabled, slides, version }) {
 
   const payload = [];
   const uploadedPaths = new Set();
-  for (const { image, title, content, button_text } of slides) {
+  for (const { image, title, content, button_text, button_href } of slides) {
     let path = image?.path ?? null;
     if (image?.file) {
       const extension = image.file.type === 'image/jpeg' ? 'jpg' : 'webp';
@@ -55,7 +55,7 @@ export async function saveHomepageNotice({ enabled, slides, version }) {
         uploadedPaths.add(path);
       }
     }
-    payload.push({ image_path: path, title, content, button_text });
+    payload.push({ image_path: path, title, content, button_text, ...(button_href ? { button_href } : {}) });
   }
 
   const { data, error } = await supabase.rpc('save_homepage_notice_slides', {

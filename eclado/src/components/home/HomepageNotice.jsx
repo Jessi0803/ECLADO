@@ -34,5 +34,5 @@ export default function HomepageNotice({ onShop }) {
   if (!notice) return null;
   return <HomepageNoticeDialog slides={notice.slides.map(slide => ({
     ...slide, imageUrl: slide.image_path ? homepageNoticeImageUrl(slide.image_path) : undefined,
-  }))} onDismiss={() => setNotice(null)} onAction={onShop} />;
+  }))} onDismiss={() => setNotice(null)} onShop={onShop} />;
 }

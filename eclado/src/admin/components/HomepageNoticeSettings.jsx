@@ -1,5 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import HomepageNoticeDialog from '../../components/home/HomepageNoticeDialog.jsx';
+import { HOMEPAGE_NOTICE_LINK_MAX_LENGTH, normalizeHomepageNoticeHref } from '../../domain/homepageNoticeLinks.js';
 import { adminFieldLabelStyle, adminFieldInputStyle } from './adminFieldStyles.js';
 import {
   fetchHomepageNotice,
@@ -27,6 +28,7 @@ function toForm({ slides, ...fields }) {
     ...fields,
     slides: slides.map(({ image_path: path, ...copy }) => ({
       ...copy,
+      button_href: copy.button_href ?? '',
       id: crypto.randomUUID(),
       image: path ? { path, url: homepageNoticeImageUrl(path) } : null,
     })),
@@ -34,7 +36,8 @@ function toForm({ slides, ...fields }) {
 }
 
 function trimSlide(slide) {
-  return { ...slide, title: slide.title.trim(), content: slide.content.trim(), button_text: slide.button_text.trim() };
+  return { ...slide, title: slide.title.trim(), content: slide.content.trim(), button_text: slide.button_text.trim(),
+    button_href: normalizeHomepageNoticeHref(slide.button_href) };
 }
 
 function hasContent({ image, title, content, button_text }) {
@@ -106,7 +109,7 @@ export default function HomepageNoticeSettings() {
 
   function addSlide(source = null) {
     if (form.slides.length >= HOMEPAGE_NOTICE_MAX_SLIDES) return;
-    const copy = source ?? { image: null, title: '', content: '', button_text: '' };
+    const copy = source ?? { image: null, title: '', content: '', button_text: '', button_href: '' };
     const slide = { ...copy, id: crypto.randomUUID() };
     const slides = [...form.slides];
     slides.splice(source ? activeIndex + 1 : slides.length, 0, slide);
@@ -163,6 +166,12 @@ export default function HomepageNoticeSettings() {
     if (emptyIndex !== -1) {
       setActiveId(slides[emptyIndex].id);
       setError(`第 ${emptyIndex + 1} 組至少要有一張圖片或一項文案。`);
+      return;
+    }
+    const invalidLinkIndex = slides.findIndex(slide => slide.button_href === null);
+    if (invalidLinkIndex !== -1) {
+      setActiveId(slides[invalidLinkIndex].id);
+      setError(`第 ${invalidLinkIndex + 1} 組的按鈕連結請使用本站網址，或以「/」開頭的站內路徑。`);
       return;
     }
     setWorking('saving');
@@ -256,7 +265,14 @@ export default function HomepageNoticeSettings() {
                   </div>
                 );
               })}
-              <p style={helpStyle}>留空的欄位會收合。填寫按鈕文字後，按鈕會前往全系列商品。</p>
+              <label htmlFor="homepage-notice-button-href" style={labelStyle}>按鈕連結（選填）</label>
+              <input id="homepage-notice-button-href" value={activeSlide.button_href} maxLength={HOMEPAGE_NOTICE_LINK_MAX_LENGTH}
+                onChange={event => updateSlide(activeId, { button_href: event.target.value })}
+                placeholder="/shop" autoComplete="off" spellCheck={false} style={inputStyle}
+                aria-describedby="homepage-notice-button-help" />
+              <p id="homepage-notice-button-help" style={helpStyle}>
+                可貼上本站網址或以「/」開頭的頁面路徑，例如商品頁或課程頁。連結留空時會前往所有產品，按鈕文字留空時會隱藏按鈕。
+              </p>
             </fieldset>
           )}
           <div style={{ display: 'flex', gap: 12, flexWrap: 'wrap', marginTop: 18 }}>

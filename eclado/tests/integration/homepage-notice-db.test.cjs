@@ -138,11 +138,28 @@ test('homepage notice visibility, image upload permissions and versioned saves',
     await assert.rejects(saveSlides(true, [newSlides[0]], 4), code('40001'));
     await db.exec('reset role');
     await db.exec(slidesMigration);
+    const buttonLinksMigration = readFileSync(join(__dirname, '../../supabase-homepage-notice-button-links.sql'), 'utf8');
+    await db.exec(buttonLinksMigration);
     await db.exec('set role anon');
     assert.deepEqual(await readSlides(), [grouped]);
+    await assert.rejects(saveSlides(true, [newSlides[0]], 5), code('42501'));
     await db.exec('set role authenticated');
-    const disabled = await saveSlides(false, [], 5);
-    assert.deepEqual(disabled, { enabled: false, version: 6, slides: [] });
+    for (const button_href of ['https://outside.example/', '//outside.example/', '/\\outside.example/',
+      '/%2foutside.example/', '/about/%2e%2e//outside.example', 'javascript:alert(1)', '/bad path', 32]) {
+      await assert.rejects(saveSlides(true, [{ ...newSlides[1], button_href }], 5), code('22023'));
+    }
+    const linked = await saveSlides(true, [
+      { ...newSlides[0], button_href: '' },
+      { ...newSlides[1], button_href: '  /products/peptide-fixed-url?from=notice#details  ' },
+      { ...newSlides[2], button_href: '/courses#faculty' },
+    ], 5);
+    assert.deepEqual(linked, { enabled: true, version: 6, slides: [
+      newSlides[0],
+      { ...grouped.slides[1], button_href: '/products/peptide-fixed-url?from=notice#details' },
+      { ...newSlides[2], button_href: '/courses#faculty' },
+    ] });
+    const disabled = await saveSlides(false, [], 6);
+    assert.deepEqual(disabled, { enabled: false, version: 7, slides: [] });
     await db.exec('set role anon');
     assert.deepEqual(await readSlides(), []);
   } finally {
