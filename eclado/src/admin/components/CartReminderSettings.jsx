@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { cartReminderConfig as config, previewCartReminder, fetchCartReminderSettings, saveCartReminderSettings } from '../../services/cartReminderSettings.js';
+import { adminFieldLabelStyle } from './adminFieldStyles.js';
 
 export default function CartReminderSettings() {
   const [snapshot, setSnapshot] = useState(null);
@@ -40,9 +41,8 @@ export default function CartReminderSettings() {
       <input type="checkbox" role="switch" aria-label="啟用購物車未結帳提醒" checked={enabled} disabled={!snapshot || busy} onChange={event => { setEnabled(event.target.checked); setMessage(''); }} />啟用 24 小時自動提醒
     </label>
     <p style={{ color:'var(--mid)', fontSize:12, lineHeight:1.8, margin:'12px 0 18px' }}>會員最後一次變更購物車內容滿 24 小時後，由系統每 10 分鐘檢查。LINE 優先，無法使用時改寄已驗證的 Email；同一輪購物車只提醒一次。已成立訂單則不再發送購物車提醒。重新啟用時，現有購物車也會至少等待 24 小時。</p>
-    <label style={{ display:'block', fontSize:13 }}>自訂通知內容
-      <textarea aria-label="購物車提醒通知內容" value={content} disabled={!snapshot || busy} required maxLength={config.maxLength} rows={10} onChange={event => { setContent(event.target.value); setMessage(''); }} style={{ display:'block', width:'100%', boxSizing:'border-box', padding:12, marginTop:8, border:'1px solid var(--border)', lineHeight:1.8, font:'inherit', resize:'vertical' }} />
-    </label>
+    <label htmlFor="cart-reminder-content" style={adminFieldLabelStyle}>自訂通知內容</label>
+    <textarea id="cart-reminder-content" aria-label="購物車提醒通知內容" value={content} disabled={!snapshot || busy} required maxLength={config.maxLength} rows={10} onChange={event => { setContent(event.target.value); setMessage(''); }} style={{ display:'block', width:'100%', boxSizing:'border-box', padding:12, border:'1px solid var(--border)', lineHeight:1.8, fontSize:13, resize:'vertical' }} />
     <p style={{ fontSize:12, color:'var(--mid)', marginTop:8 }}>請保留 {config.placeholder}；最多 {config.maxLength} 字。儲存後會套用至尚未開始發送的提醒。</p>
     <details style={{ margin:'16px 0', fontSize:13 }}><summary style={{ cursor:'pointer' }}>預覽通知內容</summary><div data-testid="cart-reminder-preview" style={{ whiteSpace:'pre-wrap', overflowWrap:'anywhere', padding:16, background:'var(--off-white)', lineHeight:1.8, marginTop:10 }}>{previewCartReminder(content)}</div></details>
     <div style={{ display:'flex', gap:12, flexWrap:'wrap' }}>

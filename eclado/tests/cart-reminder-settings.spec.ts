@@ -48,5 +48,6 @@ test('缺少購物車連結不儲存；並行儲存衝突保留輸入',async({pa
 test('只有會員定價權限不顯示通知設定',async({page})=>{
   await openSettings(page,['member_pricing.manage']);
   await expect(page.getByRole('heading',{name:'會員定價',exact:true})).toBeVisible();
+  await expect(page.getByRole('button',{name:'通知設定',exact:true})).toHaveCount(0);
   await expect(page.getByRole('form',{name:'購物車未結帳提醒'})).toHaveCount(0);
 });

@@ -2,6 +2,7 @@ import React, { useEffect, useState } from 'react';
 import EducationPreview from '../components/home/EducationPreview.jsx';
 import KnowledgeJournal from '../components/home/KnowledgeJournal.jsx';
 import SeriesShowcase from '../components/home/SeriesShowcase.jsx';
+import HomepageNotice from '../components/home/HomepageNotice.jsx';
 import TopProductsCarousel from '../components/home/TopProductsCarousel.jsx';
 import { NAV_LINKS } from '../app/navigation.js';
 import TrustBadges from '../components/common/TrustBadges.jsx';
@@ -57,6 +58,7 @@ export default function HomePage({ setPage, onSelectProduct, onOpenArticle, user
 
   return (
     <div>
+      <HomepageNotice onShop={() => setPage('shop')} />
       {/* HERO */}
       <section className="home-hero" style={{ position:'relative', overflow:'hidden', background:'#1a1a18', '--hero-header-height':announcementVisible ? '104px' : '68px' }}>
         {HERO_SLIDES.map((s,i) => (

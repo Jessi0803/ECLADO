@@ -3,6 +3,7 @@ import { NAV_LINKS, SERIES_LINKS, seriesDisplayName } from '../../app/navigation
 import { normalizeProductImageScale } from '../domain/mappers.js';
 import usePanelHistory from '../hooks/usePanelHistory.js';
 import ProductDescriptionImagesField from '../components/ProductDescriptionImagesField.jsx';
+import { adminFieldLabelStyle as lbl, adminFieldInputStyle } from '../components/adminFieldStyles.js';
 import { PRICING_ROLES, PRICING_LABELS, LEGACY_PRICING_DEFAULTS, formatFold, parseFold } from '../../domain/memberPricing.js';
 import { MEMBER_TIERS } from '../../domain/catalog.jsx';
 
@@ -70,8 +71,7 @@ export default function Catalog({ products, memberPricing = null, audienceScope 
     confirmMessage: '尚有未儲存的商品變更，確定離開嗎？',
   });
 
-  const lbl = { fontSize: 11, letterSpacing: '0.1em', color: 'var(--mid)', textTransform: 'uppercase', display: 'block', marginBottom: 6 };
-  const inp = { width: '100%', border: 'none', borderBottom: '1px solid var(--border)', padding: '8px 0', fontSize: 13, background: 'none', color: 'var(--dark)', outline: 'none', boxSizing: 'border-box' };
+  const inp = { ...adminFieldInputStyle, outline: 'none' };
   const ta  = { ...inp, resize: 'vertical', minHeight: 72, padding: '6px 0' };
 
   function openEdit(p) {
