@@ -75,7 +75,7 @@ function mountEcpayLogisticsTest(app, { rpc, authenticate, callbackBase, key, iv
           ReceiverName: '測試收件', ReceiverCellPhone: '0900000000',
           ReceiverStoreID: order.store, ServerReplyURL: callbackBase + '/ecpay-status',
         })
-        : await request('/Helper/QueryLogisticsTradeInfo', { ...common, TimeStamp: Math.floor(Date.now() / 1000) });
+        : await request('/Helper/QueryLogisticsTradeInfo/V5', { ...common, TimeStamp: Math.floor(Date.now() / 1000) });
       if (!reply) return res.status(409).json({ error: order.fresh ? '綠界未接受本次建單。再次操作會查詢同一筆物流單。' : unavailable });
       if (![subtype, 'CVS_' + subtype].includes(reply.LogisticsSubType || reply.LogisticsType)
           || !/^[A-Za-z0-9]{1,15}$/.test(reply.CVSPaymentNo || '')

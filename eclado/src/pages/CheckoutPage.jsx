@@ -91,7 +91,6 @@ export default function CheckoutPage({ cart:storeCart, cartReady = true, checkou
   const [fulfillmentMethod, setFulfillmentMethod] = useState(FULFILLMENT_DELIVERY);
   const [cvsSelection, setCvsSelection] = useState(null);
   const [cvsCarrier, setCvsCarrier] = useState('7eleven');
-  const cvsLabel = cvsCarrier === 'family' ? '全家超商取貨' : '7-ELEVEN 超商取貨';
   const [cvsError, setCvsError] = useState('');
   const cvsAvailable = CVS_PICKUP_ENABLED && !checkoutReplacement;
   const cvsAcceptance = cvsAvailable && fulfillmentMethod === FULFILLMENT_CVS_PICKUP
@@ -101,6 +100,7 @@ export default function CheckoutPage({ cart:storeCart, cartReady = true, checkou
   const [paymentResult, setPaymentResult] = useState(null);
   const [paymentSnapshot, setPaymentSnapshot] = useState(null);
   const [paymentSummary, setPaymentSummary] = useState(null);
+  const cvsLabel = (paymentSummary?.cvsStore?.carrier || cvsCarrier) === 'family' ? '全家超商取貨' : '7-ELEVEN 超商取貨';
   const [paymentError, setPaymentError] = useState('');
   const [paymentState, setPaymentState] = useState('pending');
   const checkoutOwner = user?.uid || 'guest';

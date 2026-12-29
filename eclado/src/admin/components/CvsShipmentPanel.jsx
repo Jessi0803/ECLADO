@@ -22,6 +22,7 @@ export default function CvsShipmentPanel({ order, canWrite, onShip }) {
   const [healthVersion, setHealthVersion] = useState(0);
   const [shipments, setShipments] = useState([]);
   const ecpay = ECPAY_CVS_TEST_ENABLED && details?.store.provider === 'ecpay';
+  const lockedBoxes = ecpay && shipments.length > 0;
   const editable = canWrite && ['paid', 'preparing'].includes(order.status);
   const label = details?.store.carrier === 'family' ? '全家' : '7-ELEVEN';
 
@@ -117,6 +118,12 @@ export default function CvsShipmentPanel({ order, canWrite, onShip }) {
       }
     } catch (failure) {
       popup?.close();
+      if (action === 'create') {
+        try {
+          const result = await cvsApi('cvs-pickup/ecpay-shipment', { orderId: order.id, action: 'view' }, { member: true });
+          setShipments(result.shipments);
+        } catch { /* Keep the original error visible. */ }
+      }
       setError(failure.message);
     } finally {
       setBusy(false);
@@ -134,7 +141,7 @@ export default function CvsShipmentPanel({ order, canWrite, onShip }) {
       <p>尚需補款　NT$ {details.balance}</p>
       {details.adjustment && <p>{paymentStates[details.adjustment.state]} · NT$ {details.adjustment.amount} ·
         到期 {formatTime(details.adjustment.expiresAt)}</p>}
-      {editable ? <>
+      {editable && !lockedBoxes ? <>
         <label style={{ display: 'block', margin: '10px 0' }}>出貨箱數 <input style={{ ...control, width: 74, marginLeft: 6 }}
           type="number" min="1" max="99" value={count} onChange={event => setCount(event.target.value)} /></label>
         {validCount && Array.from({ length: Number(count) }, (_, index) => <label key={index}
@@ -161,7 +168,7 @@ export default function CvsShipmentPanel({ order, canWrite, onShip }) {
         <p style={{ color: 'var(--mid)' }}>舊付款單尚待銀行確認，請先查詢補款狀態。</p>
       )}
       <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginTop: 10 }}>
-        {editable && <button style={actionButton} type="button" disabled={busy || !validCount} onClick={() => run('save')}>儲存箱數與單號</button>}
+        {editable && !lockedBoxes && <button style={actionButton} type="button" disabled={busy || !validCount} onClick={() => run('save')}>儲存箱數與單號</button>}
         {editable && details.balance > 0 && <button style={actionButton} type="button" disabled={busy || dirty || hasLivePayment} onClick={() => {
           if (details.adjustment?.state !== 'open' || window.confirm('建立新連結將撤銷原連結。確定繼續嗎？')) void run('issue');
         }}>建立 48 小時補款連結</button>}
