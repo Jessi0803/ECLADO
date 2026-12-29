@@ -105,3 +105,60 @@ test('CVS shipping routes bind the map callback, server amount and settlement to
     await new Promise(resolve => listener.close(resolve));
   }
 });
+
+test('CVS wallet enablement uses the correct bank selector for both wallets', async () => {
+  const app = express();
+  app.use(express.json());
+  const attempts = new Map();
+  const deadline = new Date(Date.now() + 900_000).toISOString();
+  const tokens = { apple: 'a'.repeat(64), google: 'b'.repeat(64) };
+  const choices = [];
+  mountCvsRoutes(app, {
+    allowWallets: true, rateLimit: async () => true, publicOrigin: 'https://checkout.example.test',
+    formatSinopacDeadline: () => ({ expireDate: '20990101', expireTime: '1200' }),
+    buildCreateBody: input => input, requireCreatedPayment: (data, body) => assert.equal(data.OrderNo, body.orderNo),
+    callOrderApi: async (name, body) => {
+      assert.equal(name, 'OrderCreate');
+      assert.equal(body.payType, 'M');
+      assert.equal(body.amount, 60);
+      choices.push(body.choosePay);
+      return { data: { OrderNo: body.orderNo, TSNo: 'SANDBOX-TEST',
+        MobileParam: { MobilePayURL: 'https://bank.example.test/mobile/' + body.choosePay } } };
+    },
+    rpc: async (name, args) => {
+      if (name === 'cvs_payment_access') {
+        let attempt = attempts.get(args.p_token);
+        const allocated = !attempt && Boolean(args.p_method);
+        if (allocated) {
+          attempt = { provider_order_no: args.p_token, method: args.p_method, state: 'creating',
+            expires_at: deadline, updated_at: new Date().toISOString() };
+          attempts.set(args.p_token, attempt);
+        }
+        return { number: 'SF-WALLET', state: 'open', amount: 60, expiresAt: deadline, allocated, attempt };
+      }
+      if (name !== 'cvs_bank_record') throw Error('Unexpected wallet RPC');
+      const attempt = attempts.get(args.p_provider_order_no);
+      Object.assign(attempt, { state: args.p_state, instructions: args.p_instructions });
+      return attempt.state;
+    },
+  });
+  const listener = app.listen(0, '127.0.0.1');
+  await once(listener, 'listening');
+  try {
+    for (const [method, selector] of [['apple', 'A'], ['google', 'G']]) {
+      const res = await fetch(`http://127.0.0.1:${listener.address().port}/api/shipping-payment/start`, {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ token: tokens[method], method }),
+      });
+      assert.equal(res.status, 200);
+      const value = await res.json();
+      assert.deepEqual(value.methods, ['atm', 'card', 'apple', 'google']);
+      assert.equal(value.attempt.method, method);
+      assert.equal(value.attempt.instructions.url, 'https://bank.example.test/mobile/' + selector);
+    }
+    assert.deepEqual(choices, ['A', 'G']);
+  } finally {
+    listener.closeAllConnections();
+    await new Promise(resolve => listener.close(resolve));
+  }
+});

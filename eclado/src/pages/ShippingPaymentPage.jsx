@@ -93,7 +93,7 @@ export default function ShippingPaymentPage() {
         {!attempt && <button className="assisted-payment-button primary" type="button" disabled={busy}
           onClick={() => request('start')}>{busy ? '處理中…' : '取得付款資訊'}</button>}
         {instructions && !instructions.account && <button className="assisted-payment-button primary" type="button"
-          disabled={busy} onClick={openBank}>前往永豐付款</button>}
+          disabled={busy} onClick={openBank}>前往付款</button>}
         <button className="assisted-payment-button" type="button" disabled={busy} onClick={() => request('status')}>重新查詢補款狀態</button>
       </div>}
     </section>}

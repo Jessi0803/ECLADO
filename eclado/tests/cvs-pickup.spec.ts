@@ -109,27 +109,30 @@ test('專屬連結可選永豐付款方式並在補款成功後隱藏付款操�
   await expect(page.getByRole('button', { name: '取得付款資訊' })).toHaveCount(0);
 });
 
-test('補款信用卡付款資訊與付款區分開，並能導轉到銀行頁', async ({ page }) => {
-  await mockEcladoApis(page);
-  const details = { number: 'SF-CARD5678', state: 'open', amount: 60, expiresAt, methods: ['atm', 'card'] };
-  const bankUrl = 'https://sandbox.sinopac.test/shipping-card';
-  await page.route('**/api/shipping-payment/status', route => route.fulfill({ json: { ...details, attempt: null } }));
-  await page.route('**/api/shipping-payment/start', route => {
-    expect(route.request().postDataJSON()).toEqual({ token, method: 'card' });
-    return route.fulfill({ json: { ...details, attempt: { state: 'waiting', method: 'card', expiresAt, instructions: { url: bankUrl } } } });
+for (const [method, label] of [['card', '信用卡'], ['apple', 'Apple Pay'], ['google', 'Google Pay']]) {
+  test(`補款 ${label} 能選擇並導轉到付款頁`, async ({ page }) => {
+    await mockEcladoApis(page);
+    const details = { number: 'SF-CARD5678', state: 'open', amount: 60, expiresAt, methods: ['atm', 'card', 'apple', 'google'] };
+    const bankUrl = 'https://sandbox.sinopac.test/shipping-' + method;
+    await page.route('**/api/shipping-payment/status', route => route.fulfill({ json: { ...details, attempt: null } }));
+    await page.route('**/api/shipping-payment/start', route => {
+      expect(route.request().postDataJSON()).toEqual({ token, method });
+      return route.fulfill({ json: { ...details, attempt: { state: 'waiting', method, expiresAt, instructions: { url: bankUrl } } } });
+    });
+    await page.route(bankUrl, route => route.fulfill({ contentType: 'text/html', body: '<h1>沙盒付款</h1>' }));
+    await page.goto(`/shipping-payment#token=${token}`);
+    const deadline = page.getByText(/付款期限/);
+    const options = page.getByRole('group', { name: '付款方式' });
+    await expect(options.getByRole('button')).toHaveCount(4);
+    const deadlineRect = (await deadline.boundingBox())!;
+    const optionsRect = (await options.boundingBox())!;
+    expect(optionsRect.y - deadlineRect.y - deadlineRect.height).toBeGreaterThanOrEqual(18);
+    await options.getByRole('button', { name: new RegExp(label) }).click();
+    await page.getByRole('button', { name: '取得付款資訊' }).click();
+    await page.getByRole('button', { name: '前往付款', exact: true }).click();
+    await expect(page).toHaveURL(bankUrl);
   });
-  await page.route(bankUrl, route => route.fulfill({ contentType: 'text/html', body: '<h1>沙盒信用卡付款</h1>' }));
-  await page.goto(`/shipping-payment#token=${token}`);
-  const deadline = page.getByText(/付款期限/);
-  const methods = page.getByRole('group', { name: '付款方式' });
-  await expect(methods.getByRole('button')).toHaveCount(2);
-  const deadlineRect = (await deadline.boundingBox())!;
-  const methodsRect = (await methods.boundingBox())!;
-  expect(methodsRect.y - deadlineRect.y - deadlineRect.height).toBeGreaterThanOrEqual(18);
-  await page.getByRole('button', { name: '取得付款資訊' }).click();
-  await page.getByRole('button', { name: '前往永豐付款' }).click();
-  await expect(page).toHaveURL(bankUrl);
-});
+}
 
 test('後台保存每箱單號、建立補款連結並按補款結果解除出貨限制', async ({ page }) => {
   const order = { ...adminOrderRows[1], fulfillment_method: 'cvs_pickup' };

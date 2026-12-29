@@ -32,8 +32,7 @@ module.exports = function handler(req, res) {
       || process.env.CVS_PRESCO_CALLBACK_URL !== testDatabase + '/functions/v1/cvs-presco-callback'
       || process.env.PAYMENT_PUBLIC_URL !== origin + '/__cvs-test'
       || process.env.COURSE_STOREFRONT_ORIGIN !== origin
-      || process.env.ECLADO_ENV !== 'test'
-      || process.env.CVS_PICKUP_TEST_WALLETS_ENABLED === 'true') {
+      || process.env.ECLADO_ENV !== 'test') {
     return res.status(503).json({ error: 'Isolated test payment configuration is incomplete' });
   }
 
