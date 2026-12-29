@@ -533,9 +533,8 @@ export default function Orders({ refreshVersion = 0, persistOrderPatch: persistO
     const patch = {
       status,
       ...(status === 'shipped' && tracking ? { tracking } : {}),
-      ...(isNewShipment && (bulk || order.fulfillmentMethod === 'cvs_pickup') ? {
-        shipping_carrier: order.fulfillmentMethod === 'cvs_pickup' ? '7-ELEVEN' : 'sf_express', shipped_at: new Date().toISOString(),
-      } : {}),
+      ...(isNewShipment && (bulk || order.fulfillmentMethod === 'cvs_pickup') ? { shipped_at: new Date().toISOString() } : {}),
+      ...(isNewShipment && bulk && order.fulfillmentMethod !== 'cvs_pickup' ? { shipping_carrier: 'sf_express' } : {}),
     };
 
     if (canConfirmPayments && status === 'paid' && order.orderSource !== 'historical_manual') {

@@ -159,5 +159,6 @@ test('後台保存每箱單號、建立補款連結並按補款結果解除出�
   await expect(panel.getByRole('button', { name: '確認出貨' })).toBeEnabled();
   await expect(panel.getByText('補款查單連續失敗', { exact: false })).toHaveCount(0);
   await panel.getByRole('button', { name: '確認出貨' }).click();
-  await expect.poll(() => patches.at(-1)).toMatchObject({ status: 'shipped', shipping_carrier: '7-ELEVEN' });
+  await expect.poll(() => patches.at(-1)).toMatchObject({ status: 'shipped', shipped_at: expect.any(String) });
+  expect(patches.at(-1)).not.toHaveProperty('shipping_carrier');
 });
