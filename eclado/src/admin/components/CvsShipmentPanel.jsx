@@ -257,8 +257,8 @@ export default function CvsShipmentPanel({ order, canWrite, onShip, onRefreshPro
             {refreshingProgress ? '正在更新貨態…' : '更新貨態'}
           </button>}
         </div>
-        {order.cvsReturnPendingCount > 0 && <div className="cvs-return-pending" role="status">
-          <p><strong>退件待點收</strong>｜{order.cvsReturnPendingCount}／{order.cvsReturnPendingCount} 箱已退回</p>
+        {order.cvsDispatch?.returnPending && <div className="cvs-return-pending" role="status">
+          <p><strong>退件待點收</strong>｜{order.cvsDispatch.returnedCount}／{order.cvsDispatch.boxCount} 箱已退回</p>
           <p>請收齊並驗貨後，再於訂單狀態確認整筆退貨。</p>
         </div>}
         {savedCount > 0 && order.cvsPackages === null && <p className="cvs-shipment-note" role="status">暫時無法讀取包裹貨態。</p>}
@@ -316,7 +316,10 @@ export default function CvsShipmentPanel({ order, canWrite, onShip, onRefreshPro
         {renderFeedback('logistics')}
       </section>
 
-      {editable && <section className="cvs-shipment-section cvs-shipment-footer" aria-label="整筆出貨">
+      {editable && ecpay && savedCount > 0 && !missingTracking && <p className="cvs-shipment-note">
+        綠界回傳各箱交寄後會更新貨態，全部交寄才會標記為已出貨。
+      </p>}
+      {editable && !ecpay && <section className="cvs-shipment-section cvs-shipment-footer" aria-label="整筆出貨">
         <div className="cvs-shipment-row">
           {shippingHint && <p className="cvs-shipment-note">{shippingHint}</p>}
           <button className="cvs-shipment-primary" type="button"

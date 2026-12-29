@@ -9,6 +9,7 @@ const store = { carrier: 'family', code: '002816', name: '測試門市', address
 const boxOne = { box: 1, tracking: '16000599956', status: 'shipped', updatedAt: '2026-12-28T05:30:00Z' };
 const boxTwo = { box: 2, tracking: null, status: 'pending', updatedAt: null };
 const partial = { store, balance: 0, boxCount: 2, shippedCount: 1, packages: [boxOne, boxTwo] };
+const pending = { ...partial, shippedCount: 0, packages: [{ ...boxTwo, box: 1 }, boxTwo] };
 const completed = { ...partial, shippedCount: 2, packages: [
   { ...boxOne, status: 'at_store' },
   { ...boxTwo, tracking: '16000599957', status: 'shipped', updatedAt: '2026-12-29T05:30:00Z' },
@@ -47,21 +48,23 @@ test('會員訂單顯示部分出貨並區分各箱貨態', async ({ page }) => 
 
 test('訪客重新查詢後顯示各箱不同的配送進度', async ({ page }) => {
   await mockEcladoApis(page);
-  let refreshed = false;
+  let shipments = 0;
   const result = () => ({
     ok: true, paymentState: 'paid', guestAccessToken: 'guest-progress-e2e', instruction: null,
-    order: { ...order, status: refreshed ? 'shipped' : 'paid', cvs_shipment: refreshed ? completed : partial },
+    order: { ...order, status: shipments === 2 ? 'shipped' : 'paid', cvs_shipment: [pending, partial, completed][shipments] },
   });
   await page.route('**/api/orders/guest-lookup', route => route.fulfill({ json: result() }));
   await page.route('**/api/orders/guest-details', route => {
     expect(route.request().postDataJSON()).toMatchObject({ orderNo: orderId, guestAccessToken: 'guest-progress-e2e' });
-    refreshed = true;
+    shipments = Math.min(shipments + 1, 2);
     return route.fulfill({ json: result() });
   });
   await page.goto('/order-lookup');
   await page.getByLabel('訪客查詢碼').fill('ABCDE-12345');
   await page.getByLabel('結帳手機號碼').fill('0912345678');
   await page.getByRole('button', { name: '查看訂單' }).click();
+  await expect(page.getByText('待寄出', { exact: false })).toHaveCount(2);
+  await page.getByRole('button', { name: '更新訂單狀態' }).click();
   await expect(page.getByText('部分出貨', { exact: true })).toBeVisible();
   await page.getByRole('button', { name: '更新訂單狀態' }).click();
   await expect(page.getByText('部分出貨', { exact: true })).toHaveCount(0);

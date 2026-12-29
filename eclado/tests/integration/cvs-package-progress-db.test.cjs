@@ -72,12 +72,51 @@ test('per-box progress gates pickup completion and leaves returned parcels for s
     .then(r => r.rows.map(row => [row.event_type, Number(row.balance_delta)]));
   const progress = ({ id }) => scalar('select public.get_admin_cvs_package_progress($1) value', [id]);
   const returnsPending = (...orders) => scalar('select public.get_admin_cvs_returns_pending($1::text[]) value', [orders.map(({ id }) => id)]);
+  const dispatch = (...orders) => scalar('select public.get_admin_cvs_dispatch_summary($1::text[]) value', [orders.map(({ id }) => id)]);
+  const customerProgress = async ({ id }) => {
+    await actor(student);
+    try { return await scalar('select public.cvs_public_shipment($1) value', [id]); }
+    finally { await actor(admin); }
+  };
 
   const order = await checkout('7eleven', 2);
   assert.equal(await notify(order, 0, 2068, -80), true);
   await db.exec(read('supabase-cvs-package-progress-uat.sql'));
   await db.exec(read('supabase-cvs-package-progress-uat.sql'));
   await db.exec(read('supabase-cvs-return-pending-uat.sql'));
+  const oldManual = await checkout('7eleven', 1);
+  await db.query("update public.orders set status='shipped',shipped_at=now() where id=$1", [oldManual.id]);
+  await db.exec(read('supabase-cvs-verified-dispatch-uat.sql'));
+  await db.exec(read('supabase-cvs-verified-dispatch-uat.sql'));
+  assert.equal(await orderStatus(oldManual), 'shipped');
+  assert.equal((await customerProgress(oldManual)).packages[0].status, 'pending');
+  assert.equal((await customerProgress(oldManual)).packages[0].tracking, null);
+  assert.equal((await progress(oldManual))[0].updatedAt, null);
+
+  const split = await checkout('7eleven', 2);
+  const markShipped = () => db.query("update public.orders set status='shipped',shipped_at=now() where id=$1", [split.id]);
+  for (const status of ['shipped', 'delivered']) {
+    await assert.rejects(db.query('update public.orders set status=$2 where id=$1', [split.id, status]), /綠界交寄回傳/);
+  }
+  await assert.rejects(db.query('update public.orders set shipped_at=now() where id=$1', [split.id]), /綠界交寄回傳/);
+  assert.deepEqual((await customerProgress(split)).packages.map(box => [box.status, box.tracking]),
+    [['pending', null], ['pending', null]]);
+  await notify(split, 0, 2068, -115);
+  assert.equal(await orderStatus(split), 'paid');
+  await assert.rejects(markShipped(), /綠界交寄回傳/);
+  assert.equal((await dispatch(split))[split.id].shippedCount, 1);
+  const partial = await customerProgress(split);
+  assert.equal(partial.shippedCount, 1);
+  assert.deepEqual(partial.packages.map(box => box.status), ['shipped', 'pending']);
+  assert.equal(partial.packages[1].tracking, null);
+  await notify(split, 1, 2068, -114);
+  assert.equal(await orderStatus(split), 'shipped');
+  assert.equal((await dispatch(split))[split.id].shippedCount, 2);
+  assert.deepEqual((await customerProgress(split)).packages.map(box => box.status), ['shipped', 'shipped']);
+  await notify(split, 0, 2070, -113);
+  await notify(split, 1, 9999, -112);
+  assert.deepEqual((await dispatch(split))[split.id], { boxCount: 2, shippedCount: 2, returnedCount: 1, returnPending: false, hasException: true });
+
   assert.equal(await orderStatus(order), 'paid');
   assert.deepEqual((await progress(order)).map(box => [box.status, box.events.length]), [['shipped', 1], ['pending', 0]]);
   await notify(order, 1, 2068, -75);
@@ -109,6 +148,7 @@ test('per-box progress gates pickup completion and leaves returned parcels for s
   assert.deepEqual(await rewardEvents(returned), [['pending', 0]]);
   await notify(returned, 0, 3019, -28);
   assert.deepEqual(await returnsPending(order, returned), { [returned.id]: 2 });
+  assert.equal((await dispatch(returned))[returned.id].returnPending, true);
   assert.equal(await orderStatus(returned), 'shipped');
   assert.deepEqual(await rewardEvents(returned), [['pending', 0]]);
 
@@ -179,4 +219,5 @@ test('per-box progress gates pickup completion and leaves returned parcels for s
   await actor(student);
   await assert.rejects(progress(order), { code: '42501' });
   await assert.rejects(returnsPending(returned), { code: '42501' });
+  await assert.rejects(dispatch(returned), { code: '42501' });
 }));

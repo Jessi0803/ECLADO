@@ -61,6 +61,20 @@ function canSetOrderStatus(order, status) {
   return status === 'cancelled' || getOrderStatusOptions(order).includes(status);
 }
 
+function CvsDispatchIndicators({ order }) {
+  const dispatch = order.cvsDispatch;
+  if (!dispatch || ['returned', 'cancelled'].includes(order.status)) return null;
+  const { boxCount, shippedCount, returnedCount, returnPending, hasException } = dispatch;
+  return <>
+    {shippedCount > 0 && shippedCount < boxCount && <span className="order-cvs-attention order-cvs-attention--partial">
+      部分出貨 {shippedCount}／{boxCount}
+    </span>}
+    {returnPending ? <span className="order-cvs-attention">退件待點收</span>
+      : returnedCount > 0 && <span className="order-cvs-attention">有箱退回</span>}
+    {hasException && <span className="order-cvs-attention">配送異常</span>}
+  </>;
+}
+
 function formatNotificationTime(value) {
   if (!value) return '';
   const date = new Date(value);
@@ -159,7 +173,7 @@ function ReturnConfirmation({ order, trigger, onCancel, onConfirm }) {
         <h2 id="order-return-title">確認將訂單標記為退貨？</h2>
         <div id="order-return-description">
           <p>訂單 {order.id}</p>
-          {order.cvsReturnPendingCount > 0 && <p>請先確認所有退件均已點收並驗貨。</p>}
+          {order.cvsDispatch?.returnPending && <p>請先確認所有退件均已點收並驗貨。</p>}
           <ul>
             <li>系統會回補此訂單已扣除的庫存。</li>
             <li>如有使用購物金，仍在原效期內的金額會退回會員帳戶。</li>
@@ -952,8 +966,8 @@ export default function Orders({ refreshVersion = 0, persistOrderPatch: persistO
                   <td data-label="訂單狀態" style={{ padding: '13px 14px' }}>
                     {o.orderSource === 'historical_manual'
                       ? <span style={{ fontSize:11, color:o.status === 'cancelled' ? 'var(--mid)' : 'var(--green)', fontWeight:500 }}>{o.status === 'cancelled' ? '已取消' : '已完成'}</span>
-                      : <StatusSelect disabled={statusBusy || listLoading} status={o.status} paymentMethod={o.paymentMethod} fulfillmentMethod={o.fulfillmentMethod} onChange={(status, trigger) => requestStatusChange(o, status, trigger)} />}
-                    {o.cvsReturnPendingCount > 0 && <span className="order-return-pending">退件待點收</span>}
+                      : <StatusSelect disabled={statusBusy || listLoading} status={o.status} paymentMethod={o.paymentMethod} fulfillmentMethod={o.fulfillmentMethod} cvsDispatch={o.cvsDispatch} onChange={(status, trigger) => requestStatusChange(o, status, trigger)} />}
+                    <CvsDispatchIndicators order={o} />
                   </td>
                   <td data-label="日期" style={{ padding: '13px 14px', fontSize: 12, color: 'var(--mid)', whiteSpace: 'nowrap' }}>{o.date}</td>
                 </tr>
@@ -1040,7 +1054,7 @@ export default function Orders({ refreshVersion = 0, persistOrderPatch: persistO
             <div style={{ fontSize: 11, color: 'var(--mid)', marginBottom: 6 }}>訂單狀態</div>
             {selected.orderSource === 'historical_manual'
               ? <span style={{ display:'inline-block', padding:'7px 12px', color:selected.status === 'cancelled' ? 'var(--mid)' : 'var(--green)', border:'1px solid var(--border)', fontSize:12 }}>{selected.status === 'cancelled' ? '已取消' : '已完成'}</span>
-              : <StatusSelect status={selected.status} paymentMethod={selected.paymentMethod} fulfillmentMethod={selected.fulfillmentMethod} onChange={(status, trigger) => requestStatusChange(selected, status, trigger)} size="lg" />}
+              : <StatusSelect status={selected.status} paymentMethod={selected.paymentMethod} fulfillmentMethod={selected.fulfillmentMethod} cvsDispatch={selected.cvsDispatch} onChange={(status, trigger) => requestStatusChange(selected, status, trigger)} size="lg" />}
           </div>
 
           {selected.orderSource !== 'historical_manual' && <details key={selected.id} className="order-payment-details">
