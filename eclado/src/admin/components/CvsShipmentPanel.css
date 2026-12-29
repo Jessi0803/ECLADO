@@ -92,6 +92,8 @@
 .cvs-shipment-boxes { display: grid; gap: 8px; }
 .cvs-shipment-box h5 { margin-bottom: 6px; }
 .cvs-shipment-box button { margin-top: 8px; }
+.cvs-shipment-refresh { margin-inline-start: auto; }
+.cvs-shipment-progress { margin-bottom: 6px; }
 .cvs-shipment-tracking {
   display: grid;
   grid-template-columns: minmax(0, auto) minmax(0, 1fr);

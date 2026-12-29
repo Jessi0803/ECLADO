@@ -1201,6 +1201,7 @@ export default function Orders({ refreshVersion = 0, persistOrderPatch: persistO
           </>)}
           {CVS_PICKUP_ENABLED && selected.fulfillmentMethod === 'cvs_pickup' && (
             <CvsShipmentPanel key={selected.id} order={selected} canWrite={canWriteOrders}
+              onRefreshProgress={invalidateOrders} refreshingProgress={detailLoading}
               onShip={async () => {
                 const patch = await saveStatusChange(selected, 'shipped');
                 if (patch) {

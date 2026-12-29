@@ -303,26 +303,42 @@ input, select, textarea { font-family: var(--font); }
 }
 .order-status-history h4 { margin: 0 0 8px; font-size: 12px; font-weight: 600; overflow-wrap: anywhere; }
 .order-status-history ol { list-style: none; margin: 0; padding: 0; font-size: 11px; line-height: 1.6; }
-.order-status-history li {
+.order-status-history > ol > li {
   position: relative;
   display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 12px;
   padding: 6px 0 6px 18px;
   overflow-wrap: anywhere;
 }
-.order-status-history li:not(:last-child)::before {
+.order-status-history > ol > li:not(:last-child)::before {
   content: ''; position: absolute;
   top: calc(6px + 0.8em); bottom: calc(-6px - 0.8em); left: 3px;
   width: 1px; background: var(--border);
 }
-.order-status-history li::after {
+.order-status-history > ol > li::after {
   content: ''; position: absolute;
   top: calc(6px + 0.8em); left: 0; transform: translateY(-50%);
   width: 7px; height: 7px; border-radius: 50%; background: var(--mid);
 }
-.order-status-history li + li:last-child::after { background: var(--dark); }
-.order-status-history li + li:last-child > span { font-weight: 600; }
+.order-status-history > ol > li + li:last-child::after { background: var(--dark); }
+.order-status-history > ol > li + li:last-child > span { font-weight: 600; }
 .order-status-history-detail { color: var(--mid); font-weight: 400; }
 .order-status-history time { color: var(--mid); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.order-status-history-branches {
+  grid-column: 1 / -1;
+  margin-inline-start: 4px;
+  padding-inline-start: 12px;
+  border-inline-start: 1px solid var(--border);
+  font-size: 11px;
+}
+.order-status-history-branches details + details { margin-top: 6px; }
+.order-status-history-branches summary { cursor: pointer; font-weight: 500; }
+.order-status-history-branches li {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  column-gap: 12px;
+  padding: 2px 0 2px 12px;
+}
 .order-status-history p { margin: 8px 0 0; font-size: 11px; line-height: 1.6; color: var(--mid); }
 .order-payment-summary {
   display: flex; align-items: center; gap: 8px; list-style: none;

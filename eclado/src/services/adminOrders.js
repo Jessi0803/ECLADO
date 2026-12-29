@@ -1,6 +1,7 @@
 import { supabase } from './supabase.js';
 import { normalizeMember, normalizeOrder } from '../admin/domain/mappers.js';
 import { isHistoricalOrder, SALES_COUNTED_STATUSES } from '../domain/sales.js';
+import { CVS_PICKUP_ENABLED } from '../config/runtime.js';
 
 export const ADMIN_ORDER_PAGE_SIZE = 50;
 const MEMBER_ORDER_COUNT_PAGE_SIZE = 250;
@@ -60,10 +61,18 @@ export async function fetchAdminOrderDetail(orderId, signal, { includeDiagnostic
   if (error) throw error;
   if (!data?.order || data.order.id !== orderId || !Array.isArray(data.order.items)
     || !Array.isArray(data.order.payment_attempts)) throw new Error('Invalid order detail response');
+  let cvsPackages;
+  if (includeStatusHistory && CVS_PICKUP_ENABLED && data.order.fulfillment_method === 'cvs_pickup') {
+    let progress = supabase.rpc('get_admin_cvs_package_progress', { p_order_id: orderId });
+    if (signal) progress = progress.abortSignal(signal);
+    const result = await Promise.resolve(progress).catch(() => null);
+    cvsPackages = !result?.error && Array.isArray(result?.data) ? result.data : null;
+  }
   return {
     ...normalizeOrder(data.order), storedStatus: data.order.status,
     memberNote: data.memberNote || '', linkedMemberExists: data.linkedMemberExists === true,
     statusHistory: !historyResult?.error && Array.isArray(historyResult?.data) ? historyResult.data : null,
+    cvsPackages,
     paymentDiagnostics: !diagnosticResult?.error && Array.isArray(diagnosticResult?.data) ? diagnosticResult.data.slice(0,30) : [],
     paymentDiagnosticsStatus: !diagnosticResult?.error && Array.isArray(diagnosticResult?.data) ? 'ready' : 'unavailable',
   };

@@ -1,6 +1,7 @@
 import React, { useEffect, useId, useState } from 'react';
 import { cvsApi, manageCvsShipment, readCvsReconcileHealth, submitEcpayTestForm } from '../../services/cvsPickup.js';
 import { ECPAY_CVS_TEST_ENABLED } from '../../config/runtime.js';
+import { packageStatusLabels } from '../../domain/packageStatus.js';
 import { CVS_BOX_FEE } from '../../domain/shipping.js';
 import './CvsShipmentPanel.css';
 
@@ -11,7 +12,7 @@ const livePaymentStates = new Set(['creating', 'undelivered', 'waiting', 'unknow
 const isLivePayment = attempt => livePaymentStates.has(attempt.state);
 const formatTime = date => new Date(date).toLocaleString('zh-TW', { timeZone: 'Asia/Taipei', hour12: false });
 
-export default function CvsShipmentPanel({ order, canWrite, onShip }) {
+export default function CvsShipmentPanel({ order, canWrite, onShip, onRefreshProgress, refreshingProgress }) {
   const countId = useId();
   const [details, setDetails] = useState(null);
   const [count, setCount] = useState('1');
@@ -249,7 +250,14 @@ export default function CvsShipmentPanel({ order, canWrite, onShip }) {
       </section>
 
       <section className="cvs-shipment-section" aria-label="包裹物流">
-        <h4 className="cvs-shipment-section-heading">包裹物流</h4>
+        <div className="cvs-shipment-row cvs-shipment-section-heading">
+          <h4>包裹物流</h4>
+          {savedCount > 0 && <button className="cvs-shipment-refresh" type="button"
+            disabled={refreshingProgress || busy} onClick={onRefreshProgress}>
+            {refreshingProgress ? '正在更新貨態…' : '更新貨態'}
+          </button>}
+        </div>
+        {savedCount > 0 && order.cvsPackages === null && <p className="cvs-shipment-note" role="status">暫時無法讀取包裹貨態。</p>}
         {displayedCount === 0 && <p className="cvs-shipment-note">
           {editingTracking ? '請輸入 1 至 99 箱。' : canEditBoxes ? '請先儲存出貨箱數。' : '尚無包裹資料。'}
         </p>}
@@ -259,6 +267,7 @@ export default function CvsShipmentPanel({ order, canWrite, onShip }) {
             const boxName = `第 ${box} 箱`;
             const tracking = details.boxes[index];
             const shipment = shipments?.find(item => item.box === box);
+            const progress = order.cvsPackages?.find(item => item.box === box);
             const logisticsId = shipment?.logisticsId;
             // ECPay documents the 7-ELEVEN code as eight shipment characters followed by four verification digits.
             const validationCode = logisticsId && !isFamily && /^[A-Za-z0-9]{8}[0-9]{4}$/.test(tracking)
@@ -266,6 +275,12 @@ export default function CvsShipmentPanel({ order, canWrite, onShip }) {
             const trackingLabel = logisticsId ? (isFamily ? '全家寄貨編號' : '7-ELEVEN 交貨便代碼') : '物流單號';
             return <section key={box} aria-label={boxName} className="cvs-shipment-box">
               <h5>{boxName}</h5>
+              {progress && <dl className="cvs-shipment-tracking cvs-shipment-progress">
+                <dt>貨態</dt><dd><strong>{packageStatusLabels[progress.status] || '尚無貨態'}</strong></dd>
+                <dt>更新時間</dt><dd>{progress.updatedAt
+                  ? <time dateTime={progress.updatedAt}>{formatTime(progress.updatedAt)}</time>
+                  : '尚無紀錄'}</dd>
+              </dl>}
               {editingTracking ? (
                 <label className="cvs-shipment-tracking">
                   <span>物流單號</span>

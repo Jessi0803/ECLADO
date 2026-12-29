@@ -1,5 +1,6 @@
 import React from 'react';
 import { PAYMENT_METHODS } from '../../domain/payments.js';
+import { packageStatusLabels } from '../../domain/packageStatus.js';
 import { STATUS_MAP } from './StatusIndicators.jsx';
 
 const taipeiTime = new Intl.DateTimeFormat('zh-TW', {
@@ -15,11 +16,30 @@ function OrderTime({ value }) {
     : '尚無紀錄';
 }
 
+function PackageStatusHistory({ packages }) {
+  return <section className="order-status-history-branches" aria-label="逐箱貨態紀錄">
+    {packages.map(({ box, events }) => (
+      <details key={box} open={packages.length <= 2}>
+        <summary>第 {box} 箱貨態</summary>
+        <ol>
+          {events.map(({ status, updatedAt }) => (
+            <li key={`${updatedAt}-${status}`}>
+              <span>{packageStatusLabels[status] || status}</span>
+              <OrderTime value={updatedAt} />
+            </li>
+          ))}
+        </ol>
+      </details>
+    ))}
+  </section>;
+}
+
 export default function OrderStatusHistory({ order }) {
   const { statusHistory, createdAt, orderSource } = order;
   const statuses = statusHistory?.map(event => event.to_status) ?? [];
   const latestPaid = statuses.lastIndexOf('paid');
   const latestShipment = statuses.lastIndexOf('shipped');
+  const packageHistories = order.cvsPackages?.filter(box => box.events?.length) ?? [];
   const paidAttempt = order.paymentAttempts?.filter(attempt =>
     attempt.payment_state === 'paid' && PAYMENT_METHODS[attempt.payment_method],
   ).at(-1);
@@ -45,10 +65,12 @@ export default function OrderStatusHistory({ order }) {
                 {detail && <span className="order-status-history-detail"> · {detail}</span>}
               </span>
               <OrderTime value={event.changed_at} />
+              {index === latestShipment && packageHistories.length > 0 && <PackageStatusHistory packages={packageHistories} />}
             </li>
           );
         })}
       </ol>
+      {latestShipment < 0 && packageHistories.length > 0 && <PackageStatusHistory packages={packageHistories} />}
       {!statusHistory?.length && (
         <p>{statusHistory ? '尚無狀態變更紀錄。' : '暫時無法載入狀態變更紀錄。'}</p>
       )}
