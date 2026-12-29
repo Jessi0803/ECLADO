@@ -78,11 +78,12 @@ function rewardNoticeMessage(payload, audience) {
   lines.push('', audience === 'admin' ? '請登入管理後台處理：https://ecladotaiwan.com/admin' : 'ECLADO Taiwan');
   return { subject: `ECLADO｜${title}`, text: lines.join('\n') };
 }
-function cvsShipmentNoticeMessage(payload, storefront) {
+function cvsShipmentNoticeMessage(payload, storefront, test) {
   const carrier = { '7eleven': '7-ELEVEN', family: '全家' }[payload.carrier];
   if (!carrier) throw new Error('Unknown CVS carrier');
-  const subject = `ECLADO｜第 ${payload.box} 箱已寄出`;
+  const subject = `${test ? '【共用 TEST】' : ''}ECLADO｜第 ${payload.box} 箱已寄出`;
   const text = [
+    ...(test ? ['ECLADO 共用 TEST 驗收通知', ''] : []),
     `您的第 ${payload.box} 箱已透過 ${carrier} 寄出（共 ${payload.boxCount} 箱）。`,
     `訂單編號：${payload.orderId}`,
     `取貨門市：${payload.store}`,
@@ -104,7 +105,7 @@ async function deliverRewardNotice(job, { env = process.env, fetchImpl = fetch, 
     case 'course': message = (await import('./_course-notice-content.mjs')).courseNoticeMessage(job.payload); break;
     case 'instructor_student': message = instructorStudentNoticeMessage(job.payload, job.audience); break;
     case 'shopping_credit': message = shoppingCreditNoticeMessage(job.payload, line); break;
-    case 'cvs_shipment': message = cvsShipmentNoticeMessage(job.payload, env.COURSE_STOREFRONT_ORIGIN); break;
+    case 'cvs_shipment': message = cvsShipmentNoticeMessage(job.payload, env.COURSE_STOREFRONT_ORIGIN, env.ECLADO_ENV === 'test'); break;
     default: message = rewardNoticeMessage(job.payload, job.audience);
   }
   const linkify = job.payload.kind === 'course' && (job.payload.after_class === true || job.payload.full_message === true || job.payload.without_zoom === true || job.payload.title);

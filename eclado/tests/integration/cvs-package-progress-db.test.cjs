@@ -219,6 +219,7 @@ test('per-box progress gates pickup completion and leaves returned parcels for s
   await db.exec('alter table public.profiles add column if not exists line_user_id text');
   await db.query('update public.profiles set line_user_id=$1 where id=$2', ['U00000000000000000000000000000001', student]);
   for (let run = 0; run < 2; run++) await db.exec(read('supabase-cvs-shipment-notices-uat.sql'));
+  await db.exec(read('supabase-cvs-shipment-notice-receipts-uat.sql'));
   const queue = async () => (await db.query(`select order_id,box,channel,state,attempts,line_result
     from public.cvs_shipment_notices_test order by order_id,box`)).rows;
   const claim = () => scalar('select public.cvs_claim_shipment_notice_test() value');
@@ -253,7 +254,10 @@ test('per-box progress gates pickup completion and leaves returned parcels for s
   const retried = await claim();
   assert.equal(retried.channel, 'line');
   assert.equal(retried.key, secondNotice.key);
-  assert.equal(await finish(retried, 'accepted'), true);
+  assert.equal(await scalar('select public.cvs_finish_shipment_notice_with_receipt_test($1,$2,$3,$4) value',
+    [retried.key, retried.lease, 'accepted', 'test-provider-receipt']), true);
+  assert.equal(await scalar('select provider_request_id value from public.cvs_shipment_notices_test where message_key=$1',
+    [retried.key]), 'test-provider-receipt');
   assert.deepEqual((await queue()).map(row => [row.box,row.channel,row.state,row.line_result]),
     [[1,'email','simulated','line_rejected'],[2,'line','sent',null]]);
   assert.equal(await claim(), null);
