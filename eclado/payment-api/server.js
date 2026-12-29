@@ -1711,7 +1711,19 @@ if (process.env.CVS_PICKUP_TEST_ENABLED === 'true') {
       || !['localhost', '127.0.0.1', '[::1]', 'apisbx.sinopac.com'].includes(bankHost)) {
     throw new Error('CVS checkout requires explicitly isolated test services');
   }
+  const ecpayEnabled = process.env.ECPAY_CVS_TEST_ENABLED === 'true'
+    && supabaseUrl === 'https://qqlgqasbmbicnmvnlqbr.supabase.co'
+    && process.env.CVS_PRESCO_CALLBACK_URL === supabaseUrl + '/functions/v1/cvs-presco-callback';
+  if (ecpayEnabled) {
+    const { mountEcpayLogisticsTest } = require('./ecpay-logistics-test.cjs');
+    mountEcpayLogisticsTest(app, {
+      rpc: (name, body) => callSupabaseRpc(name, body, AbortSignal.timeout(8000)),
+      authenticate: getSupabaseAuthUser, callbackBase: process.env.CVS_PRESCO_CALLBACK_URL,
+      key: process.env.ECPAY_CVS_TEST_HASH_KEY, iv: process.env.ECPAY_CVS_TEST_HASH_IV,
+    });
+  }
   cvsRoutes = mountCvsRoutes(app, {
+    ecpayEnabled,
     rpc: (name, body) => callSupabaseRpc(name, body, AbortSignal.timeout(8000)),
     authenticate: getSupabaseAuthUser, rateLimit: enforceSharedRateLimit,
     storefrontOrigin: courseStorefrontOrigin, publicOrigin: paymentPublicUrl.href.replace(/\/$/, ''), buildCreateBody, callOrderApi,

@@ -37,7 +37,7 @@ import { beginCheckoutAttempt, checkoutErrorDetails } from '../services/checkout
 import { getCheckoutRequest, prepareCheckoutRequest, clearCheckoutRequest, isDefiniteOrderRejection } from '../services/checkoutRequest.js';
 import '../components/account/InstructorRewards.css';
 import {getMyRewardCredit} from '../services/instructorRewards.js';
-import { CVS_PICKUP_ENABLED, PAYMENT_ENABLED } from '../config/runtime.js';
+import { CVS_PICKUP_ENABLED, ECPAY_CVS_TEST_ENABLED, PAYMENT_ENABLED } from '../config/runtime.js';
 import { OFFICIAL_LINE_URL } from '../config/officialContact.json';
 import { formatShoppingCreditDate } from '../domain/shoppingCredit.js';
 import { getMyShoppingCredit } from '../services/shoppingCredit.js';
@@ -90,6 +90,8 @@ export default function CheckoutPage({ cart:storeCart, cartReady = true, checkou
   const [paymentMethod, setPaymentMethod] = useState(checkoutReplacement?.method || 'atm');
   const [fulfillmentMethod, setFulfillmentMethod] = useState(FULFILLMENT_DELIVERY);
   const [cvsSelection, setCvsSelection] = useState(null);
+  const [cvsCarrier, setCvsCarrier] = useState('7eleven');
+  const cvsLabel = cvsCarrier === 'family' ? '全家超商取貨' : '7-ELEVEN 超商取貨';
   const [cvsError, setCvsError] = useState('');
   const cvsAvailable = CVS_PICKUP_ENABLED && !checkoutReplacement;
   const cvsAcceptance = cvsAvailable && fulfillmentMethod === FULFILLMENT_CVS_PICKUP
@@ -696,7 +698,7 @@ export default function CheckoutPage({ cart:storeCart, cartReady = true, checkou
     if (fulfillmentMethod === FULFILLMENT_CVS_PICKUP
       && (!cvsSelection?.token || Date.parse(cvsSelection.expiresAt) <= Date.now())) {
       setCvsSelection(null);
-      setCvsError('請選擇有效的 7-ELEVEN 取貨門市。');
+      setCvsError('請選擇有效的超商取貨門市。');
       setStep(1);
       return;
     }
@@ -974,7 +976,7 @@ export default function CheckoutPage({ cart:storeCart, cartReady = true, checkou
                   ['聯絡人', form.name], ['手機', form.phone],
                   ...((paymentSummary?.fulfillmentMethod || fulfillmentMethod) === FULFILLMENT_DELIVERY ? [['地址', form.city + form.district + form.address]] : []),
                   ['取貨方式', (paymentSummary?.fulfillmentMethod || fulfillmentMethod) === FULFILLMENT_ONSITE_PICKUP ? '現場自取（客訂商品）'
-                    : (paymentSummary?.fulfillmentMethod || fulfillmentMethod) === FULFILLMENT_CVS_PICKUP ? '7-ELEVEN 超商取貨' : '宅配到府（順豐物流）'],
+                    : (paymentSummary?.fulfillmentMethod || fulfillmentMethod) === FULFILLMENT_CVS_PICKUP ? cvsLabel : '宅配到府（順豐物流）'],
                   ...(summaryStore && (paymentSummary?.fulfillmentMethod || fulfillmentMethod) === FULFILLMENT_CVS_PICKUP
                     ? [['取貨門市', `${summaryStore.name}（${summaryStore.code}） ${summaryStore.address}`]] : []),
                 ].map(([k, v]) => (
@@ -1009,6 +1011,7 @@ export default function CheckoutPage({ cart:storeCart, cartReady = true, checkou
             summary={paymentSummary || checkoutSummary}
             user={user}
             fulfillmentMethod={paymentSummary?.fulfillmentMethod || fulfillmentMethod}
+            cvsLabel={cvsLabel}
           />
         </div>
       </div>
@@ -1038,6 +1041,7 @@ export default function CheckoutPage({ cart:storeCart, cartReady = true, checkou
                 summary={paymentSummary || checkoutSummary}
                 user={user}
                 fulfillmentMethod={paymentSummary?.fulfillmentMethod || fulfillmentMethod}
+                cvsLabel={cvsLabel}
               />
               {!checkoutReplacement && !recoveringCheckoutPayment && <ProductRecommendations sources={cart} products={products} cart={cart} user={user} compact
                 disabled={submitting || couponState.loading}
@@ -1056,12 +1060,19 @@ export default function CheckoutPage({ cart:storeCart, cartReady = true, checkou
                     <div style={{ display:'grid', gridTemplateColumns: canPickup && !isMobile ? '1fr 1fr' : '1fr', gap:12 }}>
                       {[
                         [FULFILLMENT_DELIVERY, '宅配到府', shippingGroup?.id ? '順豐物流 · 合併出貨免收運費' : '順豐物流 · ' + (deliveryShipping === 0 ? '免運' : `NT$ ${deliveryShipping}`)],
-                        ...(cvsAvailable ? [[FULFILLMENT_CVS_PICKUP, '7-ELEVEN 超商取貨', '首箱按訂單免運資格計費 · 第二箱起每箱 NT$60']] : []),
+                        ...(cvsAvailable ? [[FULFILLMENT_CVS_PICKUP, '7-ELEVEN 超商取貨', '首箱按訂單免運資格計費 · 第二箱起每箱 NT$60', '7eleven']] : []),
+                        ...(cvsAvailable && ECPAY_CVS_TEST_ENABLED ? [[FULFILLMENT_CVS_PICKUP, '全家超商取貨', '首箱按訂單免運資格計費 · 第二箱起每箱 NT$60', 'family']] : []),
                         ...(canPickup ? [[FULFILLMENT_ONSITE_PICKUP, '現場自取', '客訂商品現場取貨 · 免運']] : []),
-                      ].map(([value, label, description]) => {
-                        const active = fulfillmentMethod === value;
+                      ].map(([value, label, description, carrier]) => {
+                        const active = fulfillmentMethod === value && (!carrier || cvsCarrier === carrier);
                         return (
-                          <button key={value} type="button" onClick={() => setFulfillmentMethod(value)}
+                          <button key={carrier || value} type="button" onClick={() => {
+                            if (carrier && carrier !== cvsCarrier) {
+                              setCvsCarrier(carrier);
+                              selectCvsStore(null);
+                            }
+                            setFulfillmentMethod(value);
+                          }}
                             style={{ background:active ? 'var(--off-white)' : 'var(--white)', border:active ? '2px solid var(--black)' : '1px solid var(--light)', padding:'16px 18px', display:'flex', alignItems:'center', gap:14, textAlign:'left', cursor:'pointer', fontFamily:'var(--font-body)' }}>
                             <span style={{ width:18, height:18, borderRadius:'50%', border:active ? '2px solid var(--black)' : '2px solid var(--mid)', display:'flex', alignItems:'center', justifyContent:'center', flexShrink:0 }}>
                               {active && <span style={{ width:8, height:8, borderRadius:'50%', background:'var(--black)' }} />}
@@ -1075,7 +1086,7 @@ export default function CheckoutPage({ cart:storeCart, cartReady = true, checkou
 
                   {cvsAvailable && fulfillmentMethod === FULFILLMENT_CVS_PICKUP && (
                     <div>
-                      <CvsStorePicker member={Boolean(user?.uid)} selection={cvsSelection} onChange={selectCvsStore} />
+                      <CvsStorePicker key={cvsCarrier} carrier={cvsCarrier} member={Boolean(user?.uid)} selection={cvsSelection} onChange={selectCvsStore} />
                       {cvsError && <p className="payment-method-description" role="alert">{cvsError}</p>}
                     </div>
                   )}
@@ -1177,7 +1188,7 @@ export default function CheckoutPage({ cart:storeCart, cartReady = true, checkou
                         ['收件人', form.name], ['手機', form.phone], ['Email', form.email],
                         ...(fulfillmentMethod === FULFILLMENT_DELIVERY ? [['地址', form.city + form.district + form.address]] : []),
                         ['取貨方式', fulfillmentMethod === FULFILLMENT_ONSITE_PICKUP ? '現場自取（客訂商品）'
-                          : fulfillmentMethod === FULFILLMENT_CVS_PICKUP ? '7-ELEVEN 超商取貨' : '宅配到府（順豐物流）'],
+                          : fulfillmentMethod === FULFILLMENT_CVS_PICKUP ? cvsLabel : '宅配到府（順豐物流）'],
                         ...(fulfillmentMethod === FULFILLMENT_CVS_PICKUP && cvsSelection?.store
                           ? [['取貨門市', `${cvsSelection.store.name}（${cvsSelection.store.code}） ${cvsSelection.store.address}`]] : []),
                       ].map(([k, v]) => (

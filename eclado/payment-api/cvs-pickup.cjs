@@ -9,10 +9,11 @@ const bankOrderKey = provider => ({ p_provider_order_no: provider });
 const liveLink = attempt => Date.parse(attempt?.expires_at) > Date.now();
 
 function mountCvsRoutes(app, {
-  rpc, authenticate, rateLimit, storefrontOrigin, publicOrigin, prescoCallbackBase, buildCreateBody, callOrderApi, requireCreatedPayment,
+  rpc, authenticate, rateLimit, storefrontOrigin, publicOrigin, prescoCallbackBase, ecpayEnabled, buildCreateBody, callOrderApi, requireCreatedPayment,
   formatSinopacDeadline, requireBankPaymentAmount, queryOrder, requireBankOrder, bankQueryFoundNoOrder,
   validCleanup, shopNo, terminal, allowWallets = false,
 }) {
+  const { base, merchant, carriers } = require('./ecpay-logistics-test.cjs');
   const allowedMethods = allowWallets ? ['atm', 'card', 'apple', 'google'] : ['atm', 'card'];
 
   async function storeAccess(action, { token = null, callback = null, owner = null, store = null } = {}) {
@@ -32,10 +33,22 @@ function mountCvsRoutes(app, {
   app.post('/api/cvs-pickup/start', async (req, res) => {
     res.set('Cache-Control', 'no-store');
     if (!await rateLimit(req, res, 'cvs-map-start', 30, 600)) return;
-    if (req.body?.carrier !== '7eleven') return fail(res, '目前僅開放 7-ELEVEN 選店。', 400);
+    const { carrier, device } = req.body || {};
+    if (carrier !== '7eleven' && !(ecpayEnabled && carrier === 'family')) {
+      return fail(res, '請選擇有效的超商。', 400);
+    }
     try {
       const token = secret();
       const callback = secret();
+      if (ecpayEnabled) {
+        await storeAccess('start', { token, callback, owner: await owner(req), store: { carrier, provider: 'ecpay' } });
+        return res.json({ token, postMap: { action: base + '/Express/map', fields: {
+          MerchantID: merchant, LogisticsType: 'CVS',
+          LogisticsSubType: carrier === 'family' ? carriers.family : carriers.seven, IsCollection: 'N',
+          Device: device === 'mobile' ? '1' : '0',
+          ServerReplyURL: prescoCallbackBase + '/ecpay/' + callback,
+        } } });
+      }
       await storeAccess('start', { token, callback, owner: await owner(req) });
       const map = new URL('https://emap.presco.com.tw/c2cemap.ashx');
       map.searchParams.set('servicetype', '1');

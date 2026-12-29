@@ -9,7 +9,7 @@ function reply(status: number, message: string): Response {
   });
 }
 
-async function readPrescoForm(request: Request): Promise<URLSearchParams> {
+async function readCallbackForm(request: Request): Promise<URLSearchParams> {
   const reader = request.body?.getReader();
   if (!reader) throw new Error('Missing form body');
   const decoder = new TextDecoder('utf-8', { fatal: true });
@@ -29,9 +29,15 @@ async function readPrescoForm(request: Request): Promise<URLSearchParams> {
 }
 
 export async function handlePrescoCallback(request: Request, database: string, serviceKey: string): Promise<Response> {
-  const token = /\/cvs-presco-callback\/([a-f0-9]{64})$/.exec(new URL(request.url).pathname)?.[1];
+  const pathname = new URL(request.url).pathname;
+  const matched = /\/cvs-presco-callback\/(ecpay\/)?([a-f0-9]{64})$/.exec(pathname);
+  const ecpay = Boolean(matched?.[1]);
+  const token = matched?.[2];
   if (request.method !== 'POST' || !token) return reply(404, '找不到選店回傳端點。');
-  if (!prescoOrigins.has(request.headers.get('Origin') || '')) return reply(403, '無法確認門市資料來源。');
+  const origin = request.headers.get('Origin') || '';
+  if (ecpay ? origin !== 'https://logistics-stage.ecpay.com.tw' : !prescoOrigins.has(origin)) {
+    return reply(403, '無法確認門市資料來源。');
+  }
   const contentType = request.headers.get('Content-Type')?.split(';')[0].trim().toLowerCase();
   if (contentType !== 'application/x-www-form-urlencoded') return reply(415, '無法讀取門市資料。');
   if (database !== testDatabase || !serviceKey) return reply(503, '選店測試服務尚未就緒。');
@@ -39,12 +45,18 @@ export async function handlePrescoCallback(request: Request, database: string, s
   const invalidStore = '門市資料不完整，請回結帳頁重新選店。';
   let form: URLSearchParams;
   try {
-    form = await readPrescoForm(request);
+    form = await readCallbackForm(request);
   } catch {
     return reply(400, invalidStore);
   }
-  const [code, name, address] = ['storeid', 'storename', 'storeaddress'].map(key =>
-    form.getAll(key).length === 1 ? form.get(key)!.trim() : '');
+  const field = (key: string) => form.getAll(key).length === 1 ? form.get(key)!.trim() : '';
+  const subtype = field('LogisticsSubType');
+  if (ecpay && (field('MerchantID') !== '2000933' || !['FAMIC2C', 'UNIMARTC2C'].includes(subtype))) {
+    return reply(400, invalidStore);
+  }
+  const carrier = ecpay && subtype === 'FAMIC2C' ? 'family' : '7eleven';
+  const [code, name, address] = (ecpay ? ['CVSStoreID', 'CVSStoreName', 'CVSAddress']
+    : ['storeid', 'storename', 'storeaddress']).map(field);
   if (!/^[0-9]{6}$/.test(code) || !name || name.length > 100 || !address || address.length > 250
       || [name, address].some(value => /[\x00-\x1f\x7f\uFFFD]/.test(value))) return reply(400, invalidStore);
 
@@ -52,7 +64,7 @@ export async function handlePrescoCallback(request: Request, database: string, s
     const result = await fetch(`${database}/rest/v1/rpc/cvs_map_selection`, {
       method: 'POST',
       headers: { apikey: serviceKey, Authorization: `Bearer ${serviceKey}`, 'Content-Type': 'application/json' },
-      body: JSON.stringify({ p_action: 'callback', p_token: null, p_callback: token, p_owner: null, p_store: { code, name, address } }),
+      body: JSON.stringify({ p_action: 'callback', p_token: null, p_callback: token, p_owner: null, p_store: { code, name, address, provider: ecpay ? 'ecpay' : 'presco', carrier } }),
       signal: AbortSignal.timeout(8000),
     });
     if (result.ok) {

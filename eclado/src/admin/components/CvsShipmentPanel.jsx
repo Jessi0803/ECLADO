@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from 'react';
-import { manageCvsShipment, readCvsReconcileHealth } from '../../services/cvsPickup.js';
+import { cvsApi, manageCvsShipment, readCvsReconcileHealth, submitEcpayTestForm } from '../../services/cvsPickup.js';
+import { ECPAY_CVS_TEST_ENABLED } from '../../config/runtime.js';
 
 const paymentStates = { open: '待補款', paid: '已補款', revoked: '已撤銷', expired: '已過期' };
 const receiptLabels = { late: '晚到款', duplicate: '重複收款' };
@@ -19,7 +20,10 @@ export default function CvsShipmentPanel({ order, canWrite, onShip }) {
   const [notice, setNotice] = useState('');
   const [health, setHealth] = useState(undefined);
   const [healthVersion, setHealthVersion] = useState(0);
+  const [shipments, setShipments] = useState([]);
+  const ecpay = ECPAY_CVS_TEST_ENABLED && details?.store.provider === 'ecpay';
   const editable = canWrite && ['paid', 'preparing'].includes(order.status);
+  const label = details?.store.carrier === 'family' ? '全家' : '7-ELEVEN';
 
   function apply(result) {
     setDetails(result);
@@ -33,6 +37,15 @@ export default function CvsShipmentPanel({ order, canWrite, onShip }) {
       .catch(failure => { if (active) setError(failure.message); });
     return () => { active = false; };
   }, [order.id]);
+
+  useEffect(() => {
+    if (!ecpay) return;
+    let active = true;
+    cvsApi('cvs-pickup/ecpay-shipment', { orderId: order.id, action: 'view' }, { member: true })
+      .then(result => { if (active) setShipments(result.shipments); })
+      .catch(failure => { if (active) setError(failure.message); });
+    return () => { active = false; };
+  }, [ecpay, order.id]);
 
   useEffect(() => {
     let active = true;
@@ -84,8 +97,34 @@ export default function CvsShipmentPanel({ order, canWrite, onShip }) {
     }
   }
 
-  return <section aria-label="7-ELEVEN 出貨與補運費" style={{ border: '1px solid var(--border)', padding: 12, marginBottom: 20, fontSize: 12 }}>
-    <h3 style={{ fontSize: 12, color: 'var(--dark)', margin: '0 0 10px' }}>7-ELEVEN 出貨與補運費</h3>
+  async function runEcpay(action, box) {
+    const popup = action === 'print' ? window.open('about:blank', '_blank') : null;
+    if (action === 'print' && !popup) {
+      setError('請允許開啟新分頁以列印寄件標籤。');
+      return;
+    }
+    if (popup) popup.opener = null;
+    setBusy(true);
+    setError('');
+    setNotice('');
+    try {
+      const result = await cvsApi('cvs-pickup/ecpay-shipment', { orderId: order.id, action, box }, { member: true });
+      if (popup) submitEcpayTestForm(popup, result);
+      else {
+        setShipments(current => [...current.filter(item => item.box !== box), result.shipment]);
+        apply(await manageCvsShipment(order.id));
+        setNotice('已建立綠界測試物流單。');
+      }
+    } catch (failure) {
+      popup?.close();
+      setError(failure.message);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return <section aria-label={label + ' 出貨與補運費'} style={{ border: '1px solid var(--border)', padding: 12, marginBottom: 20, fontSize: 12 }}>
+    <h3 style={{ fontSize: 12, color: 'var(--dark)', margin: '0 0 10px' }}>{label} 出貨與補運費</h3>
     {reconciliationAlert && <p role="alert" style={{ color: 'var(--red)' }}>{reconciliationAlert}</p>}
     {health?.lastFinishedAt && <p style={{ color: 'var(--mid)' }}>最近一輪查單　{formatTime(health.lastFinishedAt)}</p>}
     {health === null && <p style={{ color: 'var(--mid)' }}>查單排程尚無執行紀錄。</p>}
@@ -107,6 +146,17 @@ export default function CvsShipmentPanel({ order, canWrite, onShip }) {
           }} />
         </label>)}
       </> : <ul>{details.boxes.map((tracking, index) => <li key={index}>第 {index + 1} 箱　{tracking || '尚無單號'}</li>)}</ul>}
+      {ecpay && details.boxes.map((tracking, index) => {
+        const box = index + 1;
+        const shipment = shipments.find(item => item.box === box);
+        return <div key={box} style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap', marginTop: 6 }}>
+          <span>第 {box} 箱 {shipment?.logisticsId ? '綠界物流編號 ' + shipment.logisticsId : ''}</span>
+          {shipment?.logisticsId
+            ? <button style={actionButton} type="button" disabled={busy} onClick={() => runEcpay('print', box)}>列印測試標籤</button>
+            : editable && <button style={actionButton} type="button" disabled={busy || dirty || details.balance > 0 || Boolean(tracking) && !shipment}
+              onClick={() => runEcpay('create', box)}>{shipment ? '查詢測試物流單' : '建立綠界測試物流單'}</button>}
+        </div>;
+      })}
       {editable && details.balance > 0 && hasLivePayment && (
         <p style={{ color: 'var(--mid)' }}>舊付款單尚待銀行確認，請先查詢補款狀態。</p>
       )}

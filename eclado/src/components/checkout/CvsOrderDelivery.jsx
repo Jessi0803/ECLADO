@@ -15,7 +15,7 @@ export default function CvsOrderDelivery({ orderId, shipment, status }) {
 
   const delivery = shipment || memberShipment;
   return <div style={{ fontSize: 12, color: 'var(--dark)', lineHeight: 1.7 }}>
-    <strong>7-ELEVEN 超商取貨</strong>
+    <strong>{delivery?.store?.carrier === 'family' ? '全家' : '7-ELEVEN'} 超商取貨</strong>
     {delivery?.store && <p>{delivery.store.name}（{delivery.store.code}）<br />{delivery.store.address}</p>}
     {delivery?.balance > 0 && ['paid', 'preparing'].includes(status)
       && <p>待補運費 NT$ {delivery.balance}，請使用客服提供的補款連結。</p>}

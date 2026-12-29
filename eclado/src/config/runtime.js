@@ -28,6 +28,7 @@ export const PAYMENT_ENABLED = payment.mode !== 'disabled';
 export const PAYMENT_API_URL = payment.apiUrl;
 export const CVS_PICKUP_ENABLED = ['test', 'preview'].includes(environment) && payment.mode === 'mock'
   && import.meta.env.VITE_CVS_PICKUP_ENABLED === 'true';
+export const ECPAY_CVS_TEST_ENABLED = CVS_PICKUP_ENABLED && import.meta.env.VITE_ECPAY_CVS_TEST_ENABLED === 'true';
 export const PAYMENT_NOTIFY_URL = payment.notifyUrl;
 export const LINE_LOGIN_ENABLED = String(import.meta.env.VITE_LINE_LOGIN_ENABLED ?? (isProduction ? 'true' : 'false')).trim().toLowerCase() === 'true';
 export const COURSE_COUPONS_ENABLED = String(import.meta.env.VITE_COURSE_COUPONS_ENABLED || 'false').trim().toLowerCase() === 'true';

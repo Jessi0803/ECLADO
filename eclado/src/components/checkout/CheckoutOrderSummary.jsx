@@ -31,7 +31,7 @@ const shippingLabels = {
   cvs_pickup: '7-ELEVEN 超商取貨',
 };
 
-export default function CheckoutOrderSummary({ items, summary, user, fulfillmentMethod = 'delivery', products = [], pricingNotice = '' }) {
+export default function CheckoutOrderSummary({ items, summary, user, fulfillmentMethod = 'delivery', cvsLabel, products = [], pricingNotice = '' }) {
   const showFulfillment = useFulfillmentDisplay();
   const hasPreorderItem = items.some(item => !item.is_gift && item.line_type !== 'gift' && getSummaryFulfillment(item).type === 'preorder');
 
@@ -97,7 +97,7 @@ export default function CheckoutOrderSummary({ items, summary, user, fulfillment
         </div>
       )}
       <div style={{ display:'flex', justifyContent:'space-between', fontSize:13, color:'var(--dark)', marginBottom:14, alignItems:'center' }}>
-        <span>運費 <span style={{ fontSize:10, color:'var(--dark)' }}>（{shippingLabels[fulfillmentMethod] ?? '宅配到府'}）</span></span>
+        <span>運費 <span style={{ fontSize:10, color:'var(--dark)' }}>（{(fulfillmentMethod === 'cvs_pickup' && cvsLabel) || shippingLabels[fulfillmentMethod] || '宅配到府'}）</span></span>
         <span style={{ fontFamily:'var(--font-display)' }}>{summary.shipping === 0 ? <span style={{ color:'var(--accent)', fontFamily:'var(--font-body)' }}>{summary.isAdditionalOrder && !summary.shippingGroup?.free_shipping ? '合併出貨免收' : '免運'}</span> : `NT$ ${summary.shipping}`}</span>
       </div>
       {Number(summary.shoppingCreditAmount || 0) > 0 && (

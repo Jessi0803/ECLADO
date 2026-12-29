@@ -7,7 +7,7 @@ const sandboxBank = 'https://apisbx.sinopac.com/funBIZ-Sbx/QPay.WebAPI/api';
 const previewHost = 'eclado-git-codex-cvs-pickup-uat-eclado-s-projects.vercel.app';
 const routePrefix = '/__cvs-test/';
 const endpoints = new Set([
-  'api/cvs-pickup/start', 'api/cvs-pickup/result',
+  'api/cvs-pickup/start', 'api/cvs-pickup/result', 'api/cvs-pickup/ecpay-shipment',
   'api/shipping-payment/start', 'api/shipping-payment/status', 'api/shipping-payment/reconcile',
   'api/sinopac/create-payment', 'api/sinopac/query-payment', 'api/sinopac/retry-payment', 'api/sinopac/notify',
   'api/orders/guest-lookup', 'api/orders/guest-details', 'api/orders/payment-instructions',

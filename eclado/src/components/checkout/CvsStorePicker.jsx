@@ -1,7 +1,8 @@
 import React, { useEffect, useState } from 'react';
-import { cvsApi } from '../../services/cvsPickup.js';
+import { cvsApi, submitEcpayTestForm } from '../../services/cvsPickup.js';
 
-export default function CvsStorePicker({ selection, onChange, member }) {
+export default function CvsStorePicker({ selection, onChange, member, carrier = '7eleven' }) {
+  const label = carrier === 'family' ? '全家' : '7-ELEVEN';
   const [pending, setPending] = useState(null);
   const [starting, setStarting] = useState(false);
   const [error, setError] = useState('');
@@ -40,15 +41,17 @@ export default function CvsStorePicker({ selection, onChange, member }) {
       return;
     }
     mapWindow.opener = null;
-    mapWindow.document.title = '7-ELEVEN 電子地圖';
-    mapWindow.document.body.textContent = '正在開啟 7-ELEVEN 電子地圖…';
+    mapWindow.document.title = label + ' 電子地圖';
+    mapWindow.document.body.textContent = '正在開啟 ' + label + ' 電子地圖…';
     setStarting(true);
     setError('');
     setPending(null);
     try {
-      const result = await cvsApi('cvs-pickup/start', { carrier: '7eleven' }, { member });
+      const device = /Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent) ? 'mobile' : 'desktop';
+      const result = await cvsApi('cvs-pickup/start', { carrier, device }, { member });
       if (mapWindow.closed) return;
-      mapWindow.location.replace(result.map);
+      if (result.postMap) submitEcpayTestForm(mapWindow, result.postMap);
+      else mapWindow.location.replace(result.map);
       setPending({ token: result.token });
     } catch (failure) {
       mapWindow.close();
@@ -58,7 +61,7 @@ export default function CvsStorePicker({ selection, onChange, member }) {
     }
   }
 
-  return <section aria-label="7-ELEVEN 取貨門市">
+  return <section aria-label={label + ' 取貨門市'}>
     <p className="payment-method-description">超商取貨運費以單箱 NT$60 計算。若商品因體積或重量限制需分箱寄送，每增加一箱將另收 NT$60 運費，出貨前將另行通知補繳。</p>
     <p className="payment-method-description">符合免運資格時，首箱免運。</p>
     <button type="button" className="payment-method-option" style={{ marginTop: 10 }} onClick={prepareMap} disabled={starting}>

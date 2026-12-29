@@ -38,3 +38,21 @@ export async function readCvsReconcileHealth() {
   if (error) throw error;
   return data;
 }
+
+export function submitEcpayTestForm(target, { action, fields }) {
+  const allowed = ['map', 'PrintFAMIC2COrderInfo', 'PrintUniMartC2COrderInfo']
+    .some(path => action === 'https://logistics-stage.ecpay.com.tw/Express/' + path);
+  if (!allowed) throw new Error('無效的綠界測試網址。');
+  const form = target.document.createElement('form');
+  form.action = action;
+  form.method = 'POST';
+  for (const [name, value] of Object.entries(fields)) {
+    const field = target.document.createElement('input');
+    field.type = 'hidden';
+    field.name = name;
+    field.value = value;
+    form.append(field);
+  }
+  target.document.body.append(form);
+  form.submit();
+}
