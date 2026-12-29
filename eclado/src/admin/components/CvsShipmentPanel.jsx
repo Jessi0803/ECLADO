@@ -142,8 +142,16 @@ export default function CvsShipmentPanel({ order, canWrite, onShip }) {
       <p>尚需補款　NT$ {details.balance}</p>
       {details.adjustment && <p>{paymentStates[details.adjustment.state]} · NT$ {details.adjustment.amount} ·
         到期 {formatTime(details.adjustment.expiresAt)}</p>}
-      {canEditBoxes && <label style={{ display: 'block', margin: '10px 0' }}>出貨箱數 <input style={{ ...control, width: 74, marginLeft: 6 }}
-        type="number" min="1" max="99" value={count} onChange={event => setCount(event.target.value)} /></label>}
+      {canEditBoxes && <div style={{ display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: 8, margin: '10px 0' }}>
+        <label style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+          出貨箱數
+          <input style={{ ...control, width: 74 }} type="number" min="1" max="99"
+            value={count} onChange={event => setCount(event.target.value)} />
+        </label>
+        {ecpay && <button style={{ ...control, borderColor: 'var(--dark)', background: 'var(--dark)', color: 'var(--white)',
+          fontFamily: 'inherit', cursor: busy || !validCount ? 'not-allowed' : 'pointer', opacity: busy || !validCount ? 0.5 : 1 }}
+          type="button" disabled={busy || !validCount} onClick={() => run('save')}>儲存箱數</button>}
+      </div>}
       {!ecpay && (canEditBoxes
         ? validCount && Array.from({ length: Number(count) }, (_, index) => <label key={index}
           style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 6 }}>
@@ -179,11 +187,11 @@ export default function CvsShipmentPanel({ order, canWrite, onShip }) {
         </section>;
       })}
       {editable && details.balance > 0 && hasLivePayment && (
-        <p style={{ color: 'var(--mid)' }}>舊付款單尚待銀行確認，請先查詢補款狀態。</p>
+        <p style={{ color: 'var(--mid)' }}>舊付款單尚待銀行確認。查核完成前暫停開新連結，補款入帳後即可建單及出貨。</p>
       )}
       <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginTop: 10 }}>
-        {canEditBoxes && <button style={actionButton} type="button" disabled={busy || !validCount}
-          onClick={() => run('save')}>{ecpay ? '儲存箱數' : '儲存箱數與單號'}</button>}
+        {canEditBoxes && !ecpay && <button style={actionButton} type="button" disabled={busy || !validCount}
+          onClick={() => run('save')}>儲存箱數與單號</button>}
         {editable && details.balance > 0 && <button style={actionButton} type="button" disabled={busy || dirty || hasLivePayment} onClick={() => {
           if (details.adjustment?.state !== 'open' || window.confirm('建立新連結將撤銷原連結。確定繼續嗎？')) void run('issue');
         }}>建立 48 小時補款連結</button>}

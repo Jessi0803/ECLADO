@@ -77,7 +77,9 @@ export default function ShippingPaymentPage() {
       <p>補款金額　NT$ {details.amount.toLocaleString('zh-TW')}</p>
       <p>付款期限　{new Date(details.expiresAt).toLocaleString('zh-TW', { timeZone: 'Asia/Taipei', hour12: false })}</p>
       {!open && <p role="status" className="assisted-payment-hint">{states[details.state]}</p>}
-      {open && !attempt && <PaymentMethodOptions value={method} onChange={setMethod} disabled={busy} allowedMethods={allowedMethods} />}
+      {open && !attempt && <div className="assisted-payment-methods">
+        <PaymentMethodOptions value={method} onChange={setMethod} disabled={busy} allowedMethods={allowedMethods} />
+      </div>}
       {open && attempt && <div className="assisted-payment-hint">
         <p>付款方式　{PAYMENT_METHODS[attempt.method]?.label}</p>
         {!instructions && <p role="status">{attempt.state === 'review'

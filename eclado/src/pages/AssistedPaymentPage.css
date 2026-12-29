@@ -17,6 +17,7 @@
 .assisted-payment-total span:last-child { font-family:var(--font-display); font-size:18px; }
 .assisted-payment-atm { padding:20px; background:var(--off-white); margin-top:20px; }
 .assisted-payment-account { font-size:18px; overflow-wrap:anywhere; }
+.assisted-payment-methods { margin-top:20px; }
 .assisted-payment-actions { display:flex; flex-wrap:wrap; gap:12px; margin-top:6px; }
 .assisted-payment-instructions .assisted-payment-actions { margin-top:20px; }
 .assisted-payment-button, .assisted-payment-button:visited { display:inline-flex; justify-content:center; align-items:center; background:transparent; color:var(--black); border:1px solid var(--black); padding:12px 22px; font-family:var(--font-body); font-size:12px; font-weight:400; letter-spacing:.08em; line-height:1.6; text-decoration:none; cursor:pointer; }
