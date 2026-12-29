@@ -21,8 +21,8 @@ export default function HomepageNoticeDialog({ slides, initialIndex = 0, onDismi
   const [activeIndex, setActiveIndex] = useState(initialIndex);
   const [displayIndex, setDisplayIndex] = useState(initialIndex);
   const { imageUrl, title, content, button_text: buttonText, button_href: buttonHref } = slides[displayIndex];
-  const destination = normalizeHomepageNoticeHref(buttonHref) || PAGE_PATHS.shop;
   const count = slides.length;
+  const Action = onShop ? 'a' : 'button';
 
   useLayoutEffect(() => {
     const node = dialog.current;
@@ -173,10 +173,17 @@ export default function HomepageNoticeDialog({ slides, initialIndex = 0, onDismi
   }
 
   function followShopLink(event) {
-    if (destination !== PAGE_PATHS.shop || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+    if (event.currentTarget.getAttribute('href') !== PAGE_PATHS.shop || event.button !== 0
+      || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
     event.preventDefault();
     dialog.current.close();
     onShop();
+  }
+
+  function actionProps(href) {
+    return onShop
+      ? { href: normalizeHomepageNoticeHref(href) || PAGE_PATHS.shop, onClick: followShopLink }
+      : { type: 'button', onClick: () => dialog.current.close() };
   }
 
   return (
@@ -187,9 +194,9 @@ export default function HomepageNoticeDialog({ slides, initialIndex = 0, onDismi
 
       <div className={`homepage-notice__media${imageUrl ? '' : ' homepage-notice__media--text-only'}`}>
         <div ref={track} className="homepage-notice__track" tabIndex={-1} aria-hidden={!imageUrl}>
-          {slides.map((slide, index) => (
-            <div key={index} className="homepage-notice__slide" aria-hidden={index !== activeIndex}>
-              {slide.imageUrl && <img src={slide.imageUrl} alt={`通知圖片 ${index + 1}`} decoding="async"
+          {slides.map((slide, index) => {
+            const image = slide.imageUrl && (
+              <img src={slide.imageUrl} alt={`通知圖片 ${index + 1}`} decoding="async"
                 loading={index === initialIndex ? undefined : 'lazy'} draggable={false}
                 onLoad={count === 1 ? event => {
                   const { naturalWidth, naturalHeight } = event.currentTarget;
@@ -197,9 +204,17 @@ export default function HomepageNoticeDialog({ slides, initialIndex = 0, onDismi
                     event.currentTarget.closest('.homepage-notice__media')
                       .style.setProperty('--notice-image-ratio', naturalHeight / naturalWidth);
                   }
-                } : undefined} />}
-            </div>
-          ))}
+                } : undefined} />
+            );
+            return (
+              <div key={index} className="homepage-notice__slide" aria-hidden={index !== activeIndex}>
+                {image && !slide.button_text ? (
+                  <Action {...actionProps(slide.button_href)} className="homepage-notice__image-action"
+                    tabIndex={index === activeIndex ? undefined : -1} draggable={false}>{image}</Action>
+                ) : image}
+              </div>
+            );
+          })}
         </div>
         {count > 1 && (
           <div className="homepage-notice__pages" role="group" aria-label="切換通知組別">
@@ -217,10 +232,7 @@ export default function HomepageNoticeDialog({ slides, initialIndex = 0, onDismi
           onTouchEnd={swipeCopy} onTouchCancel={() => { copyTouch.current = null; }} onWheel={scrollCopy}>
           {title && <h2 id={headingId}>{title}</h2>}
           {content && <p>{content}</p>}
-          {buttonText && (onShop
-            ? <a className="homepage-notice__action" href={destination} onClick={followShopLink}>{buttonText}</a>
-            : <button type="button" className="homepage-notice__action"
-                onClick={() => dialog.current.close()}>{buttonText}</button>)}
+          {buttonText && <Action {...actionProps(buttonHref)} className="homepage-notice__action">{buttonText}</Action>}
         </div>
       )}
     </dialog>

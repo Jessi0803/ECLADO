@@ -97,6 +97,18 @@ html:has(.homepage-notice[open]) { overflow: hidden; }
   scroll-snap-stop: always;
 }
 
+.homepage-notice__image-action {
+  display: block;
+  width: 100%;
+  height: 100%;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  cursor: pointer;
+}
+
+.homepage-notice .homepage-notice__image-action:focus-visible { outline-offset: -2px; }
+
 .homepage-notice__media img {
   display: block;
   width: 100%;

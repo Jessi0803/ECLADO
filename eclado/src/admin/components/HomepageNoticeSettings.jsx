@@ -171,7 +171,7 @@ export default function HomepageNoticeSettings() {
     const invalidLinkIndex = slides.findIndex(slide => slide.button_href === null);
     if (invalidLinkIndex !== -1) {
       setActiveId(slides[invalidLinkIndex].id);
-      setError(`第 ${invalidLinkIndex + 1} 組的按鈕連結請使用本站網址，或以「/」開頭的站內路徑。`);
+      setError(`第 ${invalidLinkIndex + 1} 組的通知連結請使用本站網址，或以「/」開頭的站內路徑。`);
       return;
     }
     setWorking('saving');
@@ -265,13 +265,13 @@ export default function HomepageNoticeSettings() {
                   </div>
                 );
               })}
-              <label htmlFor="homepage-notice-button-href" style={labelStyle}>按鈕連結（選填）</label>
+              <label htmlFor="homepage-notice-button-href" style={labelStyle}>通知連結（選填）</label>
               <input id="homepage-notice-button-href" value={activeSlide.button_href} maxLength={HOMEPAGE_NOTICE_LINK_MAX_LENGTH}
                 onChange={event => updateSlide(activeId, { button_href: event.target.value })}
                 placeholder="/shop" autoComplete="off" spellCheck={false} style={inputStyle}
                 aria-describedby="homepage-notice-button-help" />
               <p id="homepage-notice-button-help" style={helpStyle}>
-                可貼上本站網址或以「/」開頭的頁面路徑，例如商品頁或課程頁。連結留空時會前往所有產品，按鈕文字留空時會隱藏按鈕。
+                有按鈕文字時，點按鈕開啟連結。按鈕文字留空時，可點圖片開啟。可填本站網址或以「/」開頭的站內路徑，留空會前往所有產品。
               </p>
             </fieldset>
           )}

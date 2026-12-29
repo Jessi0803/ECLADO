@@ -92,7 +92,7 @@ test('後台最多五組，可編輯、排序、刪除、預覽及儲存', async
   const title = form.getByRole('textbox', { name: '標題（選填）' });
   const content = form.getByRole('textbox', { name: '內容（選填）' });
   const button = form.getByRole('textbox', { name: '按鈕文字（選填）' });
-  const link = form.getByRole('textbox', { name: '按鈕連結（選填）' });
+  const link = form.getByRole('textbox', { name: '通知連結（選填）' });
   const preview = form.getByRole('button', { name: '預覽首頁通知' });
 
   await expect(duplicate).toBeDisabled();
@@ -103,7 +103,7 @@ test('後台最多五組，可編輯、排序、刪除、預覽及儲存', async
   await button.fill('查看全系列商品');
   await link.fill('https://outside.example/products/not-from-this-shop');
   await save.click();
-  await expect(form.getByRole('alert')).toContainText('按鈕連結請使用本站網址');
+  await expect(form.getByRole('alert')).toContainText('通知連結請使用本站網址');
   expect(uploads).toHaveLength(0);
   const productHref = '/products/peptide-fixed-url?from=notice#details';
   await link.fill(`https://ecladotaiwan.com${productHref}`);
@@ -118,6 +118,7 @@ test('後台最多五組，可編輯、排序、刪除、預覽及儲存', async
   await picker.setInputFiles(square);
   await title.fill('品牌故事');
   await content.fill('了解專業皮膚管理。');
+  await link.fill('/about?from=notice');
   await add.click();
   await add.click();
   await add.click();
@@ -144,6 +145,7 @@ test('後台最多五組，可編輯、排序、刪除、預覽及儲存', async
   await expect(dialog.getByRole('heading')).toHaveText('全館保養優惠');
   await expect.poll(() => dialog.getByRole('img').evaluate(image => image.naturalWidth)).toBeGreaterThan(0);
   await expect(dialog.getByRole('button', { name: '查看全系列商品' })).toBeVisible();
+  await expect(dialog.getByRole('button', { name: '通知圖片 2' })).toHaveCount(0);
   await expectNoticeToFit(dialog);
   await dialog.getByRole('button', { name: '查看第 1 組通知' }).click();
   await expectSlide(dialog, 1);
@@ -151,10 +153,13 @@ test('後台最多五組，可編輯、排序、刪除、預覽及儲存', async
   await expect(dialog.getByText('了解專業皮膚管理。')).toBeVisible();
   await expect(dialog.getByRole('button', { name: '查看全系列商品' })).toHaveCount(0);
   await expect(dialog.getByRole('img', { name: '通知圖片 1' })).toBeVisible();
+  const previewImage = dialog.getByRole('button', { name: '通知圖片 1' });
+  await expect(previewImage).toBeVisible();
   await page.screenshot({ path: testInfo.outputPath('notice-preview.png') });
-  await page.keyboard.press('Escape');
+  await previewImage.click();
   await expect(dialog).toBeHidden();
   await expect(preview).toBeFocused();
+  await expect(page).toHaveURL(/\/admin$/);
 
   await duplicate.click();
   await title.fill('保養優惠第二波');
@@ -163,7 +168,7 @@ test('後台最多五組，可編輯、排序、刪除、預覽及儲存', async
   await expect(form.getByRole('status')).toHaveText('首頁通知設定已儲存。');
   expect(uploads).toHaveLength(2);
   expect(saved).toEqual({ enabled: true, version: 1, slides: [
-    slide({ image_path: uploads[0], title: '品牌故事', content: '了解專業皮膚管理。' }),
+    slide({ image_path: uploads[0], title: '品牌故事', content: '了解專業皮膚管理。', button_href: '/about?from=notice' }),
     slide({ image_path: uploads[1], title: '全館保養優惠', content: '全館滿額享優惠\n活動詳情請見商品頁', button_text: '查看全系列商品', button_href: productHref }),
     slide({ image_path: uploads[1], title: '保養優惠第二波', content: '全館滿額享優惠\n活動詳情請見商品頁', button_text: '查看全系列商品', button_href: productHref }),
   ] });
@@ -171,6 +176,7 @@ test('後台最多五組，可編輯、排序、刪除、預覽及儲存', async
   await openAdminSettings(page);
   await expect(form.getByRole('switch')).toBeChecked();
   await expect(title).toHaveValue('品牌故事');
+  await expect(link).toHaveValue('/about?from=notice');
   await form.getByRole('button', { name: '刪除第 1 組' }).click();
   await expect(title).toHaveValue('全館保養優惠');
   await expect(link).toHaveValue(productHref);
@@ -203,6 +209,8 @@ test('首頁切換圖片，純圖片收合文案，按鈕可前往商品列表',
   await page.goto('/');
   const dialog = page.getByRole('dialog');
   await expect(dialog.getByRole('heading')).toHaveText('全館保養優惠');
+  await expect(dialog.getByRole('link')).toHaveCount(1);
+  await expect(dialog.getByRole('link', { name: '通知圖片 1' })).toHaveCount(0);
   await expectNoticeToFit(dialog);
   const before = await dialog.boundingBox();
   const track = dialog.locator('.homepage-notice__track');
@@ -214,15 +222,21 @@ test('首頁切換圖片，純圖片收合文案，按鈕可前往商品列表',
   }
   await expectSlide(dialog, 2);
   await expect(dialog.getByRole('img', { name: '通知圖片 2' })).toBeVisible();
+  await expect(dialog.getByRole('link', { name: '通知圖片 2' })).toHaveAttribute('href', '/shop');
   await expect(dialog.getByRole('heading')).toHaveCount(0);
   await expect(dialog.locator('.homepage-notice__copy')).toHaveCount(0);
   await expect.poll(async () => (await dialog.boundingBox())!.height).toBeLessThan(before!.height);
   await page.screenshot({ path: testInfo.outputPath('image-only.png') });
+  if (testInfo.project.use.hasTouch) {
+    await swipeNotice(page, track, 'right');
+    await expectSlide(dialog, 1);
+  }
   await dialog.getByRole('button', { name: '查看第 3 組通知' }).click();
   await expectSlide(dialog, 3);
   await expect(dialog.getByRole('heading')).toHaveText('會員公告');
   await expect(dialog.getByText('活動詳情請見商品頁。')).toBeVisible();
   await expect(dialog.getByRole('img')).toHaveCount(0);
+  await expect(dialog.getByRole('link')).toHaveCount(0);
   const copy = dialog.locator('.homepage-notice__copy');
   if (testInfo.project.use.hasTouch) {
     await swipeNotice(page, copy, 'right');
@@ -331,29 +345,50 @@ test('短視窗維持單屏，滑到另一組後關閉和行動按鈕完整可�
   await expect(page).toHaveURL(/\/shop(?:\?|$)/);
 });
 
-test('首頁通知連結可前往指定商品或其他站內頁面', async ({ page }) => {
+test('首頁通知的按鈕、純圖片及圖文圖片可前往指定站內頁面', async ({ page }, testInfo) => {
   await mockEcladoApis(page);
   let version = 1;
-  let destination = '/products/peptide-fixed-url?from=notice';
+  const productHref = '/products/peptide-fixed-url?from=notice';
+  const courseHref = '/courses?from=notice#faculty';
+  const imagePath = `${adminId}/hero.jpg`;
+  let entry = slide({ title: '最新消息', button_text: '查看詳情', button_href: productHref });
   await page.route('**/rest/v1/homepage_notice?**', route => route.fulfill({ json: [{
-    enabled: true, version, slides: [slide({ title: '最新消息', button_text: '查看詳情', button_href: destination })],
+    enabled: true, version, slides: [entry],
   }] }));
+  await page.route('**/storage/v1/object/public/homepage-notice-images/**', route => route.fulfill({ path: landscape }));
   await page.goto('/');
-  const action = page.getByRole('dialog').getByRole('link', { name: '查看詳情' });
-  await expect(action).toHaveAttribute('href', destination);
+  const dialog = page.getByRole('dialog');
+  const action = dialog.getByRole('link', { name: '查看詳情' });
+  await expect(action).toHaveAttribute('href', productHref);
   await action.click();
   await expect(page).toHaveURL(/\/products\/peptide-fixed-url\?from=notice$/);
   await expect(page.getByRole('heading', { name: '胜肽修護精華液' })).toBeVisible();
 
   version++;
-  destination = '/courses?from=notice#faculty';
+  entry = slide({ image_path: imagePath, button_href: productHref });
   await page.goto('/');
-  await expect(action).toHaveAttribute('href', destination);
-  await action.click();
+  const imageLink = dialog.getByRole('link', { name: '通知圖片 1' });
+  await expect(imageLink).toHaveAttribute('href', productHref);
+  if (testInfo.project.use.hasTouch) await imageLink.tap();
+  else await imageLink.click();
+  await expect(page).toHaveURL(/\/products\/peptide-fixed-url\?from=notice$/);
+
+  version++;
+  entry = slide({ image_path: imagePath, title: '最新消息', content: '課程資訊', button_href: courseHref });
+  await page.goto('/');
+  await expect(dialog.getByRole('heading', { name: '最新消息' })).toBeVisible();
+  await expect(dialog.getByText('課程資訊')).toBeVisible();
+  await expect(dialog.getByRole('link')).toHaveCount(1);
+  await expect(imageLink).toHaveAttribute('href', courseHref);
+  await page.screenshot({ path: testInfo.outputPath('image-and-copy.png') });
+  await page.keyboard.press('Tab');
+  await expect(imageLink).toBeFocused();
+  await page.keyboard.press('Enter');
   await expect(page).toHaveURL(/\/courses\?from=notice#faculty$/);
 
   version++;
-  destination = '//outside.example/';
+  entry = slide({ image_path: imagePath, button_text: '查看詳情', button_href: '//outside.example/' });
   await page.goto('/');
   await expect(action).toHaveAttribute('href', '/shop');
+  await expect(imageLink).toHaveCount(0);
 });
