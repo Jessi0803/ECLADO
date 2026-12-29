@@ -159,6 +159,7 @@ function ReturnConfirmation({ order, trigger, onCancel, onConfirm }) {
         <h2 id="order-return-title">確認將訂單標記為退貨？</h2>
         <div id="order-return-description">
           <p>訂單 {order.id}</p>
+          {order.cvsReturnPendingCount > 0 && <p>請先確認所有退件均已點收並驗貨。</p>}
           <ul>
             <li>系統會回補此訂單已扣除的庫存。</li>
             <li>如有使用購物金，仍在原效期內的金額會退回會員帳戶。</li>
@@ -952,6 +953,7 @@ export default function Orders({ refreshVersion = 0, persistOrderPatch: persistO
                     {o.orderSource === 'historical_manual'
                       ? <span style={{ fontSize:11, color:o.status === 'cancelled' ? 'var(--mid)' : 'var(--green)', fontWeight:500 }}>{o.status === 'cancelled' ? '已取消' : '已完成'}</span>
                       : <StatusSelect disabled={statusBusy || listLoading} status={o.status} paymentMethod={o.paymentMethod} fulfillmentMethod={o.fulfillmentMethod} onChange={(status, trigger) => requestStatusChange(o, status, trigger)} />}
+                    {o.cvsReturnPendingCount > 0 && <span className="order-return-pending">退件待點收</span>}
                   </td>
                   <td data-label="日期" style={{ padding: '13px 14px', fontSize: 12, color: 'var(--mid)', whiteSpace: 'nowrap' }}>{o.date}</td>
                 </tr>

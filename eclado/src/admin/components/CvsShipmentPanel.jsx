@@ -257,6 +257,10 @@ export default function CvsShipmentPanel({ order, canWrite, onShip, onRefreshPro
             {refreshingProgress ? '正在更新貨態…' : '更新貨態'}
           </button>}
         </div>
+        {order.cvsReturnPendingCount > 0 && <div className="cvs-return-pending" role="status">
+          <p><strong>退件待點收</strong>｜{order.cvsReturnPendingCount}／{order.cvsReturnPendingCount} 箱已退回</p>
+          <p>請收齊並驗貨後，再於訂單狀態確認整筆退貨。</p>
+        </div>}
         {savedCount > 0 && order.cvsPackages === null && <p className="cvs-shipment-note" role="status">暫時無法讀取包裹貨態。</p>}
         {displayedCount === 0 && <p className="cvs-shipment-note">
           {editingTracking ? '請輸入 1 至 99 箱。' : canEditBoxes ? '請先儲存出貨箱數。' : '尚無包裹資料。'}

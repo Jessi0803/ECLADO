@@ -90,6 +90,14 @@
 .cvs-shipment-link-actions { align-self: flex-end; margin-left: auto; }
 
 .cvs-shipment-boxes { display: grid; gap: 8px; }
+.cvs-return-pending {
+  margin-bottom: 8px;
+  padding: 8px 10px;
+  border-inline-start: 3px solid var(--red);
+  background: color-mix(in srgb, var(--red) 5%, var(--white));
+}
+.cvs-return-pending strong { color: var(--red); }
+.cvs-return-pending p + p { margin-top: 3px; font-size: 11px; }
 .cvs-shipment-box h5 { margin-bottom: 6px; }
 .cvs-shipment-box button { margin-top: 8px; }
 .cvs-shipment-refresh { margin-inline-start: auto; }

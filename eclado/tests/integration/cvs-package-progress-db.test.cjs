@@ -5,14 +5,17 @@ const { runRewardCheckoutDatabaseScenario } = require('../fixtures/instructor-re
 
 const token = () => randomBytes(32).toString('hex');
 
-test('per-box progress completes a CVS reward order only after every box is picked up', {
+test('per-box progress gates pickup completion and leaves returned parcels for staff inspection', {
   skip: !process.env.PGLITE_MODULE && !process.env.EMBEDDED_POSTGRES_MODULE, timeout: 180000,
 }, () => runRewardCheckoutDatabaseScenario(async ({ db, read, one, actor, student, admin }) => {
   const scalar = async (sql, params = []) => (await one(sql, params)).value;
   await db.exec(`alter table public.orders add column shipping_carrier text, add column tracking text, add column shipped_at timestamptz,
     add constraint orders_fulfillment_method_check check (fulfillment_method in ('delivery','onsite_pickup'));
     create table public.audit_logs(id bigint, entity_type text, entity_id text, created_at timestamptz, before_data jsonb, after_data jsonb);
+    create table public.storefront_payment_followups(provider_order_no text primary key);
     update public.student_pricing_feature_settings set enabled=true;`);
+  const refunds = read('supabase-storefront-payment-exception.sql');
+  await db.exec(refunds.slice(refunds.indexOf('create table'), refunds.indexOf('create or replace function')));
   for (const migration of ['checkout-order-idempotency', 'cvs-pickup-test', 'cvs-ecpay-uat',
     'cvs-ecpay-box-guard-uat', 'cvs-ecpay-status-uat', 'admin-order-status-history']) {
     await db.exec(read(`supabase-${migration}.sql`));
@@ -68,11 +71,13 @@ test('per-box progress completes a CVS reward order only after every box is pick
   const rewardEvents = ({ id }) => db.query('select event_type,balance_delta from public.instructor_reward_ledger where order_id=$1 order by id', [id])
     .then(r => r.rows.map(row => [row.event_type, Number(row.balance_delta)]));
   const progress = ({ id }) => scalar('select public.get_admin_cvs_package_progress($1) value', [id]);
+  const returnsPending = (...orders) => scalar('select public.get_admin_cvs_returns_pending($1::text[]) value', [orders.map(({ id }) => id)]);
 
   const order = await checkout('7eleven', 2);
   assert.equal(await notify(order, 0, 2068, -80), true);
   await db.exec(read('supabase-cvs-package-progress-uat.sql'));
   await db.exec(read('supabase-cvs-package-progress-uat.sql'));
+  await db.exec(read('supabase-cvs-return-pending-uat.sql'));
   assert.equal(await orderStatus(order), 'paid');
   assert.deepEqual((await progress(order)).map(box => [box.status, box.events.length]), [['shipped', 1], ['pending', 0]]);
   await notify(order, 1, 2068, -75);
@@ -96,11 +101,63 @@ test('per-box progress completes a CVS reward order only after every box is pick
   assert.deepEqual(history.slice(-2).map(event => event.to_status), ['shipped', 'delivered']);
 
   const returned = await checkout('family', 2);
-  await notify(returned, 0, 3022, -35);
+  await notify(returned, 0, 3032, -36);
   await notify(returned, 1, 3019, -30);
   assert.equal(await orderStatus(returned), 'shipped');
-  assert.deepEqual((await progress(returned)).map(box => box.status), ['picked_up', 'returned']);
+  assert.deepEqual((await progress(returned)).map(box => box.status), ['shipped', 'returned']);
+  assert.deepEqual(await returnsPending(order, returned), {});
   assert.deepEqual(await rewardEvents(returned), [['pending', 0]]);
+  await notify(returned, 0, 3019, -28);
+  assert.deepEqual(await returnsPending(order, returned), { [returned.id]: 2 });
+  assert.equal(await orderStatus(returned), 'shipped');
+  assert.deepEqual(await rewardEvents(returned), [['pending', 0]]);
+
+  // This order has already credited the instructor. Check a return callback
+  // with actual deductions, an original receipt and paid shipping charges.
+  await db.exec('update public.product_variants set stock=100 where id=1');
+  const creditedReturn = await checkout('7eleven', 2);
+  await notify(creditedReturn, 0, 2067, -24);
+  await notify(creditedReturn, 1, 2067, -23);
+  const stock = () => scalar('select stock value from public.product_variants where id=1');
+  const deducted = await scalar('select sum(stock_deducted_qty)::int value from public.order_inventory_allocations where order_id=$1', [creditedReturn.id]);
+  assert.ok(deducted > 0);
+  const beforeReturnStock = await stock();
+  await db.query("insert into public.order_payment_instructions(order_id,payment_method,payment_state,provider_order_no) values($1,'atm','paid',$1)", [creditedReturn.id]);
+  const financialState = () => one(`select
+    (select to_jsonb(p) from public.order_payment_instructions p where p.order_id=$1) instruction,
+    (select to_jsonb(r) from public.instructor_reward_payment_receipts r where r.order_id=$1) reward_proof,
+    (select to_jsonb(s) from public.order_shipping_receipts s where s.order_id=$1 and s.disposition='applied') shipping_receipt,
+    (select count(*)::int from public.storefront_payment_refunds where order_id=$1) refunds,
+    (select count(*)::int from public.shopping_credit_ledger where order_id=$1 and event_type='refund') credit_refunds`, [creditedReturn.id]);
+  const beforeReturnFinancial = await financialState();
+  assert.ok(beforeReturnFinancial.reward_proof);
+  assert.ok(beforeReturnFinancial.shipping_receipt);
+  assert.deepEqual(await rewardEvents(creditedReturn), [['pending', 0], ['credit', creditedReturn.reward]]);
+  await notify(creditedReturn, 0, 2053, -21);
+  await notify(creditedReturn, 0, 2070, -20);
+  assert.deepEqual(await returnsPending(creditedReturn), {});
+  assert.equal(await stock(), beforeReturnStock);
+  assert.deepEqual(await financialState(), beforeReturnFinancial);
+  await notify(creditedReturn, 1, 2053, -19);
+  await notify(creditedReturn, 1, 2070, -18);
+  await notify(creditedReturn, 1, 2070, -17);
+  assert.deepEqual(await returnsPending(creditedReturn), { [creditedReturn.id]: 2 });
+  assert.equal(await orderStatus(creditedReturn), 'delivered');
+  assert.equal(await stock(), beforeReturnStock);
+  assert.deepEqual(await financialState(), beforeReturnFinancial);
+  assert.deepEqual(await rewardEvents(creditedReturn), [['pending', 0], ['credit', creditedReturn.reward]]);
+  await db.query("update public.orders set status='returned' where id=$1", [creditedReturn.id]);
+  await db.query("update public.orders set status='returned' where id=$1", [creditedReturn.id]);
+  assert.deepEqual(await returnsPending(creditedReturn), {});
+  assert.equal(await stock(), beforeReturnStock + deducted);
+  assert.deepEqual(await financialState(), beforeReturnFinancial);
+  assert.deepEqual(await rewardEvents(creditedReturn), [['pending', 0], ['credit', creditedReturn.reward], ['reverse', -creditedReturn.reward]]);
+
+  const onlyBox = await checkout('7eleven', 1);
+  await notify(onlyBox, 0, 2068, -33);
+  await notify(onlyBox, 0, 2070, -32);
+  assert.deepEqual(await returnsPending(onlyBox), { [onlyBox.id]: 1 });
+  assert.equal(await orderStatus(onlyBox), 'shipped');
 
   const noProof = await checkout('family', 1, false);
   await notify(noProof, 0, 3022, -25);
@@ -121,4 +178,5 @@ test('per-box progress completes a CVS reward order only after every box is pick
 
   await actor(student);
   await assert.rejects(progress(order), { code: '42501' });
+  await assert.rejects(returnsPending(returned), { code: '42501' });
 }));
