@@ -4,6 +4,7 @@ import { mockEcladoApis } from './support/eclado-mocks';
 const adminId = '11111111-1111-1111-1111-111111111111';
 const landscape = 'public/assets/images/hero-cover.jpg';
 const square = 'public/assets/images/about-eclado-clinic.jpg';
+const portrait = 'public/assets/images/journal/essence-sunscreen-portrait.webp';
 type Slide = { image_path: string | null; title: string; content: string; button_text: string; button_href?: string };
 const notice = { enabled: false, slides: [] as Slide[], version: 0 };
 const slide = (fields: Partial<Slide>): Slide => ({ image_path: null, title: '', content: '', button_text: '', ...fields });
@@ -33,6 +34,15 @@ async function expectSlide(dialog: Locator, index: number) {
   await expect.poll(() => dialog.locator('.homepage-notice__track').evaluate((track, slide) => {
     return Math.abs(track.children[slide].getBoundingClientRect().left - track.getBoundingClientRect().left);
   }, index - 1)).toBeLessThanOrEqual(1);
+}
+
+async function expectFrameFitsImage(dialog: Locator, index: number) {
+  const image = dialog.getByRole('img', { name: `通知圖片 ${index}` });
+  await expect.poll(() => image.evaluate((node: HTMLImageElement) => {
+    const { width, height } = node.getBoundingClientRect();
+    return node.naturalWidth > 0 && getComputedStyle(node).objectFit === 'contain'
+      && Math.abs(width * node.naturalHeight / node.naturalWidth - height) < 1.5;
+  })).toBe(true);
 }
 
 async function swipeNotice(page: Page, track: Locator, direction: 'left' | 'right') {
@@ -212,7 +222,6 @@ test('首頁切換圖片，純圖片收合文案，按鈕可前往商品列表',
   await expect(dialog.getByRole('link')).toHaveCount(1);
   await expect(dialog.getByRole('link', { name: '通知圖片 1' })).toHaveCount(0);
   await expectNoticeToFit(dialog);
-  const before = await dialog.boundingBox();
   const track = dialog.locator('.homepage-notice__track');
   if (testInfo.project.use.hasTouch) {
     await swipeNotice(page, track, 'left');
@@ -225,7 +234,7 @@ test('首頁切換圖片，純圖片收合文案，按鈕可前往商品列表',
   await expect(dialog.getByRole('link', { name: '通知圖片 2' })).toHaveAttribute('href', '/shop');
   await expect(dialog.getByRole('heading')).toHaveCount(0);
   await expect(dialog.locator('.homepage-notice__copy')).toHaveCount(0);
-  await expect.poll(async () => (await dialog.boundingBox())!.height).toBeLessThan(before!.height);
+  await expectFrameFitsImage(dialog, 2);
   await page.screenshot({ path: testInfo.outputPath('image-only.png') });
   if (testInfo.project.use.hasTouch) {
     await swipeNotice(page, track, 'right');
@@ -285,12 +294,12 @@ test('相同文案在圖片滑動時固定，不同文案在停妥後淡入淡�
   const heading = dialog.getByRole('heading');
   await expect(heading).toHaveText(shared.title);
   const recorder = await dialog.evaluateHandle(node => {
-    const samples: { x: number; position: number; width: number; title: string | null; opacity: number }[] = [];
+    const samples: { position: number; width: number; title: string | null; opacity: number }[] = [];
     const copy = node.querySelector('.homepage-notice__copy')!;
     const track = node.querySelector('.homepage-notice__track')!;
     let frame: number;
     function record() {
-      samples.push({ x: copy.getBoundingClientRect().left, position: track.scrollLeft, width: track.clientWidth,
+      samples.push({ position: track.scrollLeft, width: track.clientWidth,
         title: copy.querySelector('h2')?.textContent ?? null, opacity: Number(getComputedStyle(copy).opacity) });
       frame = requestAnimationFrame(record);
     }
@@ -310,11 +319,65 @@ test('相同文案在圖片滑動時固定，不同文案在停妥後淡入淡�
   const sliding = samples.filter(({ position, width }) =>
     (position > 4 && position < width - 4) || (position > width + 4 && position < 2 * width - 4));
   expect(sliding.length).toBeGreaterThan(0);
-  expect(sliding.every(sample => sample.title === shared.title && sample.opacity === 1 && sample.x === samples[0].x)).toBe(true);
+  expect(sliding.every(sample => sample.title === shared.title && sample.opacity === 1)).toBe(true);
   const settled = samples.filter(({ position, width }) => Math.abs(position - 2 * width) <= 1);
   expect(settled.some(sample => sample.title === shared.title && sample.opacity < 1)).toBe(true);
   expect(settled.some(sample => sample.title === '會員公告' && sample.opacity < 1)).toBe(true);
   await expect(dialog.getByRole('link', { name: shared.button_text })).toHaveCount(0);
+});
+
+test('純圖片通知依橫式及直式圖片調整外框，輪播停妥後才縮放', async ({ page }, testInfo) => {
+  await mockEcladoApis(page);
+  const productHref = '/products/peptide-fixed-url?from=notice';
+  await page.route('**/rest/v1/homepage_notice?**', route => route.fulfill({ json: [{
+    ...notice, enabled: true, slides: [
+      slide({ image_path: `${adminId}/hero.jpg` }),
+      slide({ image_path: `${adminId}/portrait.webp`, button_href: productHref }),
+    ],
+  }] }));
+  await page.route('**/storage/v1/object/public/homepage-notice-images/**', route => route.fulfill({
+    path: route.request().url().endsWith('/portrait.webp') ? portrait : landscape,
+  }));
+
+  await page.goto('/');
+  const dialog = page.getByRole('dialog', { name: '首頁通知' });
+  await expectFrameFitsImage(dialog, 1);
+  await page.screenshot({ path: testInfo.outputPath('adaptive-wide.png'), scale: 'css' });
+  const before = (await dialog.boundingBox())!;
+  const recorder = await dialog.evaluateHandle(node => {
+    const samples: { width: number; height: number }[] = [];
+    const track = node.querySelector('.homepage-notice__track')!;
+    let frame: number;
+    function record() {
+      if (track.scrollLeft > 4 && track.scrollLeft < track.clientWidth - 4) {
+        const { width, height } = node.getBoundingClientRect();
+        samples.push({ width, height });
+      }
+      frame = requestAnimationFrame(record);
+    }
+    frame = requestAnimationFrame(record);
+    return { stop() { cancelAnimationFrame(frame); return samples; } };
+  });
+
+  await dialog.getByRole('button', { name: '查看第 2 組通知' }).click();
+  await expectSlide(dialog, 2);
+  await expectFrameFitsImage(dialog, 2);
+  const samples = await recorder.evaluate(recording => recording.stop());
+  expect(samples.length).toBeGreaterThan(0);
+  for (const sample of samples) {
+    expect(sample.width).toBeCloseTo(before.width, 0);
+    expect(sample.height).toBeCloseTo(before.height, 0);
+  }
+  const after = (await dialog.boundingBox())!;
+  expect(after.height).toBeGreaterThan(before.height + 50);
+  expect(after.y).toBeGreaterThan(0);
+  expect(after.y + after.height).toBeLessThan(page.viewportSize()!.height);
+  await page.screenshot({ path: testInfo.outputPath('adaptive-portrait.png'), scale: 'css' });
+
+  const linkedImage = dialog.getByRole('link', { name: '通知圖片 2' }).getByRole('img');
+  if (testInfo.project.use.hasTouch) await linkedImage.tap();
+  else await linkedImage.click();
+  await expect(page).toHaveURL(url => url.pathname + url.search === productHref);
 });
 
 test('短視窗維持單屏，滑到另一組後關閉和行動按鈕完整可用', async ({ page }, testInfo) => {
@@ -336,13 +399,77 @@ test('短視窗維持單屏，滑到另一組後關閉和行動按鈕完整可�
   await dialog.getByRole('button', { name: '查看第 2 組通知' }).click();
   await expectSlide(dialog, 2);
   await expectNoticeToFit(dialog);
+  await expectFrameFitsImage(dialog, 2);
   await page.screenshot({ path: testInfo.outputPath('short-portrait.png') });
 
   await page.setViewportSize({ width: 680, height: 320 });
   await expectNoticeToFit(dialog);
+  await expectFrameFitsImage(dialog, 2);
   await page.screenshot({ path: testInfo.outputPath('short-landscape.png') });
   await dialog.getByRole('link', { name: '查看全系列商品與會員活動詳情' }).click();
   await expect(page).toHaveURL(/\/shop(?:\?|$)/);
+});
+
+test('大幅切換圖片比例或旋轉視窗時，整張通知圖片留在可視範圍內', async ({ page }) => {
+  await mockEcladoApis(page);
+  await page.route('**/rest/v1/homepage_notice?**', route => route.fulfill({ json: [{
+    ...notice, enabled: true, slides: [
+      slide({ image_path: `${adminId}/tall.svg`, button_href: '/shop' }),
+      slide({ image_path: `${adminId}/wide.svg`, title: '本月保養優惠', content: '查看活動商品與使用說明。', button_text: '前往商品頁' }),
+    ],
+  }] }));
+  await page.route('**/storage/v1/object/public/homepage-notice-images/**', route => {
+    const [width, height] = route.request().url().endsWith('/tall.svg') ? [200, 1200] : [1200, 200];
+    return route.fulfill({ contentType: 'image/svg+xml',
+      body: `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}"><rect width="100%" height="100%" fill="teal"/></svg>` });
+  });
+
+  await page.setViewportSize({ width: 1280, height: 720 });
+  await page.goto('/');
+  const dialog = page.locator('dialog.homepage-notice');
+  await expect.poll(() => dialog.getByRole('img').evaluate((image: HTMLImageElement) => image.naturalHeight)).toBe(1200);
+  await expect.poll(() => dialog.evaluate(node => node.getAnimations({ subtree: true }).length)).toBe(0);
+  const monitor = await dialog.evaluateHandle(node => {
+    const media = node.querySelector('.homepage-notice__media')!;
+    const violations: string[] = [];
+    let frame: number;
+    let samples = 0;
+    function measure() {
+      const viewport = visualViewport!;
+      const bounds = node.getBoundingClientRect();
+      const imageArea = media.getBoundingClientRect();
+      samples++;
+      if (bounds.left < viewport.offsetLeft - 1 || bounds.top < viewport.offsetTop - 1
+        || bounds.right > viewport.offsetLeft + viewport.width + 1 || bounds.bottom > viewport.offsetTop + viewport.height + 1
+        || imageArea.left < bounds.left - 1 || imageArea.top < bounds.top - 1
+        || imageArea.right > bounds.right + 1 || imageArea.bottom > bounds.bottom + 1) {
+        violations.push(`${innerWidth}×${innerHeight}: frame ${bounds.width}×${bounds.height}, image area ${imageArea.width}×${imageArea.height}`);
+      }
+    }
+    function record() {
+      measure();
+      frame = requestAnimationFrame(record);
+    }
+    record();
+    window.addEventListener('resize', measure);
+    return { stop() { cancelAnimationFrame(frame); window.removeEventListener('resize', measure); return { samples, violations }; } };
+  });
+
+  for (const viewport of [{ width: 1280, height: 720 }, { width: 320, height: 460 }, { width: 680, height: 320 }]) {
+    await page.setViewportSize(viewport);
+    for (const [index, naturalHeight] of [[2, 200], [1, 1200]]) {
+      await dialog.getByRole('button', { name: `查看第 ${index} 組通知` }).click();
+      await expectSlide(dialog, index);
+      const image = dialog.getByRole('img', { name: `通知圖片 ${index}` });
+      await expect.poll(() => image.evaluate((node: HTMLImageElement) => node.naturalHeight)).toBe(naturalHeight);
+      await expect.poll(() => dialog.evaluate(node => node.getAnimations({ subtree: true }).length)).toBe(0);
+      await expect(image).toBeInViewport({ ratio: 0.99 });
+      await expect(image).toHaveCSS('object-fit', 'contain');
+    }
+  }
+  const { samples, violations } = await monitor.evaluate(recording => recording.stop());
+  expect(samples).toBeGreaterThan(10);
+  expect(violations).toEqual([]);
 });
 
 test('首頁通知的按鈕、純圖片及圖文圖片可前往指定站內頁面', async ({ page }, testInfo) => {
