@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import PaymentMethodOptions from '../components/checkout/PaymentMethodOptions.jsx';
 import { CVS_PICKUP_ENABLED } from '../config/runtime.js';
 import { PAYMENT_METHODS } from '../domain/payments.js';
@@ -19,34 +19,55 @@ function readLink() {
   try { return window.sessionStorage.getItem(returnKey) || ''; } catch { return ''; }
 }
 
+function subscribeToLink(onChange) {
+  window.addEventListener('hashchange', onChange);
+  window.addEventListener('popstate', onChange);
+  return () => {
+    window.removeEventListener('hashchange', onChange);
+    window.removeEventListener('popstate', onChange);
+  };
+}
+
 export default function ShippingPaymentPage() {
-  const [token] = useState(readLink);
+  const token = useSyncExternalStore(subscribeToLink, readLink);
+  return <ShippingPayment key={token} token={token} />;
+}
+
+function ShippingPayment({ token }) {
   const [details, setDetails] = useState(null);
   const [method, setMethod] = useState('card');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
-  const operation = useRef(false);
+  const operation = useRef(null);
 
   useEffect(() => {
     if (!token || !CVS_PICKUP_ENABLED) return;
     const controller = new AbortController();
     cvsApi('shipping-payment/status', { token }, { signal: controller.signal })
-      .then(setDetails).catch(failure => { if (!controller.signal.aborted) setError(failure.message); });
-    return () => controller.abort();
+      .then(result => { if (!controller.signal.aborted) setDetails(result); })
+      .catch(failure => { if (!controller.signal.aborted) setError(failure.message); });
+    return () => {
+      controller.abort();
+      operation.current?.abort();
+    };
   }, [token]);
 
   async function request(action) {
-    if (operation.current) return;
-    operation.current = true;
+    if (operation.current || token !== readLink()) return;
+    const controller = new AbortController();
+    operation.current = controller;
     setBusy(true);
     setError('');
     try {
-      setDetails(await cvsApi(`shipping-payment/${action}`, { token, method }));
+      const result = await cvsApi(`shipping-payment/${action}`, { token, method }, { signal: controller.signal });
+      if (!controller.signal.aborted) setDetails(result);
     } catch (failure) {
-      setError(failure.message);
+      if (!controller.signal.aborted) setError(failure.message);
     } finally {
-      operation.current = false;
-      setBusy(false);
+      if (!controller.signal.aborted) {
+        operation.current = null;
+        setBusy(false);
+      }
     }
   }
 
@@ -56,7 +77,7 @@ export default function ShippingPaymentPage() {
   const allowedMethods = details?.methods || ['atm', 'card'];
 
   function openBank() {
-    if (!instructions) return;
+    if (!instructions || token !== readLink()) return;
     const url = new URL(instructions.url);
     if (url.protocol !== 'https:') return;
     try { window.sessionStorage.setItem(returnKey, token); } catch { /* Original link still works. */ }

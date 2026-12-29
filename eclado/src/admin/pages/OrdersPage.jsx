@@ -527,14 +527,15 @@ export default function Orders({ refreshVersion = 0, persistOrderPatch: persistO
 
   async function saveStatusChange(order, status, { tracking = '', bulk = false } = {}) {
     const isNewShipment = status === 'shipped' && order.status !== 'shipped';
-    if (isNewShipment && order.fulfillmentMethod !== 'cvs_pickup' && !(tracking || order.tracking?.trim())) {
+    const isCvsPickup = order.fulfillmentMethod === 'cvs_pickup';
+    if (isNewShipment && !isCvsPickup && !(tracking || order.tracking?.trim())) {
       throw new Error('請先輸入順豐托運單號，再確認出貨。');
     }
     const patch = {
       status,
-      ...(status === 'shipped' && tracking ? { tracking } : {}),
-      ...(isNewShipment && (bulk || order.fulfillmentMethod === 'cvs_pickup') ? { shipped_at: new Date().toISOString() } : {}),
-      ...(isNewShipment && bulk && order.fulfillmentMethod !== 'cvs_pickup' ? { shipping_carrier: 'sf_express' } : {}),
+      ...(status === 'shipped' && tracking && !isCvsPickup ? { tracking } : {}),
+      ...(isNewShipment && (bulk || isCvsPickup) ? { shipped_at: new Date().toISOString() } : {}),
+      ...(isNewShipment && bulk && !isCvsPickup ? { shipping_carrier: 'sf_express' } : {}),
     };
 
     if (canConfirmPayments && status === 'paid' && order.orderSource !== 'historical_manual') {

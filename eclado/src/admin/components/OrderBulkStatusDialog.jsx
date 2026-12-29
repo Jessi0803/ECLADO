@@ -1,10 +1,13 @@
 import React, { useEffect, useRef } from 'react';
+import { FULFILLMENT_CVS_PICKUP } from '../../domain/shipping.js';
 import { STATUS_MAP } from './StatusIndicators.jsx';
 
 export default function OrderBulkStatusDialog({ orders, status, onCancel, onConfirm }) {
   const dialog = useRef(null);
   const isShipping = status === 'shipped';
   const isClosing = ['returned', 'cancelled'].includes(status);
+  const deliveryOrders = isShipping ? orders.filter(order => order.fulfillmentMethod !== FULFILLMENT_CVS_PICKUP) : [];
+  const hasCvsOrders = isShipping && deliveryOrders.length < orders.length;
 
   useEffect(() => {
     const element = dialog.current;
@@ -28,11 +31,12 @@ export default function OrderBulkStatusDialog({ orders, status, onCancel, onConf
         {status === 'returned' && orders.some(order => order.orderSource === 'admin_assisted') && (
           <p>代客單標記退貨後，無法直接改回已出貨。</p>
         )}
-        {isShipping && (
+        {hasCvsOrders && <p>超商取貨訂單沿用各箱已儲存的物流單號。有待補運費或缺少單號的訂單會列入失敗結果。</p>}
+        {deliveryOrders.length > 0 && (
           <>
-            <p>請填寫各筆訂單的順豐托運單號。留空時沿用原有單號，缺少單號的訂單會列入失敗結果。</p>
+            <p>請填寫宅配訂單的順豐托運單號。留空時沿用原有單號，缺少單號的訂單會列入失敗結果。</p>
             <div className="order-status-tracking">
-              {orders.map(order => (
+              {deliveryOrders.map(order => (
                 <label key={order.id}>{order.id}
                   <input type="text" name={order.id} placeholder="順豐托運單號" />
                 </label>

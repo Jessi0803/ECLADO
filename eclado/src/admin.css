@@ -612,19 +612,25 @@ input, select, textarea { font-family: var(--font); }
 }
 
 @media (max-width: 900px) {
+  #root { --mobile-topbar-height: 56px; }
+  #root:has(> .app-shell) > .environment-banner {
+    --environment-banner-top: var(--mobile-topbar-height);
+    --environment-banner-layer: 48;
+    pointer-events: none;
+  }
   .app-main { margin-left: 0; padding: 72px 16px 24px; }
   .app-sidebar { transform: translateX(-100%); box-shadow: 0 0 24px rgba(0,0,0,0.4); }
   .app-sidebar.open { transform: translateX(0); }
   .mobile-topbar {
     display: flex; align-items: center; justify-content: space-between;
-    position: fixed; top: 0; left: 0; right: 0; height: 56px;
+    position: fixed; top: 0; left: 0; right: 0; height: var(--mobile-topbar-height);
     background: var(--sidebar); color: #fff; padding: 0 16px; z-index: 49;
     border-bottom: 1px solid rgba(255,255,255,0.08);
   }
   .mobile-overlay {
     display: block; position: fixed; inset: 0; background: rgba(0,0,0,0.5); z-index: 49;
   }
-  .detail-panel, .detail-panel.detail-panel-wide { top: 56px; width: 100%; max-width: none; height: calc(100dvh - 56px) !important; }
+  .detail-panel, .detail-panel.detail-panel-wide { top: var(--mobile-topbar-height); width: 100%; max-width: none; height: calc(100dvh - var(--mobile-topbar-height)) !important; }
   .detail-panel-mobile-back { display: inline-flex; align-items: center; }
   .stat-grid-4 { grid-template-columns: repeat(2, 1fr); gap: 10px; }
   .stat-grid-3 { grid-template-columns: 1fr; gap: 10px; }

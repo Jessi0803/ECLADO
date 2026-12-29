@@ -3,7 +3,7 @@ import { adminOrderRows, mockEcladoApis } from './support/eclado-mocks';
 
 test.skip(process.env.VITE_CVS_PICKUP_ENABLED !== 'true', '僅在隔離超商取貨測試執行');
 
-const origin = 'http://127.0.0.1:43982';
+const origin = process.env.BASE_URL || `http://127.0.0.1:${process.env.PLAYWRIGHT_PORT || 4173}`;
 const token = 'a'.repeat(64);
 const expiresAt = new Date(Date.now() + 48 * 3600000).toISOString();
 const store = { carrier: '7eleven', code: '012345', name: '測試門市', address: '台北市測試路 1 號' };
@@ -41,7 +41,7 @@ for (const guest of [false, true]) {
       const url = new URL(route.request().url());
       expect(url.searchParams.get('url')).toBe(callback);
       selected = true;
-      return route.fulfill({ contentType: 'text/html; charset=utf-8', body: '<h1>門市已選擇</h1>' });
+      return route.fulfill({ contentType: 'text/html; charset=utf-8', body: '<meta charset="utf-8"><h1>門市已選擇</h1>' });
     });
     const quote = { subtotal: 3980, discount: 0, shipping: 60, total: 4040, payment_amount: 4040,
       fulfillment_method: 'cvs_pickup',
@@ -107,6 +107,63 @@ test('專屬連結可選永豐付款方式並在補款成功後隱藏付款操�
   await page.getByRole('button', { name: '重新查詢補款狀態' }).click();
   await expect(page.getByText('補款已完成', { exact: true })).toBeVisible();
   await expect(page.getByRole('button', { name: '取得付款資訊' })).toHaveCount(0);
+});
+
+test('同分頁切換補款連結會清除前一筆，晚回應與上一頁、下一頁各用正確單號', async ({ page }) => {
+  await mockEcladoApis(page);
+  const otherToken = 'b'.repeat(64);
+  const atm = { number: 'SF-OLD-ATM', state: 'open', amount: 120, expiresAt, attempt: {
+    state: 'waiting', method: 'atm', expiresAt, instructions: { bank: '807', account: '12345678901234' },
+  } };
+  const card = { number: 'SF-NEW-CARD', state: 'open', amount: 60, expiresAt, attempt: null };
+  let pauseOld = false;
+  let pauseNew = true;
+  let returnFromBank = false;
+  let resolveOld!: () => void;
+  let resolveNew!: () => void;
+  const oldResponse = new Promise<void>(resolve => { resolveOld = resolve; });
+  const newResponse = new Promise<void>(resolve => { resolveNew = resolve; });
+  await page.route('**/api/shipping-payment/status', async route => {
+    const requestedToken = route.request().postDataJSON().token;
+    if (requestedToken === token) {
+      if (pauseOld) await oldResponse;
+      return route.fulfill({ json: atm });
+    }
+    expect(requestedToken).toBe(otherToken);
+    if (pauseNew) await newResponse;
+    return route.fulfill({ json: returnFromBank ? { ...card, state: 'paid' } : card });
+  });
+  const shippingUrl = '/shipping-payment#token=';
+  await page.goto(shippingUrl + token);
+  const oldAccount = page.getByText('虛擬帳號　12345678901234');
+  await expect(oldAccount).toBeVisible();
+  pauseOld = true;
+  const oldRequest = page.waitForRequest(request => request.url().endsWith('/shipping-payment/status'));
+  await page.getByRole('button', { name: '重新查詢補款狀態' }).click();
+  await oldRequest;
+
+  await page.goto(shippingUrl + otherToken);
+  await expect(page.getByText('正在查詢補款資料…')).toBeVisible();
+  await expect(oldAccount).toHaveCount(0);
+  await expect(page.getByRole('button', { name: '取得付款資訊' })).toHaveCount(0);
+  pauseNew = false;
+  resolveNew();
+  await expect(page.getByText('補款編號　SF-NEW-CARD')).toBeVisible();
+  resolveOld();
+  pauseOld = false;
+  await expect(page.getByText('補款金額　NT$ 60')).toBeVisible();
+  await expect(oldAccount).toHaveCount(0);
+
+  await page.goBack();
+  await expect(oldAccount).toBeVisible();
+  await page.goForward();
+  await expect(page.getByText('補款編號　SF-NEW-CARD')).toBeVisible();
+  await expect(oldAccount).toHaveCount(0);
+  returnFromBank = true;
+  await page.evaluate(value => sessionStorage.setItem('eclado:shipping-payment-return', value), otherToken);
+  await page.goto('/shipping-payment?result=paid');
+  await expect(page.getByText('補款編號　SF-NEW-CARD')).toBeVisible();
+  await expect(page.getByText('補款已完成', { exact: true })).toBeVisible();
 });
 
 for (const [method, label] of [['card', '信用卡'], ['apple', 'Apple Pay'], ['google', 'Google Pay']]) {
@@ -258,4 +315,58 @@ test('調整出貨箱數先確認補款差額，取消時保留舊連結', async
   expect(saves).toBe(1);
   await expect(link).toHaveCount(0);
   await expect(issue).toBeDisabled();
+});
+
+test('手機可從 TEST 橫幅上方開選單，批次出貨只讓宅配填順豐單號', async ({ page }) => {
+  const preparing = { ...adminOrderRows[1], status: 'preparing' };
+  const orders = [
+    { ...preparing, id: 'CVS-BULK-SEVEN', fulfillment_method: 'cvs_pickup', shipping_carrier: '7-ELEVEN' },
+    { ...preparing, id: 'CVS-BULK-FAMILY', fulfillment_method: 'cvs_pickup', shipping_carrier: '全家' },
+    { ...preparing, id: 'CVS-BULK-DELIVERY', fulfillment_method: 'delivery', tracking: '' },
+  ];
+  const patches = new Map<string, Record<string, unknown>>();
+  await mockEcladoApis(page, {
+    authUser: { ...member, id: 'admin-user-1', email: 'admin@example.test' }, orders,
+    backofficeAccess: { role: 'admin', permissions: ['orders.read', 'orders.write'] },
+    onOrderUpdate: (patch, url) => {
+      if (patch.status === 'shipped') patches.set(new URL(url).searchParams.get('id') || '', patch);
+    },
+  });
+  await page.goto('/admin');
+  if ((page.viewportSize()?.width || 0) <= 900) {
+    const menu = page.getByRole('button', { name: '開啟選單' });
+    const banner = page.getByText(/TEST 環境｜資料不會進入正式系統/);
+    await expect(banner).toBeVisible();
+    await expect(menu).toBeVisible();
+    const [menuBox, bannerBox] = await Promise.all([menu.boundingBox(), banner.boundingBox()]);
+    expect(bannerBox!.y).toBeGreaterThanOrEqual(menuBox!.y + menuBox!.height);
+    await menu.click();
+  }
+  await page.locator('.app-sidebar button:not(.sidebar-star)').filter({ hasText: '訂單管理' }).first().click();
+  await page.getByRole('button', { name: '批次編輯', exact: true }).click();
+  await page.getByRole('checkbox', { name: '選取訂單 CVS-BULK-SEVEN' }).check();
+  await page.getByRole('checkbox', { name: '選取訂單 CVS-BULK-FAMILY' }).check();
+  const target = page.getByRole('combobox', { name: '批次目標狀態' });
+  const update = page.getByRole('button', { name: '批次更新', exact: true });
+  const dialog = page.getByRole('dialog', { name: '確認批次更新訂單狀態' });
+  await target.selectOption('shipped');
+  await update.click();
+  await expect(dialog).toContainText('超商取貨訂單沿用各箱已儲存的物流單號');
+  await expect(dialog).not.toContainText('順豐托運單號');
+  await expect(dialog.getByRole('textbox')).toHaveCount(0);
+  await dialog.getByRole('button', { name: '返回' }).click();
+
+  await page.getByRole('checkbox', { name: '選取訂單 CVS-BULK-DELIVERY' }).check();
+  await update.click();
+  await expect(dialog).toContainText('有待補運費或缺少單號');
+  await expect(dialog.getByRole('textbox')).toHaveCount(1);
+  await dialog.getByRole('textbox', { name: 'CVS-BULK-DELIVERY', exact: true }).fill('TEST-SF-001');
+  await dialog.getByRole('button', { name: '確認更新' }).click();
+  await expect(page.getByText(/成功 3 筆/)).toBeVisible();
+  for (const id of ['CVS-BULK-SEVEN', 'CVS-BULK-FAMILY']) {
+    expect(patches.get('eq.' + id)).toMatchObject({ status: 'shipped' });
+    expect(patches.get('eq.' + id)).not.toHaveProperty('tracking');
+    expect(patches.get('eq.' + id)).not.toHaveProperty('shipping_carrier');
+  }
+  expect(patches.get('eq.CVS-BULK-DELIVERY')).toMatchObject({ status: 'shipped', tracking: 'TEST-SF-001', shipping_carrier: 'sf_express' });
 });
