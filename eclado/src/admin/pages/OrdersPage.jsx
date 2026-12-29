@@ -1192,7 +1192,7 @@ export default function Orders({ refreshVersion = 0, persistOrderPatch: persistO
               {lineNotice}
             </div>
           )}
-          {selected.orderSource !== 'historical_manual' && (selected.fulfillmentMethod === 'onsite_pickup' ? (
+          {selected.orderSource !== 'historical_manual' && !(CVS_PICKUP_ENABLED && selected.fulfillmentMethod === 'cvs_pickup') && (selected.fulfillmentMethod === 'onsite_pickup' ? (
             <div style={{ border:'1px solid var(--gold)', background:'oklch(0.82 0.12 80 / 0.08)', color:'var(--gold)', padding:'10px 12px', marginBottom:20, fontSize:12, fontWeight:500 }}>客訂自取 · 不需收件地址與托運單號</div>
           ) : <>
             <div style={{ fontSize: 11, color: 'var(--mid)', marginBottom: 8 }}>收件地址</div>

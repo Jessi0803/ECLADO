@@ -1,0 +1,103 @@
+.cvs-shipment-panel {
+  padding: 14px;
+  margin-bottom: 20px;
+  border: 1px solid var(--border);
+  font-size: 12px;
+  line-height: 1.6;
+  color: var(--dark);
+  overflow-wrap: anywhere;
+}
+
+.cvs-shipment-panel h3,
+.cvs-shipment-panel h4,
+.cvs-shipment-panel h5 {
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.cvs-shipment-panel h3 { margin-bottom: 10px; }
+.cvs-shipment-store,
+.cvs-shipment-box {
+  padding: 10px 12px;
+  border: 1px solid var(--border);
+  background: var(--off);
+}
+.cvs-shipment-store h4 {
+  margin-bottom: 4px;
+  color: var(--mid);
+  font-size: 11px;
+  font-weight: 400;
+}
+.cvs-shipment-section {
+  margin-top: 14px;
+  padding-top: 14px;
+  border-top: 1px solid var(--border);
+}
+.cvs-shipment-section-heading { margin-bottom: 8px; }
+.cvs-shipment-section-heading:last-child { margin-bottom: 0; }
+
+.cvs-shipment-row {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.cvs-shipment-actions { margin-top: 10px; }
+.cvs-shipment-panel input,
+.cvs-shipment-panel button {
+  max-width: 100%;
+  padding: 8px 10px;
+  border: 1px solid var(--border);
+  background: var(--white);
+  color: inherit;
+  font: inherit;
+}
+.cvs-shipment-panel button { cursor: pointer; }
+.cvs-shipment-panel button:disabled { opacity: 0.5; cursor: not-allowed; }
+.cvs-shipment-panel .cvs-shipment-primary {
+  border-color: var(--dark);
+  background: var(--dark);
+  color: var(--white);
+}
+.cvs-shipment-count { width: 64px; }
+.cvs-shipment-count-summary { margin-left: auto; }
+
+.cvs-shipment-fees {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+.cvs-shipment-fees dt,
+.cvs-shipment-tracking dt,
+.cvs-shipment-count-summary,
+.cvs-shipment-link,
+.cvs-shipment-reconcile,
+.cvs-shipment-note { font-size: 11px; color: var(--mid); }
+.cvs-shipment-fees dd { font-variant-numeric: tabular-nums; }
+.cvs-shipment-note,
+.cvs-shipment-alert { margin-top: 6px; }
+.cvs-shipment-alert { color: var(--red); }
+.cvs-shipment-reconcile {
+  margin-top: 10px;
+  padding: 8px 10px;
+  background: var(--off);
+}
+.cvs-shipment-reconcile .cvs-shipment-alert { margin-top: 0; }
+.cvs-shipment-panel ul { padding-left: 16px; }
+.cvs-shipment-panel summary { cursor: pointer; }
+.cvs-shipment-link { flex: 1 1 170px; min-width: 0; }
+.cvs-shipment-link input { display: block; width: 100%; color: var(--dark); font-size: 12px; }
+.cvs-shipment-link-actions { align-self: flex-end; margin-left: auto; }
+
+.cvs-shipment-boxes { display: grid; gap: 8px; }
+.cvs-shipment-box h5 { margin-bottom: 6px; }
+.cvs-shipment-box button { margin-top: 8px; }
+.cvs-shipment-tracking {
+  display: grid;
+  grid-template-columns: minmax(0, auto) minmax(0, 1fr);
+  align-items: baseline;
+  gap: 3px 8px;
+}
+.cvs-shipment-tracking input { width: 100%; min-width: 0; }
+.cvs-shipment-footer .cvs-shipment-note { flex: 1 1 130px; margin-top: 0; }
+.cvs-shipment-footer button { margin-left: auto; }
