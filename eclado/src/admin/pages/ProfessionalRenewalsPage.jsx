@@ -259,7 +259,7 @@ export default function ProfessionalRenewalsPage({ canWrite = false }) {
                 && <DistributorRenewalProgress memberId={row.user_id} roster={roster} />}
               {(row.evidence || []).map(item => (
                 <div key={item.id} style={{ display:'flex', gap:10, alignItems:'center', flexWrap:'wrap', padding:'9px 0', borderTop:'1px solid var(--border)', fontSize:12 }}>
-                  <span style={{ flex:1 }}>{item.student_name} · {item.award_number} · {item.completed_on}</span>
+                  <span style={{ flex:1 }}>{item.student_name} · {item.completed_on}</span>
                   <span>{EVIDENCE_STATUS_LABELS[item.status] || item.status}</span>
                   <button type="button" onClick={() => openImage(item.storage_path)}>查看圖片</button>
                   {canWrite && item.status === 'pending' && <><button type="button" disabled={Boolean(busy) || !migrationReady} onClick={() => reviewEvidence(item, 'approved')}>採計</button><button type="button" disabled={Boolean(busy) || !migrationReady} onClick={() => reviewEvidence(item, 'rejected')}>不採計</button></>}

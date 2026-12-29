@@ -19,6 +19,13 @@
   h1, h2, h3 { font-family: var(--font-display); }
   h1, h2 { font-weight: 500 !important; }
   p, span, button, a, label, input, select, textarea { font-family: var(--font-body); }
+  /* Keep native iOS date and time inputs inside their field containers. */
+  @supports (-webkit-touch-callout: none) {
+    input:is([type="date"], [type="datetime-local"], [type="time"]) {
+      min-width: 0;
+      max-width: -webkit-fill-available;
+    }
+  }
   #root { min-height: 100vh; }
 
   #shop-product-search:focus {

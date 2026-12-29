@@ -34,6 +34,10 @@
 
 Migration：`supabase-professional-renewals.sql`
 
+### 品牌專班獎狀登錄
+
+先在既有續約 SQL 後套用 `supabase-professional-renewals-award-entry.sql`，再部署新版前台與後台。以師資或經銷會員確認能送出無編號、結業日期跨到下一年的獎狀，並核對資料依結業日期的年份歸檔。過往年度的補件仍需開放窗口。
+
 ## 師資／經銷季度改為自然季
 
 目前狀態：正式資料庫 SQL 已由管理者執行；程式碼待部署。

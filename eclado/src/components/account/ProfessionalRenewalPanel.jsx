@@ -12,7 +12,7 @@ import {
   validateRenewalEvidenceFile,
 } from '../../services/professionalRenewals.js';
 
-const emptyForm = { studentName: '', completedOn: '', awardNumber: '', consentAcknowledged: false };
+const emptyForm = { studentName: '', completedOn: '', consentAcknowledged: false };
 
 export default function ProfessionalRenewalPanel({ user, renewal, loading, error, isMobile, onReload }) {
   const [form, setForm] = useState(emptyForm);
@@ -43,15 +43,15 @@ export default function ProfessionalRenewalPanel({ user, renewal, loading, error
     event.preventDefault();
     const formElement = event.currentTarget;
     setMessageType('error');
-    const fileError = validateRenewalEvidenceFile(file);
-    if (!form.studentName.trim() || !form.completedOn || !form.awardNumber.trim()) return setMessage('請完整填寫學員、結業日期與獎狀編號。');
+    if (!form.studentName.trim()) return setMessage('請填寫學員姓名。');
+    if (!form.completedOn) return setMessage('請填寫結業日期。');
     if (!form.consentAcknowledged) return setMessage('請先確認已告知學員資料用途。');
+    const fileError = validateRenewalEvidenceFile(file);
     if (fileError) return setMessage(fileError);
     setBusy('evidence'); setMessage('');
     const { error: saveError } = await uploadProfessionalAwardEvidence(user.uid, {
       ...form,
       studentName: form.studentName.trim(),
-      awardNumber: form.awardNumber.trim(),
     }, file);
     setBusy('');
     setMessageType(saveError ? 'error' : 'success');
@@ -72,7 +72,7 @@ export default function ProfessionalRenewalPanel({ user, renewal, loading, error
     if (!deleteError) await onReload();
   }
 
-  const inputStyle = { border:'1px solid var(--light)', padding:'11px 12px', fontSize:13, fontFamily:'var(--font-body)', width:'100%', boxSizing:'border-box', background:'var(--white)' };
+  const inputStyle = { border:'1px solid var(--light)', padding:'11px 12px', fontSize:13, fontFamily:'var(--font-body)', width:'100%', minWidth:0, boxSizing:'border-box', background:'var(--white)' };
   return (
     <section aria-label="專業資格續約" style={{ borderTop:'1px solid var(--black)', paddingTop:24, marginBottom:isMobile ? 34 : 44 }}>
       <p style={{ fontSize:10, color:'var(--accent)', letterSpacing:'0.18em', textTransform:'uppercase', marginBottom:6 }}>Professional Renewal</p>
@@ -104,15 +104,17 @@ export default function ProfessionalRenewalPanel({ user, renewal, loading, error
       </div>
 
       <h3 style={{ fontSize:16, fontWeight:500, marginBottom:12 }}>品牌專班學員獎狀</h3>
-      <form onSubmit={saveEvidence} style={{ display:'grid', gridTemplateColumns:isMobile ? '1fr' : '1fr 160px 1fr', gap:10, border:'1px solid var(--light)', padding:isMobile ? 14 : 18 }}>
-        <input aria-label="學員姓名" placeholder="學員姓名" value={form.studentName} onChange={e => setForm(v => ({ ...v, studentName:e.target.value }))} maxLength={100} style={inputStyle} />
-        <input aria-label="結業日期" type="date" value={form.completedOn} onChange={e => setForm(v => ({ ...v, completedOn:e.target.value }))} style={inputStyle} />
-        <input aria-label="獎狀編號" placeholder="獎狀編號" value={form.awardNumber} onChange={e => setForm(v => ({ ...v, awardNumber:e.target.value }))} maxLength={100} style={inputStyle} />
-        <input aria-label="獎狀圖片" type="file" accept="image/jpeg,image/png,image/webp" onChange={e => setFile(e.target.files?.[0] || null)} style={{ ...inputStyle, gridColumn:isMobile ? 'auto' : '1 / 3' }} />
+      <form onSubmit={saveEvidence} style={{ display:'grid', gridTemplateColumns:isMobile ? 'minmax(0, 1fr)' : 'minmax(0, 1fr) 160px', gap:10, border:'1px solid var(--light)', padding:isMobile ? 14 : 18 }}>
+        <input aria-label="學員姓名" placeholder="學員姓名" value={form.studentName} onChange={e => setForm(v => ({ ...v, studentName:e.target.value }))} maxLength={100} style={{ ...inputStyle, alignSelf:'end' }} />
+        <label style={{ display:'grid', gridTemplateColumns:'minmax(0, 1fr)', gap:5, fontSize:12, color:'var(--dark)' }}>
+          結業日期
+          <input type="date" value={form.completedOn} onChange={e => setForm(v => ({ ...v, completedOn:e.target.value }))} style={inputStyle} />
+        </label>
+        <input aria-label="獎狀圖片" type="file" accept="image/jpeg,image/png,image/webp" onChange={e => setFile(e.target.files?.[0] || null)} style={inputStyle} />
         <button type="submit" disabled={busy === 'evidence'} style={{ border:'none', background:'var(--black)', color:'var(--white)', padding:11, cursor:'pointer' }}>{busy === 'evidence' ? '上傳中…' : '新增資料'}</button>
         <label style={{ gridColumn:'1 / -1', fontSize:11, color:'var(--dark)', lineHeight:1.6 }}>
           <input type="checkbox" checked={form.consentAcknowledged} onChange={e => setForm(v => ({ ...v, consentAcknowledged:e.target.checked }))} />{' '}
-          我已告知學員其姓名、獎狀編號與影像將用於 ECLADO 專業資格續約審核。
+          我已告知學員其姓名與獎狀影像將用於 ECLADO 專業資格續約審核。
         </label>
       </form>
 
@@ -120,7 +122,7 @@ export default function ProfessionalRenewalPanel({ user, renewal, loading, error
       <div style={{ marginTop:14 }}>
         {evidence.length === 0 ? <p style={{ fontSize:12, color:'var(--dark)' }}>本年度尚無學員獎狀資料。</p> : evidence.map(item => (
           <div key={item.id} style={{ display:'grid', gridTemplateColumns:isMobile ? '1fr auto' : '1fr 140px 120px auto', gap:10, alignItems:'center', padding:'11px 0', borderBottom:'1px solid var(--light)', fontSize:12 }}>
-            <span>{item.student_name} · {item.award_number} · {item.assessment_year} 年</span>
+            <span>{item.student_name} · {item.assessment_year} 年</span>
             {!isMobile && <span>{item.completed_on}</span>}
             <span>{EVIDENCE_STATUS_LABELS[item.status] || item.status}</span>
             {item.status === 'pending' && <button type="button" disabled={busy === item.id} onClick={() => removeEvidence(item)} style={{ border:'none', background:'none', color:'#b91c1c', cursor:'pointer' }}>刪除</button>}

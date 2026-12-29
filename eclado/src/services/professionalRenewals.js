@@ -39,7 +39,6 @@ export async function uploadProfessionalAwardEvidence(userId, values, file) {
     p_evidence_id: null,
     p_student_name: values.studentName,
     p_completed_on: values.completedOn,
-    p_award_number: values.awardNumber,
     p_storage_path: storagePath,
     p_original_name: file.name,
     p_mime_type: optimizedImage.file.type,

@@ -53,7 +53,8 @@ test('唯讀預覽：台灣跨年、資格邊界、歷史申請與人數分開�
 function fixtures() {
   const common = {renewal_year:2027,assessment_year:2026,role:'instructor',member_role:'instructor',evidence:[],recent_notices:[],assessment:{annual_sales_amount:120000,annual_threshold:120000,a_qualified:true,quarters:[]}};
   return [
-    {...common,id:'app-a',application_id:'app-a',user_id:'a',member_name:'測試師資甲',status:'submitted',can_finalize:true},
+    {...common,id:'app-a',application_id:'app-a',user_id:'a',member_name:'測試師資甲',status:'submitted',can_finalize:true,
+      evidence:[{id:'award-a',student_name:'測試學員',completed_on:'2026-10-07',award_number:'OLD-TEST',status:'pending',storage_path:'test/award.jpg'}]},
     {...common,id:'2027:b',application_id:null,user_id:'b',member_name:'測試經銷乙',role:'distributor',member_role:'distributor',status:'overdue',can_downgrade:true,
       assessment:{annual_sales_amount:131797,annual_threshold:26959,a_qualified:true,quarterly_route_qualified:true,annual_route_qualified:true,
         quarters:[{quarter_start:'2026-10-01',calendar_quarter:4,sales_amount:118675,threshold_amount:22827,meets_quarter_threshold:true}] }},
@@ -115,6 +116,9 @@ async function setup(page:Page, options:{readOnly?:boolean; missing?:boolean; fa
 
 test('年度名單、單人結算與篩選不影響其他會員',async({page})=>{
   const calls=await setup(page);
+  const award = page.getByText('測試學員 · 2026-10-07', { exact:true });
+  await expect(award).toBeVisible();
+  await expect(award.locator('..').getByRole('button', { name:'查看圖片' })).toBeVisible();
   await expect(page.getByRole('button',{name:'執行年度結算'})).toHaveCount(0);
   page.once('dialog',dialog=>dialog.accept());
   await page.getByRole('button',{name:'結算此會員'}).click();
