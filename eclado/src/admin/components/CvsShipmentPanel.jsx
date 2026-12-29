@@ -20,11 +20,12 @@ export default function CvsShipmentPanel({ order, canWrite, onShip }) {
   const [notice, setNotice] = useState('');
   const [health, setHealth] = useState(undefined);
   const [healthVersion, setHealthVersion] = useState(0);
-  const [shipments, setShipments] = useState([]);
-  const ecpay = ECPAY_CVS_TEST_ENABLED && details?.store.provider === 'ecpay';
-  const lockedBoxes = ecpay && shipments.length > 0;
+  const [shipments, setShipments] = useState(null);
+  const ecpay = ECPAY_CVS_TEST_ENABLED && details?.store?.provider === 'ecpay';
   const editable = canWrite && ['paid', 'preparing'].includes(order.status);
-  const label = details?.store.carrier === 'family' ? '全家' : '7-ELEVEN';
+  const canEditBoxes = editable && (!ecpay || shipments?.length === 0);
+  const isFamily = details?.store.carrier === 'family';
+  const label = isFamily ? '全家' : '7-ELEVEN';
 
   function apply(result) {
     setDetails(result);
@@ -46,7 +47,7 @@ export default function CvsShipmentPanel({ order, canWrite, onShip }) {
       .then(result => { if (active) setShipments(result.shipments); })
       .catch(failure => { if (active) setError(failure.message); });
     return () => { active = false; };
-  }, [ecpay, order.id]);
+  }, [ecpay, order.id, healthVersion]);
 
   useEffect(() => {
     let active = true;
@@ -70,7 +71,7 @@ export default function CvsShipmentPanel({ order, canWrite, onShip }) {
 
   const validCount = /^\d+$/.test(count) && Number(count) >= 1 && Number(count) <= 99;
   const dirty = !details || Number(count) !== details.boxes.length
-    || boxes.slice(0, Number(count)).some((box, index) => box.trim() !== (details.boxes[index] || ''));
+    || (!ecpay && boxes.slice(0, Number(count)).some((box, index) => box.trim() !== (details.boxes[index] || '')));
 
   async function run(action) {
     if (busy) return;
@@ -83,7 +84,7 @@ export default function CvsShipmentPanel({ order, canWrite, onShip }) {
         return;
       }
       const result = await manageCvsShipment(order.id, action, action === 'save'
-        ? Array.from({ length: Number(count) }, (_, index) => boxes[index]?.trim() || null) : null);
+        ? Array.from({ length: Number(count) }, (_, index) => (ecpay ? details.boxes[index] : boxes[index]?.trim()) || null) : null);
       if (action === 'read') {
         setDetails(result);
         setHealthVersion(previous => previous + 1);
@@ -141,34 +142,48 @@ export default function CvsShipmentPanel({ order, canWrite, onShip }) {
       <p>尚需補款　NT$ {details.balance}</p>
       {details.adjustment && <p>{paymentStates[details.adjustment.state]} · NT$ {details.adjustment.amount} ·
         到期 {formatTime(details.adjustment.expiresAt)}</p>}
-      {editable && !lockedBoxes ? <>
-        <label style={{ display: 'block', margin: '10px 0' }}>出貨箱數 <input style={{ ...control, width: 74, marginLeft: 6 }}
-          type="number" min="1" max="99" value={count} onChange={event => setCount(event.target.value)} /></label>
-        {validCount && Array.from({ length: Number(count) }, (_, index) => <label key={index}
+      {canEditBoxes && <label style={{ display: 'block', margin: '10px 0' }}>出貨箱數 <input style={{ ...control, width: 74, marginLeft: 6 }}
+        type="number" min="1" max="99" value={count} onChange={event => setCount(event.target.value)} /></label>}
+      {!ecpay && (canEditBoxes
+        ? validCount && Array.from({ length: Number(count) }, (_, index) => <label key={index}
           style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 6 }}>
           第 {index + 1} 箱物流單號
           <input style={{ ...control, flex: 1, minWidth: 0 }} maxLength={64} value={boxes[index] || ''} onChange={event => {
             const value = event.target.value;
             setBoxes(previous => Object.assign([...previous], { [index]: value }));
           }} />
-        </label>)}
-      </> : <ul>{details.boxes.map((tracking, index) => <li key={index}>第 {index + 1} 箱　{tracking || '尚無單號'}</li>)}</ul>}
+        </label>)
+        : <ul>{details.boxes.map((tracking, index) => <li key={index}>第 {index + 1} 箱　{tracking || '尚無單號'}</li>)}</ul>)}
       {ecpay && details.boxes.map((tracking, index) => {
         const box = index + 1;
-        const shipment = shipments.find(item => item.box === box);
-        return <div key={box} style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap', marginTop: 6 }}>
-          <span>第 {box} 箱 {shipment?.logisticsId ? '綠界物流編號 ' + shipment.logisticsId : ''}</span>
-          {shipment?.logisticsId
-            ? <button style={actionButton} type="button" disabled={busy} onClick={() => runEcpay('print', box)}>列印測試標籤</button>
-            : editable && <button style={actionButton} type="button" disabled={busy || dirty || details.balance > 0 || Boolean(tracking) && !shipment}
-              onClick={() => runEcpay('create', box)}>{shipment ? '查詢測試物流單' : '建立綠界測試物流單'}</button>}
-        </div>;
+        const shipment = shipments?.find(item => item.box === box);
+        const logisticsId = shipment?.logisticsId;
+        // ECPay documents the 7-ELEVEN code as eight shipment characters followed by four verification digits.
+        const validationCode = logisticsId && !isFamily && /^[A-Za-z0-9]{8}[0-9]{4}$/.test(tracking)
+          ? tracking.slice(-4) : '';
+        return <section key={box} aria-label={`第 ${box} 箱`}
+          style={{ borderTop: '1px solid var(--border)', paddingTop: 8, marginTop: 10 }}>
+          <h4 style={{ margin: '0 0 6px', fontSize: 12, color: 'var(--dark)' }}>第 {box} 箱</h4>
+          {tracking && <div style={{ lineHeight: 1.7, overflowWrap: 'anywhere' }}>
+            {logisticsId ? (isFamily ? '全家寄貨編號' : '7-ELEVEN 交貨便代碼') : '物流單號'}　<strong>{tracking}</strong>
+          </div>}
+          {validationCode && <div style={{ color: 'var(--mid)', lineHeight: 1.7 }}>驗證碼　{validationCode}</div>}
+          {logisticsId && <div style={{ color: 'var(--mid)', lineHeight: 1.7 }}>綠界物流編號　{logisticsId}</div>}
+          {logisticsId
+            ? <button style={{ ...actionButton, marginTop: 6 }} type="button" disabled={busy}
+              onClick={() => runEcpay('print', box)}>列印測試標籤</button>
+            : editable && shipments && (!tracking || shipment) && <button style={actionButton} type="button"
+              disabled={busy || dirty || details.balance > 0} onClick={() => runEcpay('create', box)}>
+              {shipment ? '查詢測試物流單' : '建立綠界測試物流單'}
+            </button>}
+        </section>;
       })}
       {editable && details.balance > 0 && hasLivePayment && (
         <p style={{ color: 'var(--mid)' }}>舊付款單尚待銀行確認，請先查詢補款狀態。</p>
       )}
       <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginTop: 10 }}>
-        {editable && !lockedBoxes && <button style={actionButton} type="button" disabled={busy || !validCount} onClick={() => run('save')}>儲存箱數與單號</button>}
+        {canEditBoxes && <button style={actionButton} type="button" disabled={busy || !validCount}
+          onClick={() => run('save')}>{ecpay ? '儲存箱數' : '儲存箱數與單號'}</button>}
         {editable && details.balance > 0 && <button style={actionButton} type="button" disabled={busy || dirty || hasLivePayment} onClick={() => {
           if (details.adjustment?.state !== 'open' || window.confirm('建立新連結將撤銷原連結。確定繼續嗎？')) void run('issue');
         }}>建立 48 小時補款連結</button>}
