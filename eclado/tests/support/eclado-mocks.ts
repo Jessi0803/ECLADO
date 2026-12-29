@@ -1973,7 +1973,7 @@ export async function mockEcladoApis(page: Page, options: MockEcladoApiOptions =
         attemptNo: 2,
       });
     });
-    await page.route('https://pay.ecladotaiwan.com/api/orders/member-payment-summaries', async route => {
+    await page.route('**/api/orders/member-payment-summaries', async route => {
       const authorization = route.request().headers().authorization || '';
       options.onPaymentSummaryRequest?.(authorization);
       if (!authorization) return json(route, { ok:false, error:'請先登入會員' }, 401);
@@ -1996,7 +1996,7 @@ export async function mockEcladoApis(page: Page, options: MockEcladoApiOptions =
         });
       return json(route, { ok:true, summaries });
     });
-    await page.route('https://pay.ecladotaiwan.com/api/orders/payment-instructions', async route => {
+    await page.route('**/api/orders/payment-instructions', async route => {
       if (options.paymentInstructionError) {
         return json(route, { ok: false, error: options.paymentInstructionError }, 400);
       }

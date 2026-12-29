@@ -118,6 +118,7 @@ export default function CheckoutPage({ cart:storeCart, cartReady = true, checkou
   const [orderRecoveryError, setOrderRecoveryError] = useState('');
   const recoveryMounted = useRef(true);
   const orderRecoveryRef = useRef(false);
+  const paymentQueryRef = useRef(null);
   const [submitting, setSubmitting] = useState(false);
   const [couponInput, setCouponInput] = useState('');
   const [appliedCouponCode, setAppliedCouponCode] = useState('');
@@ -289,14 +290,19 @@ export default function CheckoutPage({ cart:storeCart, cartReady = true, checkou
   }
 
   async function restorePayment(savedPayment = activePayment.current, { background = false, resume = true } = {}) {
-    if (!savedPayment) return;
+    if (!savedPayment || (background && paymentQueryRef.current)) return;
+    const paymentAtStart = activePayment.current;
+    const query = {};
+    paymentQueryRef.current = query;
+    const isCurrentQuery = () => recoveryMounted.current
+      && paymentQueryRef.current === query && activePayment.current === paymentAtStart;
     if (!background) {
       setRestoringPayment(true);
       setPaymentError('');
     }
     try {
       const result = await querySinopacPayment({ ...savedPayment, resume });
-      if (!recoveryMounted.current) return;
+      if (!isCurrentQuery()) return;
       const gatewayState = getPaymentResultStatus(result.response);
       const deadlineTime = new Date(
         result.order?.payment_due_at || savedPayment.paymentDueAt || '',
@@ -355,7 +361,7 @@ export default function CheckoutPage({ cart:storeCart, cartReady = true, checkou
       hydrateStoredPayment(payment, state);
       return state;
     } catch (error) {
-      if (!recoveryMounted.current) return;
+      if (!isCurrentQuery()) return;
       if (['ORDER_NOT_FOUND', 'PAYMENT_ACCESS_INVALID'].includes(error?.code)) {
         clearPendingPayment(savedPayment.orderNo);
         setPage('shop');
@@ -363,7 +369,10 @@ export default function CheckoutPage({ cart:storeCart, cartReady = true, checkou
       }
       if (!background) hydrateStoredPayment(savedPayment, 'error');
     } finally {
-      if (!background) setRestoringPayment(false);
+      if (paymentQueryRef.current === query) {
+        paymentQueryRef.current = null;
+        if (!background && recoveryMounted.current) setRestoringPayment(false);
+      }
     }
   }
 

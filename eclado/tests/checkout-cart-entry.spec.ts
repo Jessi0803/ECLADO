@@ -123,6 +123,7 @@ test('付款單建立後回應中斷，從購物車查回原單及原虛擬帳�
   const { orders } = await setUpCheckout(page);
   const gatewayRequests: string[] = [], queries: string[] = [];
   const atmAccount = '8071234567890222';
+  let accountAvailable = false;
   await page.route('**/api/sinopac/create-payment', route => {
     gatewayRequests.push(route.request().postDataJSON().orderNo);
     return route.abort('failed');
@@ -139,27 +140,73 @@ test('付款單建立後回應中斷，從購物車查回原單及原虛擬帳�
   await page.route('**/api/sinopac/query-payment', route => {
     const { orderNo } = route.request().postDataJSON();
     queries.push(orderNo);
-    return route.fulfill({ json: { ok: true, paymentState: queries.length === 1 ? 'initiated' : 'pending',
+    return route.fulfill({ json: { ok: true, paymentState: accountAvailable ? 'pending' : 'initiated',
       response: { Status: 'S' }, order: { id: orderNo, payment_due_at: paymentDueAt },
-      instruction: queries.length === 1 ? null : { order_id: orderNo, atm_account: atmAccount },
+      instruction: { order_id: orderNo, attempt_no: 1, atm_account: accountAvailable ? atmAccount : null },
     } });
   });
   await page.goto('/cart');
   await enterCartCheckout(page);
   await confirmCheckoutDetails(page);
   await page.getByRole('button', { name: '確認訂單', exact: true }).click();
-  await expect(page.getByRole('heading', { name: '付款狀態待確認', exact: true })).toBeVisible();
+  await expect.poll(() => gatewayRequests.length).toBe(1);
   await page.goto('/cart');
   await enterCartCheckout(page);
   await expect(page.getByText('正在確認付款資訊，訂單已為你保留，請稍後再查詢。', { exact: true })).toBeVisible();
-  await page.getByRole('button', { name: '重新查詢付款狀態', exact: true }).click();
+  accountAvailable = true;
+  await page.getByRole('button', { name: '查看訂單狀態', exact: true }).click();
   await expect(page.getByText(atmAccount, { exact: true })).toBeVisible();
   await expect(page.getByText('2099/01/01 08:00 前', { exact: true })).toBeVisible();
   await expect(page.getByText(/4,100/).first()).toBeVisible();
   expect(orders).toHaveLength(1);
   expect(gatewayRequests).toHaveLength(1);
-  expect(queries).toEqual([gatewayRequests[0], gatewayRequests[0]]);
+  expect(queries.length).toBeGreaterThanOrEqual(2);
+  expect(new Set(queries)).toEqual(new Set(gatewayRequests));
   expect(await page.evaluate(id => sessionStorage.getItem(`eclado_order_request_v1:${id}`), memberId)).toBeNull();
   await page.goto('/cart');
   await expect(page.getByText('胜肽修護精華液', { exact: true })).toHaveCount(0);
+});
+
+test('原 ATM 帳號已查回時，不會被較早的自動查單結果覆蓋', async ({ page }) => {
+  const { orders, payments } = await setUpCheckout(page);
+  const orderNo = 'ECL-ATM-QUERY-ORDER';
+  const atmAccount = '8071234567890222';
+  let allowOldResponse!: () => void;
+  let oldRequestStarted!: () => void;
+  const oldResponse = new Promise<void>(resolve => { allowOldResponse = resolve; });
+  const oldRequest = new Promise<void>(resolve => { oldRequestStarted = resolve; });
+  let automaticQueries = 0;
+  await page.route('**/api/sinopac/query-payment', async route => {
+    const request = route.request().postDataJSON();
+    expect(request.orderNo).toBe(orderNo);
+    if (request.resume && ++automaticQueries === 2) {
+      oldRequestStarted();
+      await oldResponse;
+    }
+    const account = request.resume ? null : atmAccount;
+    return route.fulfill({ json: { ok: true, paymentState: account ? 'pending' : 'initiated',
+      order: { id: orderNo, payment_due_at: paymentDueAt },
+      instruction: { order_id: orderNo, attempt_no: 1, atm_account: account },
+    } });
+  });
+  await page.goto('/');
+  await page.evaluate(({ orderNo, memberId, paymentDueAt }) => {
+    sessionStorage.setItem('eclado_pending_payment', JSON.stringify({
+      version: 2, orderNo, checkoutOwner: memberId, accessType: 'token', paymentToken: 'original-test-token',
+      checkoutIncomplete: true, attemptNo: 1, method: 'atm', amount: 4100, paymentDueAt,
+      summary: { subtotal: 3980, shipping: 120, total: 4100, paymentTotal: 4100, items: [] },
+    }));
+  }, { orderNo, memberId, paymentDueAt });
+  await page.goto('/checkout');
+  await oldRequest;
+  await page.getByRole('button', { name: '查看訂單狀態', exact: true }).click();
+  await expect(page.getByText(atmAccount, { exact: true })).toBeVisible();
+  const finished = page.waitForResponse(response => response.url().endsWith('/api/sinopac/query-payment')
+    && response.request().postDataJSON().resume === true);
+  allowOldResponse();
+  await (await finished).finished();
+  await page.evaluate(() => new Promise<void>(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))));
+  await expect(page.getByText(atmAccount, { exact: true })).toBeVisible();
+  expect(orders).toHaveLength(0);
+  expect(payments).toHaveLength(0);
 });
