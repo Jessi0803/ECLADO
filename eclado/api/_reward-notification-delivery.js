@@ -78,6 +78,20 @@ function rewardNoticeMessage(payload, audience) {
   lines.push('', audience === 'admin' ? '請登入管理後台處理：https://ecladotaiwan.com/admin' : 'ECLADO Taiwan');
   return { subject: `ECLADO｜${title}`, text: lines.join('\n') };
 }
+function cvsShipmentNoticeMessage(payload, storefront) {
+  const carrier = { '7eleven': '7-ELEVEN', family: '全家' }[payload.carrier];
+  if (!carrier) throw new Error('Unknown CVS carrier');
+  const subject = `ECLADO｜第 ${payload.box} 箱已寄出`;
+  const text = [
+    `您的第 ${payload.box} 箱已透過 ${carrier} 寄出（共 ${payload.boxCount} 箱）。`,
+    `訂單編號：${payload.orderId}`,
+    `取貨門市：${payload.store}`,
+    ...(payload.tracking ? [`物流單號：${payload.tracking}`] : []),
+    '',
+    `查看各箱進度：${new URL(payload.guest ? '/order-lookup' : '/account', storefront)}`,
+  ].join('\n');
+  return { subject, text };
+}
 async function deliverRewardNotice(job, { env = process.env, fetchImpl = fetch, timeoutMs = 5000 } = {}) {
   const line = job.channel === 'line';
   const credential = line ? env.LINE_CHANNEL_ACCESS_TOKEN : env.RESEND_API_KEY;
@@ -90,6 +104,7 @@ async function deliverRewardNotice(job, { env = process.env, fetchImpl = fetch, 
     case 'course': message = (await import('./_course-notice-content.mjs')).courseNoticeMessage(job.payload); break;
     case 'instructor_student': message = instructorStudentNoticeMessage(job.payload, job.audience); break;
     case 'shopping_credit': message = shoppingCreditNoticeMessage(job.payload, line); break;
+    case 'cvs_shipment': message = cvsShipmentNoticeMessage(job.payload, env.COURSE_STOREFRONT_ORIGIN); break;
     default: message = rewardNoticeMessage(job.payload, job.audience);
   }
   const linkify = job.payload.kind === 'course' && (job.payload.after_class === true || job.payload.full_message === true || job.payload.without_zoom === true || job.payload.title);
@@ -133,8 +148,7 @@ async function deliverRewardNotice(job, { env = process.env, fetchImpl = fetch, 
       const id = acceptedId || (line ? response.headers.get('x-line-request-id') : body.id);
       return { result: 'accepted', providerId: /^[a-zA-Z0-9_-]{1,120}$/.test(id || '') ? id : null };
     }
-    // Confirmed user decision: even LINE 5xx falls back immediately. LINE's
-    // contract permits already-accepted 5xx, so this may duplicate across channels.
+    // Each notice queue decides how to handle an uncertain provider response.
     if (line) return { result: response.status === 409 ? 'ambiguous' : response.status >= 500 ? 'line_server_error' : response.status === 429 ? 'line_rate_limited' : 'line_rejected' };
     if (response.status === 429) return { result: 'transient' };
     if (response.status >= 500 || response.status === 409) return { result: 'ambiguous' };

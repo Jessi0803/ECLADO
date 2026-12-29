@@ -21,7 +21,7 @@ function sameSecret(first, second) {
   return a.length === b.length && timingSafeEqual(a, b);
 }
 
-module.exports = function handler(req, res) {
+module.exports = async function handler(req, res) {
   res.setHeader('Cache-Control', 'no-store');
   if (process.env.VERCEL_ENV !== 'preview' || process.env.VERCEL_GIT_COMMIT_REF !== previewBranch
       || process.env.CVS_PICKUP_TEST_ENABLED !== 'true') return res.status(404).end();
@@ -41,15 +41,28 @@ module.exports = function handler(req, res) {
     ? incoming.pathname.slice(routePrefix.length) : incoming.searchParams.get('__cvs_route');
   const readOnly = route === 'health';
   const browserReturn = route === 'return';
-  const valid = (req.method === 'POST' && (browserReturn || endpoints.has(route)))
+  const notificationRun = route === 'api/cvs-pickup/dispatch-notices';
+  const valid = (req.method === 'POST' && (browserReturn || notificationRun || endpoints.has(route)))
     || (req.method === 'GET' && (readOnly || browserReturn));
   if (!valid) return res.status(404).end();
 
-  if (route === 'api/shipping-payment/reconcile') {
+  if (notificationRun || route === 'api/shipping-payment/reconcile') {
     const schedule = process.env.CRON_SECRET;
     if (schedule && sameSecret(req.headers.authorization, 'Bearer ' + schedule)) {
       req.headers['x-cleanup-key'] = process.env.ORDER_CLEANUP_KEY;
     }
+    if (sameSecret(req.headers['x-cleanup-key'], process.env.ORDER_CLEANUP_KEY)) {
+      try {
+        const { dispatchCvsShipmentNotices } = require('./_cvs-shipment-notices.js');
+        const result = await dispatchCvsShipmentNotices();
+        if (result.processed) console.info('[CVS shipment notices]', result);
+        if (notificationRun) return res.status(200).json(result);
+      } catch {
+        console.error('[CVS shipment notices] dispatch interrupted');
+        if (notificationRun) return res.status(503).json({ error: 'Shipment notices are temporarily unavailable' });
+      }
+    }
+    if (notificationRun) return res.status(401).end();
   }
   incoming.searchParams.delete('__cvs_route');
   req.url = '/' + route + incoming.search;

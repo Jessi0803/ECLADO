@@ -216,6 +216,48 @@ test('per-box progress gates pickup completion and leaves returned parcels for s
     assert.deepEqual(await rewardEvents(race), [['pending', 0], ['credit', race.reward]]);
   }
 
+  await db.exec('alter table public.profiles add column if not exists line_user_id text');
+  await db.query('update public.profiles set line_user_id=$1 where id=$2', ['U00000000000000000000000000000001', student]);
+  for (let run = 0; run < 2; run++) await db.exec(read('supabase-cvs-shipment-notices-uat.sql'));
+  const queue = async () => (await db.query(`select order_id,box,channel,state,attempts,line_result
+    from public.cvs_shipment_notices_test order by order_id,box`)).rows;
+  const claim = () => scalar('select public.cvs_claim_shipment_notice_test() value');
+  const finish = (job, result) => scalar('select public.cvs_finish_shipment_notice_test($1,$2,$3) value', [job.key, job.lease, result]);
+  const noticeOrder = await checkout('family', 2);
+  assert.deepEqual(await queue(), [], 'No historical backfill or label-only notice');
+  await assert.rejects(db.query("update public.orders set status='shipped' where id=$1", [noticeOrder.id]), /綠界交寄回傳/);
+  await notify(noticeOrder, 0, 300, -8);
+  assert.deepEqual(await queue(), []);
+  await notify(noticeOrder, 0, 3032, -7);
+  await notify(noticeOrder, 0, 3032, -6);
+  assert.equal(await orderStatus(noticeOrder), 'paid');
+  assert.deepEqual((await queue()).map(row => row.box), [1]);
+  const firstNotice = await claim();
+  assert.equal(firstNotice.channel, 'line');
+  assert.equal(firstNotice.payload.carrier, 'family');
+  assert.equal(await claim(), null);
+  assert.equal(await finish(firstNotice, 'line_rejected'), true);
+  const fallback = await claim();
+  assert.equal(fallback.channel, 'email');
+  assert.equal(fallback.key, firstNotice.key);
+  assert.equal(await finish(firstNotice, 'accepted'), false, 'Expired lease cannot finish a different attempt');
+  assert.equal(await finish(fallback, 'simulated'), true);
+  await notify(noticeOrder, 1, 3032, -4);
+  await notify(noticeOrder, 1, 3032, -3);
+  assert.equal(await orderStatus(noticeOrder), 'shipped');
+  const secondNotice = await claim();
+  assert.equal(secondNotice.payload.box, 2);
+  assert.equal(await finish(secondNotice, 'ambiguous'), true);
+  assert.equal(await claim(), null, 'An uncertain LINE response waits before retrying');
+  await db.query('update public.cvs_shipment_notices_test set next_run_at=now() where box=2');
+  const retried = await claim();
+  assert.equal(retried.channel, 'line');
+  assert.equal(retried.key, secondNotice.key);
+  assert.equal(await finish(retried, 'accepted'), true);
+  assert.deepEqual((await queue()).map(row => [row.box,row.channel,row.state,row.line_result]),
+    [[1,'email','simulated','line_rejected'],[2,'line','sent',null]]);
+  assert.equal(await claim(), null);
+
   await actor(student);
   await assert.rejects(progress(order), { code: '42501' });
   await assert.rejects(returnsPending(returned), { code: '42501' });
