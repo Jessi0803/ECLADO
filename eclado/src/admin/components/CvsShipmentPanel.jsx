@@ -1,12 +1,14 @@
 import React, { useEffect, useId, useState } from 'react';
 import { cvsApi, manageCvsShipment, readCvsReconcileHealth, submitEcpayTestForm } from '../../services/cvsPickup.js';
 import { ECPAY_CVS_TEST_ENABLED } from '../../config/runtime.js';
+import { CVS_BOX_FEE } from '../../domain/shipping.js';
 import './CvsShipmentPanel.css';
 
 const paymentStates = { open: '待補款', paid: '已補款', revoked: '已撤銷', expired: '已過期' };
 const receiptLabels = { late: '晚到款', duplicate: '重複收款' };
 const attemptLabels = { creating: '建立中', undelivered: '付款資訊未交付', waiting: '等待付款', unknown: '待銀行確認', closed: '已關閉', paid: '已收款' };
 const livePaymentStates = new Set(['creating', 'undelivered', 'waiting', 'unknown']);
+const isLivePayment = attempt => livePaymentStates.has(attempt.state);
 const formatTime = date => new Date(date).toLocaleString('zh-TW', { timeZone: 'Asia/Taipei', hour12: false });
 
 export default function CvsShipmentPanel({ order, canWrite, onShip }) {
@@ -63,7 +65,7 @@ export default function CvsShipmentPanel({ order, canWrite, onShip }) {
     return () => { active = false; window.clearInterval(timer); };
   }, [healthVersion]);
 
-  const hasLivePayment = details?.attempts.some(attempt => livePaymentStates.has(attempt.state));
+  const hasLivePayment = details?.attempts.some(isLivePayment);
   const canRevokeLink = editable && details?.adjustment?.state === 'open';
   const reconciliationAlert = health?.unavailable ? '無法讀取補款查單監控，請通知維運。'
     : health?.stalled ? '補款查單已超過 10 分鐘未完成，請通知維運。'
@@ -99,8 +101,32 @@ export default function CvsShipmentPanel({ order, canWrite, onShip }) {
         await onShip();
         return;
       }
-      const result = await manageCvsShipment(order.id, action, action === 'save'
-        ? Array.from({ length: Number(count) }, (_, index) => (ecpay ? details.boxes[index] : boxes[index]?.trim()) || null) : null);
+      let boxesToSave = null;
+      if (action === 'save') {
+        const latest = await manageCvsShipment(order.id);
+        setDetails(latest);
+        if (latest.adjustment?.state !== 'open' || latest.adjustment?.id !== details.adjustment?.id) setLink('');
+
+        const previousCount = latest.boxes.length || 1;
+        const nextCount = Number(count);
+        const openLink = latest.adjustment?.state === 'open';
+        const pendingPayment = latest.attempts.some(isLivePayment);
+        if (nextCount !== previousCount && (openLink || pendingPayment)) {
+          // The current balance already deducts posted supplemental payments.
+          const nextBalance = latest.balance + (nextCount - previousCount) * CVS_BOX_FEE;
+          if (nextBalance < 0) throw new Error('變更箱數將使已補款超過運費，請先交由財務處理。');
+          const warning = [
+            `出貨箱數將由 ${previousCount} 箱改為 ${nextCount} 箱。`,
+            openLink && '儲存後，原補款連結將失效。',
+            `調整後預計尚需補款 NT$ ${nextBalance.toLocaleString('zh-TW')}。`,
+            pendingPayment && '舊付款單尚待銀行確認，確認前暫時無法建立新補款連結。',
+            '確定儲存嗎？',
+          ].filter(Boolean).join('\n');
+          if (!window.confirm(warning)) return;
+        }
+        boxesToSave = Array.from({ length: nextCount }, (_, index) => (ecpay ? latest.boxes[index] : boxes[index]?.trim()) || null);
+      }
+      const result = await manageCvsShipment(order.id, action, boxesToSave);
       if (action === 'read') {
         setDetails(result);
         setHealthVersion(previous => previous + 1);
@@ -161,7 +187,7 @@ export default function CvsShipmentPanel({ order, canWrite, onShip }) {
         <div className="cvs-shipment-row cvs-shipment-section-heading">
           <h4>{canEditBoxes ? <label htmlFor={countId}>出貨箱數</label> : '出貨箱數'}</h4>
           {canEditBoxes && <input id={countId} className="cvs-shipment-count" type="number" min="1" max="99"
-            value={count} onChange={event => setCount(event.target.value)} />}
+            disabled={busy} value={count} onChange={event => setCount(event.target.value)} />}
           {ecpay && canEditBoxes && <button className="cvs-shipment-primary" type="button"
             disabled={busy || !validCount} onClick={() => run('save')}>儲存箱數</button>}
           <span className="cvs-shipment-count-summary">{savedCountLabel}</span>
@@ -244,7 +270,7 @@ export default function CvsShipmentPanel({ order, canWrite, onShip }) {
                 <label className="cvs-shipment-tracking">
                   <span>物流單號</span>
                   <input aria-label={`${boxName}物流單號`}
-                    maxLength={64} value={boxes[index] || ''} onChange={event => {
+                    disabled={busy} maxLength={64} value={boxes[index] || ''} onChange={event => {
                       const value = event.target.value;
                       setBoxes(previous => Object.assign([...previous], { [index]: value }));
                     }} />

@@ -187,3 +187,75 @@ test('後台保存每箱單號、建立補款連結並按補款結果解除出�
   await expect.poll(() => patches.at(-1)).toMatchObject({ status: 'shipped', shipped_at: expect.any(String) });
   expect(patches.at(-1)).not.toHaveProperty('shipping_carrier');
 });
+
+test('調整出貨箱數先確認補款差額，取消時保留舊連結', async ({ page }) => {
+  test.skip(process.env.VITE_ECPAY_CVS_TEST_ENABLED !== 'true', '僅驗證綠界測試出貨面板');
+  const ecpayStore = { ...store, provider: 'ecpay' };
+  const order = { ...adminOrderRows[1], status: 'paid', fulfillment_method: 'cvs_pickup', cvs_store: ecpayStore };
+  await mockEcladoApis(page, {
+    authUser: { ...member, id: 'admin-user-1', email: 'admin@example.test' }, orders: [order],
+    backofficeAccess: { role: 'admin', permissions: ['orders.read', 'orders.write'] },
+  });
+  let boxes = [null, null];
+  let saves = 0;
+  let adjustment: { id: string; state: string; amount: number; expiresAt: string } | null = null;
+  let awaitingBank = false;
+  await page.route('**/api/cvs-pickup/ecpay-shipment', route => route.fulfill({ json: { shipments: [] } }));
+  await page.route('**/rest/v1/rpc/cvs_reconcile_health', route => route.fulfill({ json: null }));
+  await page.route('**/rest/v1/rpc/cvs_manage_shipment', route => {
+    const body = route.request().postDataJSON();
+    if (body.p_action === 'issue') adjustment = { id: 'test-adjustment', state: 'open', amount: 60, expiresAt };
+    if (body.p_action === 'save') {
+      saves += 1;
+      boxes = body.p_boxes;
+      if (adjustment) adjustment.state = 'revoked';
+    }
+    const attempts = awaitingBank ? [{ provider_order_no: 'TEST-OLD', state: 'unknown' }] : [];
+    return route.fulfill({ json: { store: ecpayStore, firstBoxShipping: 60, balance: (boxes.length - 1) * 60,
+      boxes, adjustment, attempts, exceptions: [] } });
+  });
+  await page.goto('/admin');
+  if ((page.viewportSize()?.width || 0) <= 900) await page.getByRole('button', { name: '開啟選單' }).click();
+  await page.locator('.app-sidebar button:not(.sidebar-star)').filter({ hasText: '訂單管理' }).first().click();
+  await page.getByText(order.id, { exact: true }).click();
+  const panel = page.getByRole('region', { name: '7-ELEVEN 出貨與補運費' });
+  const issue = panel.getByRole('button', { name: '建立 48 小時補款連結' });
+  const save = panel.getByRole('button', { name: '儲存箱數', exact: true });
+  const count = panel.getByLabel('出貨箱數');
+  const link = panel.getByLabel('補款連結', { exact: true });
+  await issue.click();
+  await expect(link).toBeVisible();
+
+  await count.fill('1');
+  const cancelDialog = page.waitForEvent('dialog');
+  const firstClick = save.click();
+  const firstPrompt = await cancelDialog;
+  const firstMessage = firstPrompt.message();
+  await firstPrompt.dismiss();
+  await firstClick;
+  expect(firstMessage).toContain('原補款連結將失效');
+  expect(firstMessage).toContain('調整後預計尚需補款 NT$ 0');
+  expect(firstMessage).not.toContain('銀行確認');
+  expect(saves).toBe(0);
+  await expect(link).toBeVisible();
+  await expect(count).toHaveValue('1');
+  await expect(panel.getByText('已儲存 2 箱')).toBeVisible();
+
+  // The bank attempt can appear after the order details were opened.
+  awaitingBank = true;
+  await count.fill('3');
+  const acceptDialog = page.waitForEvent('dialog');
+  const secondClick = save.click();
+  const secondPrompt = await acceptDialog;
+  const secondMessage = secondPrompt.message();
+  await secondPrompt.accept();
+  await secondClick;
+  expect(secondMessage).toContain('出貨箱數將由 2 箱改為 3 箱');
+  expect(secondMessage).toContain('原補款連結將失效');
+  expect(secondMessage).toContain('調整後預計尚需補款 NT$ 120');
+  expect(secondMessage).toContain('確認前暫時無法建立新補款連結');
+  await expect(panel.getByText('已儲存出貨資料。')).toBeVisible();
+  expect(saves).toBe(1);
+  await expect(link).toHaveCount(0);
+  await expect(issue).toBeDisabled();
+});
