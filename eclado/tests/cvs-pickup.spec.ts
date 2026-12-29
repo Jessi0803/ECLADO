@@ -72,7 +72,15 @@ for (const guest of [false, true]) {
     await page.getByRole('button', { name: '選擇取貨門市', exact: true }).click();
     const popup = await popupPromise;
     await expect(popup.getByRole('heading', { name: '門市已選擇' })).toBeVisible();
-    await expect(page.getByRole('region', { name: '7-ELEVEN 取貨門市' })).toContainText(store.code);
+    const storeCard = page.getByRole('region', { name: '7-ELEVEN 取貨門市' }).locator('.cvs-store-picker--selected');
+    await expect(storeCard.getByRole('status')).toContainText(store.name);
+    await expect(storeCard.getByRole('status')).toContainText(store.code);
+    await expect(storeCard.getByRole('status')).toContainText(store.address);
+    const reopenMap = page.context().waitForEvent('page');
+    await storeCard.getByRole('button', { name: '重選門市', exact: true }).click();
+    const reopened = await reopenMap;
+    await expect(reopened.getByRole('heading', { name: '門市已選擇' })).toBeVisible();
+    await expect(storeCard.getByText(store.address, { exact: true })).toBeVisible();
     await expect(page.locator('#checkout-name')).toHaveValue('測試收件人');
     await page.getByRole('button', { name: '繼續確認付款' }).click();
     await expect(page.getByTestId('checkout-fields')).toContainText(store.address);
