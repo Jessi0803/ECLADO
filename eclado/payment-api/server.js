@@ -13,10 +13,12 @@ const { mountCvsRoutes } = require('./cvs-pickup.cjs');
 const { mountCoursePaymentRoutes } = require('./course-payments.cjs');
 const { createPaymentTrace } = require('./checkout-events.cjs');
 const { createDiagnosticWriter } = require('./sinopac-diagnostics.cjs');
+const { configureTestBankRelay } = require('./sinopac-test-relay.cjs');
 
 const app = express();
 const port = process.env.PORT || 3000;
 const baseUrl = process.env.SINOPAC_API_BASE_URL || 'https://apisbx.sinopac.com/funBIZ-Sbx/QPay.WebAPI/api';
+const testBankRelay = configureTestBankRelay(process.env, baseUrl);
 const supabaseUrl = process.env.SUPABASE_URL || '';
 const supabaseServiceKey = process.env.SUPABASE_SERVICE_ROLE_KEY || process.env.SUPABASE_SERVICE_KEY || '';
 const recordBankDiagnostic = createDiagnosticWriter({ url: supabaseUrl, key: supabaseServiceKey });
@@ -142,15 +144,14 @@ function getSinopacPaymentError(response) {
 async function sinopacPost(path, body) {
   const xKey = must(process.env.SINOPAC_X_KEY, 'SINOPAC_X_KEY');
   let response;
-  try { response = await fetch(`${baseUrl}/${path}`, {
-    method: 'POST',
-    headers: {
-      'Content-Type': 'application/json',
-      'X-KeyID': xKey,
-    },
-    body: JSON.stringify(body),
-    signal: AbortSignal.timeout(12000),
-  }); } catch (error) {
+  try {
+    response = testBankRelay ? await testBankRelay(path, body, xKey) : await fetch(`${baseUrl}/${path}`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'X-KeyID': xKey },
+      body: JSON.stringify(body),
+      signal: AbortSignal.timeout(12000),
+    });
+  } catch (error) {
     error.sinopacDiagnostic = { kind: ['AbortError','TimeoutError'].includes(error.name) ? 'timeout' : 'network' };
     throw error;
   }
