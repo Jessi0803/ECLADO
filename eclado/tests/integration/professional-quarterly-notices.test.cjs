@@ -22,9 +22,8 @@ test('一月排程只準備及領取季度通知，不進行年度結算或降�
     const res = { code:0, body:null, status(code) { this.code=code; return this; }, json(body) { this.body=body; } };
     await handler({method:'GET',headers:{authorization:'Bearer mock-secret'}},res);
     assert.equal(res.code,200);
-    assert.equal(res.body.quarterStart,'2026-10-01');
     assert.deepEqual(paths,[
-      {path:'/rest/v1/rpc/prepare_professional_quarterly_notices',body:{p_quarter_start:'2026-10-01'}},
+      {path:'/rest/v1/rpc/prepare_due_professional_renewal_notices',body:{}},
       {path:'/rest/v1/rpc/claim_professional_quarterly_notices',body:{p_limit:100}},
     ]);
     assert.equal(res.body.finalization,undefined);
@@ -33,13 +32,6 @@ test('一月排程只準備及領取季度通知，不進行年度結算或降�
     if(originalSecret===undefined) delete process.env.CRON_SECRET; else process.env.CRON_SECRET=originalSecret;
     if(originalKey===undefined) delete process.env.SUPABASE_SERVICE_ROLE_KEY; else process.env.SUPABASE_SERVICE_ROLE_KEY=originalKey;
   }
-});
-
-test('任一季度內重跑都只準備上一個完整季度', () => {
-  assert.equal(handler._private.quarterStartToPrepare({ year:2027, month:1, day:1 }), '2026-10-01');
-  assert.equal(handler._private.quarterStartToPrepare({ year:2027, month:4, day:8 }), '2027-01-01');
-  assert.equal(handler._private.quarterStartToPrepare({ year:2027, month:7, day:31 }), '2027-04-01');
-  assert.equal(handler._private.quarterStartToPrepare({ year:2027, month:10, day:2 }), '2027-07-01');
 });
 
 test('季度通知清楚區分季度、年度與暫估學員數', () => {
@@ -51,4 +43,16 @@ test('季度通知清楚區分季度、年度與暫估學員數', () => {
   assert.match(result.text, /本年度累計營業額：NT\$ 80,000/);
   assert.match(result.text, /品牌專班學員暫估：5 位/);
   assert.match(result.text, /年度結算與管理員審核/);
+});
+
+test('跨年採計的通知顯示實際區段與續約週期', () => {
+  const result = handler._private.noticeText({}, { snapshot: {
+    period_start:'2026-10-01', period_end_exclusive:'2027-10-01',
+    notice_quarter:{period_start:'2026-10-05',period_end_exclusive:'2027-01-01',sales_amount:5208,threshold_amount:28696},
+  } });
+  assert.match(result.subject, /2026\/10\/05－2026\/12\/31 採購結算通知/);
+  assert.match(result.text, /續約採計期間：2026\/10\/01－2027\/09\/30/);
+  assert.match(result.text, /本段採購額/);
+  assert.match(result.text, /本段門檻：NT\$ 28,696/);
+  assert.match(result.text, /續約期累計營業額/);
 });

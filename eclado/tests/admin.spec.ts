@@ -4812,3 +4812,47 @@ for (const benefit of ['amount_gift','quantity_gift']) {
     expect(saves[1]).toMatchObject({id:null,active:false,gift_rewards:[{variant_id:101,quantity:2},{variant_id:201,quantity:3}]});
   });
 }
+
+test('會員後台的續約採購依實際日期，2026 Q3 補登仍在歷史', async ({ page }) => {
+  const memberId = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb';
+  await mockAdminApis(page, {
+    profiles: [{ ...adminProfileRows[0], id:memberId, name:'日期採計師資', role:'instructor' }],
+    applications: [],
+    professionalSales: [{
+      member_id:memberId,
+      memberships:[{ id:'active-record',role:'instructor',started_on:'2026-10-03',ended_on:null }],
+      quarters:[{
+        membership_id:'original-record',role:'distributor',quarter_start:'2026-07-01',quarter_number:1,
+        calendar_year:2026,calendar_quarter:3,period_start:'2026-09-19',period_end_exclusive:'2026-09-22',
+        sales_amount:100000,online_sales_amount:0,offline_sales_amount:100000,order_count:0,
+      },{
+        membership_id:'active-record',role:'instructor',quarter_start:'2026-10-01',quarter_number:1,
+        calendar_year:2026,calendar_quarter:4,period_start:'2026-10-03',period_end_exclusive:'2027-01-01',
+        sales_amount:1200,online_sales_amount:1200,offline_sales_amount:0,order_count:1,
+      }],
+      renewal_purchase:{ period_start:'2026-10-01',period_end_exclusive:'2027-10-01',role:'instructor',segments:[{
+        segment_number:1,segment_start:'2026-10-01',period_start:'2026-10-03',period_end_exclusive:'2026-12-31',
+        online_sales_amount:1200,offline_sales_amount:0,sales_amount:1200,order_count:1,effective_days:89,
+      }] },
+    }],
+  });
+  await page.goto('/admin');
+  await openAdminSection(page, /會員管理/);
+  await page.getByRole('button', { name:'查看日期採計師資詳情' }).click();
+  const panel = page.getByRole('dialog', { name:'會員詳情' });
+  const purchase = panel.getByRole('region', { name:'續約採購統計' });
+  await expect(purchase.getByText(/2026\/10\/03－2026\/12\/30/)).toBeVisible();
+  await expect(purchase.getByText('NT$ 1,200',{exact:true})).toBeVisible();
+  await expect(purchase.getByText('89 個有效資格日 · 1 筆有效訂單',{exact:true})).toBeVisible();
+  await expect(purchase.getByText(/100,000/)).toHaveCount(0);
+  const historyToggle = panel.getByText('歷史採購與線下補登', {exact:true});
+  await historyToggle.click();
+  const history = historyToggle.locator('..');
+  await expect(history.getByText('線下補登 NT$ 100,000',{exact:true})).toBeVisible();
+  await expect(history.getByText(/2026 Q4|1,200/)).toHaveCount(0);
+  await panel.getByText('管理線下補登',{exact:true}).click();
+  const ledger = panel.getByRole('table',{name:'自然季線下補登'});
+  await expect(ledger.getByRole('button',{name:'2026 Q3補登線下採購'})).toBeVisible();
+  await expect(ledger.getByRole('button',{name:'2026 Q4補登線下採購'})).toBeVisible();
+  await expect(ledger.getByText(/1,200/)).toHaveCount(0);
+});

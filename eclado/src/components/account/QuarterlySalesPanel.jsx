@@ -1,4 +1,5 @@
 import React from 'react';
+import RenewalPurchaseSummary, { RenewalPurchaseHistory } from '../RenewalPurchaseSummary.jsx';
 import {
   formatMoney,
   formatQuarterPeriod,
@@ -7,6 +8,16 @@ import {
   quarterTitle,
 } from '../../domain/professionalSales.js';
 
+function RenewalPurchasePanel({ sales, isMobile }) {
+  return (
+    <section aria-label="續約採購統計" style={{ marginBottom:isMobile ? 34 : 42 }}>
+      <RenewalPurchaseSummary purchase={sales.renewalPurchase} isMobile={isMobile} />
+      <p style={{ fontSize:10, color:'var(--dark)', lineHeight:1.7, marginTop:10 }}>官網採購依付款日採計商品實付金額，排除運費、取消與退貨。線下補登依原季度保存。</p>
+      <RenewalPurchaseHistory sales={sales} />
+    </section>
+  );
+}
+
 export default function QuarterlySalesPanel({ sales, loading = false, error = '', isMobile = false }) {
   if (loading) {
     return <div style={{ borderTop:'1px solid var(--black)', padding:'24px 0', color:'var(--dark)', fontSize:13 }}>正在載入季度採購資料…</div>;
@@ -14,6 +25,7 @@ export default function QuarterlySalesPanel({ sales, loading = false, error = ''
   if (error) {
     return <div role="alert" style={{ border:'1px solid #fecaca', background:'#fef2f2', color:'#991b1b', padding:'14px 16px', fontSize:12 }}>{error}</div>;
   }
+  if (sales?.renewalPurchase) return <RenewalPurchasePanel sales={sales} isMobile={isMobile} />;
 
   const current = sales?.currentQuarter;
   const recent = sales?.quarters?.slice(0, 4) || [];

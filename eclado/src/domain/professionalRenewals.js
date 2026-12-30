@@ -1,5 +1,7 @@
+import { formatQuarterPeriod, formatTaiwanDate } from './professionalSales.js';
+
 export const RENEWAL_STATUS_LABELS = Object.freeze({
-  submitted: '已送出，待年度結算',
+  submitted: '已送出，待結算',
   pending_review: '待管理員審核',
   approved: '續約通過',
   rejected: '續約未通過',
@@ -7,10 +9,24 @@ export const RENEWAL_STATUS_LABELS = Object.freeze({
   overdue: '逾期未提交，待處理',
   not_applied_downgraded: '未申請，已降回美容師',
   qualification_changed: '資格已另行變更',
+  manual_review: '到期，待人工判定',
 });
 
 export function getTaipeiYear(now = new Date()) {
   return Number(new Intl.DateTimeFormat('en', { timeZone:'Asia/Taipei', year:'numeric' }).format(now));
+}
+
+export function getDefaultRenewalYear(now = new Date()) {
+  const month = Number(new Intl.DateTimeFormat('en', { timeZone:'Asia/Taipei', month:'numeric' }).format(now));
+  return Math.max(2027, getTaipeiYear(now) + (month >= 10 ? 1 : 0));
+}
+
+export function renewalPeriodLabel(period) {
+  return period?.period_start && period?.period_end_exclusive ? formatQuarterPeriod(period) : '';
+}
+
+export function renewalQuarterLabel(quarter) {
+  return renewalPeriodLabel(quarter) || (quarter?.quarter_start ? formatTaiwanDate(quarter.quarter_start) : '');
 }
 
 // Read-only local preview while the manual-processing migration is not deployed.
@@ -66,6 +82,7 @@ export function normalizeRenewalPayload(value) {
     : {};
   return {
     currentYear: Number(source.current_year) || new Date().getFullYear(),
+    period: source.period || null,
     applicationWindowOpen: source.application_window_open === true,
     assessment: {
       ...assessment,
@@ -78,9 +95,9 @@ export function normalizeRenewalPayload(value) {
   };
 }
 
-export function renewalQualificationText(assessment) {
+export function renewalQualificationText(assessment, periodBased = false) {
   if (assessment?.quarterly_route_qualified) return '目前符合 A 條件（各有效季度達標）';
-  if (assessment?.annual_route_qualified) return '目前符合 A 條件（年度累計達標且各季非零）';
+  if (assessment?.annual_route_qualified) return `目前符合 A 條件（${periodBased ? '本期' : '年度'}累計達標且各季非零）`;
   if ((Number(assessment?.student_approved_count) || 0) >= 8) return '目前符合 B 條件（8 位學員資料已核准）';
-  return '目前為暫估，最終結果由年度結算與管理員審核確認';
+  return `目前為暫估，最終結果由${periodBased ? '本期' : '年度'}結算與管理員審核確認`;
 }

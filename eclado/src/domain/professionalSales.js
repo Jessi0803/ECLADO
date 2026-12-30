@@ -30,6 +30,7 @@ export function normalizeProfessionalSales(value) {
       is_partial: quarter.is_partial === true,
     }))
     .sort((a, b) => String(b.period_start || '').localeCompare(String(a.period_start || '')));
+  const purchase = payload.renewal_purchase;
   return {
     memberId: payload.member_id || '',
     memberships,
@@ -37,6 +38,10 @@ export function normalizeProfessionalSales(value) {
     currentQuarter: quarters.find(quarter => quarter.is_current) || null,
     previousQuarter: quarters.find(quarter => !quarter.is_current) || null,
     currentMembership: memberships.find(membership => !membership.ended_on) || null,
+    renewalPurchase: purchase?.period_start && purchase?.period_end_exclusive ? {
+      ...purchase,
+      segments: Array.isArray(purchase.segments) ? purchase.segments : [],
+    } : null,
   };
 }
 

@@ -3,8 +3,11 @@ import {
   EVIDENCE_STATUS_LABELS,
   formatRenewalMoney,
   RENEWAL_STATUS_LABELS,
+  renewalPeriodLabel,
   renewalQualificationText,
+  renewalQuarterLabel,
 } from '../../domain/professionalRenewals.js';
+import { formatTaiwanDate } from '../../domain/professionalSales.js';
 import {
   deleteProfessionalAwardEvidence,
   submitProfessionalRenewal,
@@ -22,7 +25,11 @@ export default function ProfessionalRenewalPanel({ user, renewal, loading, error
   const [messageType, setMessageType] = useState('success');
   const [renewalMessage, setRenewalMessage] = useState('');
   const assessment = renewal?.assessment || {};
-  const application = renewal?.currentApplication || renewal?.latestApplication;
+  const period = renewal?.period;
+  const periodLabel = renewalPeriodLabel(period);
+  const application = renewal?.currentApplication || (!periodLabel && renewal?.latestApplication);
+  const previousApplication = periodLabel && !application ? renewal?.latestApplication : null;
+  const previousPeriodLabel = renewalPeriodLabel(previousApplication);
   const evidence = renewal?.evidence || [];
   const provisionalCount = Number(assessment.student_provisional_count) || 0;
 
@@ -31,7 +38,7 @@ export default function ProfessionalRenewalPanel({ user, renewal, loading, error
   if (!renewal) return null;
 
   async function submitRenewal() {
-    if (!window.confirm(`確定送出 ${renewal.currentYear + 1} 年度續約申請？送出後不可撤回。`)) return;
+    if (!window.confirm(`確定送出 ${periodLabel || `${renewal.currentYear + 1} 年度`}續約申請？送出後不可撤回。`)) return;
     setBusy('application'); setRenewalMessage('');
     const { error: submitError } = await submitProfessionalRenewal();
     setBusy('');
@@ -78,30 +85,47 @@ export default function ProfessionalRenewalPanel({ user, renewal, loading, error
     <section aria-label="專業資格續約" style={{ borderTop:'1px solid var(--black)', paddingTop:24, marginBottom:isMobile ? 34 : 44 }}>
       <p style={{ fontSize:10, color:'var(--accent)', letterSpacing:'0.18em', textTransform:'uppercase', marginBottom:6 }}>Professional Renewal</p>
       <h2 style={{ fontFamily:'var(--font-display)', fontSize:isMobile ? 24 : 30, fontWeight:300, marginBottom:18 }}>專業資格續約</h2>
+      {periodLabel && <p style={{ margin:'0 0 12px', fontSize:13, color:'var(--dark)' }}>採計期間　{periodLabel}</p>}
 
       <div style={{ border:'1px solid var(--light)', padding:isMobile ? 16 : 22, marginBottom:18 }}>
         <div style={{ display:'grid', gridTemplateColumns:isMobile ? '1fr 1fr' : 'repeat(4, 1fr)', gap:14 }}>
-          <div><small>年度累計</small><div>{formatRenewalMoney(assessment.annual_sales_amount)}</div></div>
-          <div><small>年度暫估門檻</small><div>{formatRenewalMoney(assessment.annual_threshold)}</div></div>
+          <div><small>{periodLabel ? '本期累計' : '年度累計'}</small><div>{formatRenewalMoney(assessment.annual_sales_amount)}</div></div>
+          <div><small>{periodLabel ? '本期暫估門檻' : '年度暫估門檻'}</small><div>{formatRenewalMoney(assessment.annual_threshold)}</div></div>
           <div><small>尚差</small><div>{formatRenewalMoney(assessment.annual_remaining_amount)}</div></div>
-          <div><small>品牌專班學員</small><div>{provisionalCount} 位（暫估）</div></div>
+          <div><small>品牌專班學員</small><div>{periodLabel ? `${Number(assessment.student_approved_count) || 0} 位已核准` : `${provisionalCount} 位（暫估）`}</div>
+            {periodLabel && <small>{provisionalCount} 位（含待審）</small>}</div>
         </div>
-        <p style={{ fontSize:12, color:'var(--dark)', marginTop:14, lineHeight:1.7 }}>{renewalQualificationText(assessment)}</p>
+        <p style={{ fontSize:12, color:'var(--dark)', marginTop:14, lineHeight:1.7 }}>{renewalQualificationText(assessment, Boolean(periodLabel))}</p>
+        {periodLabel && assessment.quarters?.length > 0 && <details style={{ marginTop:12, fontSize:12 }}>
+          <summary style={{ cursor:'pointer' }}>各段採購進度</summary>
+          {assessment.quarters.map(quarter => <div key={quarter.quarter_start} style={{ display:'flex', flexWrap:'wrap', gap:'4px 12px', marginTop:8 }}>
+            <strong>{renewalQuarterLabel(quarter)}</strong>
+            <span>採購 {formatRenewalMoney(quarter.sales_amount)}</span>
+            <span>門檻 {formatRenewalMoney(quarter.threshold_amount)}</span>
+          </div>)}
+        </details>}
       </div>
 
       <div style={{ display:'flex', alignItems:'center', justifyContent:'space-between', gap:16, flexWrap:'wrap', marginBottom:24 }}>
         <div>
           <div style={{ fontSize:13 }}>
-            {application ? `${application.renewal_year} 年度：${RENEWAL_STATUS_LABELS[application.status] || application.status}` : `${renewal.currentYear + 1} 年度尚未申請`}
+            {period?.manual_review ? '到期，待人工判定。審核前保留師資身分。'
+              : application ? `${periodLabel ? '' : `${application.renewal_year} 年度：`}${RENEWAL_STATUS_LABELS[application.status] || application.status}`
+              : periodLabel ? '本期尚未申請' : `${renewal.currentYear + 1} 年度尚未申請`}
           </div>
+          {previousPeriodLabel && <p style={{ fontSize:12, color:'var(--dark)', margin:'5px 0 0' }}>
+            {previousPeriodLabel}　{RENEWAL_STATUS_LABELS[previousApplication.status] || previousApplication.status}
+          </p>}
           {renewalMessage && <p role="status" style={{ fontSize:12, color:renewalMessage.includes('失敗') ? '#b91c1c' : '#166534', marginTop:10 }}>{renewalMessage}</p>}
         </div>
         {!renewal.currentApplication && renewal.applicationWindowOpen && (
           <button type="button" onClick={submitRenewal} disabled={busy === 'application'} style={{ border:'none', background:'var(--black)', color:'var(--white)', padding:'11px 18px', cursor:'pointer' }}>
-            {busy === 'application' ? '送出中…' : '送出下一年度續約申請'}
+            {busy === 'application' ? '送出中…' : periodLabel ? '送出續約申請' : '送出下一年度續約申請'}
           </button>
         )}
-        {!renewal.currentApplication && !renewal.applicationWindowOpen && <span style={{ fontSize:11, color:'var(--dark)' }}>申請期間：10/1–12/31</span>}
+        {!period?.manual_review && !renewal.currentApplication && !renewal.applicationWindowOpen && <span style={{ fontSize:11, color:'var(--dark)' }}>
+          申請期間：{periodLabel ? renewalPeriodLabel({ ...period, period_start:period.application_open_on }) : '10/1–12/31'}
+        </span>}
       </div>
 
       <h3 style={{ fontSize:16, fontWeight:500, marginBottom:12 }}>品牌專班學員獎狀</h3>
@@ -127,10 +151,12 @@ export default function ProfessionalRenewalPanel({ user, renewal, loading, error
 
       {message && <p role={messageType === 'error' ? 'alert' : 'status'} style={{ fontSize:12, color:messageType === 'error' ? '#b91c1c' : '#166534', marginTop:10 }}>{message}</p>}
       <div style={{ marginTop:14 }}>
-        {evidence.length === 0 ? <p style={{ fontSize:12, color:'var(--dark)' }}>本年度尚無學員獎狀資料。</p> : evidence.map(item => (
+        {evidence.length === 0 ? <p style={{ fontSize:12, color:'var(--dark)' }}>{periodLabel ? '本期' : '本年度'}尚無學員獎狀資料。</p> : evidence.map(item => (
           <div key={item.id} style={{ display:'grid', gridTemplateColumns:isMobile ? 'minmax(0, 1fr) auto auto' : 'minmax(0, 1fr) 140px 120px 44px', columnGap:10, alignItems:'center', minHeight:isMobile ? 60 : undefined, padding:isMobile ? '8px 0' : '11px 0', borderBottom:'1px solid var(--light)', fontSize:12 }}>
-            <span style={{ overflowWrap:'anywhere' }}>{item.student_name} <span style={{ whiteSpace:'nowrap' }}>· {item.assessment_year} 年</span></span>
-            {!isMobile && <span>{item.completed_on}</span>}
+            <span style={{ overflowWrap:'anywhere' }}>{item.student_name}{periodLabel
+              ? isMobile && <small style={{ display:'block', marginTop:3 }}>{formatTaiwanDate(item.completed_on)}</small>
+              : <> <span style={{ whiteSpace:'nowrap' }}>· {item.assessment_year} 年</span></>}</span>
+            {!isMobile && <span>{periodLabel ? formatTaiwanDate(item.completed_on) : item.completed_on}</span>}
             <span style={{ whiteSpace:'nowrap', gridColumn:isMobile && item.status !== 'pending' ? '2 / -1' : undefined, justifySelf:isMobile ? 'end' : undefined }}>{EVIDENCE_STATUS_LABELS[item.status] || item.status}</span>
             {item.status === 'pending' && (
               <button type="button" disabled={busy === item.id} onClick={() => removeEvidence(item)} style={{ minWidth:isMobile ? 44 : undefined, minHeight:isMobile ? 44 : undefined, padding:0, border:'none', background:'none', color:'#b91c1c', fontSize:'inherit', textAlign:'right', cursor:'pointer' }}>

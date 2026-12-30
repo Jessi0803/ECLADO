@@ -1,4 +1,5 @@
 import React, { useState } from 'react';
+import RenewalPurchaseSummary, { RenewalPurchaseHistory } from '../../components/RenewalPurchaseSummary.jsx';
 import {
   formatMoney,
   formatQuarterPeriod,
@@ -26,6 +27,9 @@ export default function ProfessionalQuarterSection({ sales, onChangeStart, onSav
   const [notice, setNotice] = useState(null);
 
   const current = sales.currentQuarter;
+  const purchase = sales.renewalPurchase;
+  const Ledger = purchase ? 'details' : React.Fragment;
+  const ledgerColumns = purchase ? ['季度', '期間', '線下補登'] : ['季度', '期間', '官網', '線下補登', '合計'];
   const membership = sales.currentMembership || sales.memberships[0] || null;
 
   function openStartEditor() {
@@ -67,7 +71,7 @@ export default function ProfessionalQuarterSection({ sales, onChangeStart, onSav
 
   return (
     <div style={{ marginTop: 20, paddingTop: 18, borderTop: '1px solid var(--border)' }}>
-      <div style={{ fontSize: 11, color: 'var(--mid)', marginBottom: 12, letterSpacing: '0.08em' }}>專業資格季度</div>
+      {!purchase && <div style={{ fontSize: 11, color: 'var(--mid)', marginBottom: 12, letterSpacing: '0.08em' }}>專業資格季度</div>}
 
       {membership && (
         <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 10, flexWrap: 'wrap', marginBottom: 12, fontSize: 12 }}>
@@ -91,7 +95,14 @@ export default function ProfessionalQuarterSection({ sales, onChangeStart, onSav
         <div role={notice.ok ? 'status' : 'alert'} style={{ fontSize: 11, marginBottom: 12, color: notice.ok ? '#2e7d32' : 'var(--red)' }}>{notice.text}</div>
       )}
 
-      {current && (
+      {purchase && <>
+        <section aria-label="續約採購統計">
+          <RenewalPurchaseSummary purchase={purchase} compact />
+        </section>
+        <RenewalPurchaseHistory sales={sales} />
+      </>}
+
+      {!purchase && current && (
         <div style={{ padding: '14px', background: 'var(--off)', borderLeft: '3px solid var(--gold)', marginBottom: 12 }}>
           <div style={{ display: 'flex', justifyContent: 'space-between', gap: 12, marginBottom: 7 }}>
             <strong style={{ fontSize: 12, fontWeight: 500 }}>{quarterTitle(current)}{current.is_partial ? '（部分季度）' : ''}</strong>
@@ -108,65 +119,69 @@ export default function ProfessionalQuarterSection({ sales, onChangeStart, onSav
         </div>
       )}
 
-      <div style={{ overflowX: 'auto', maxHeight: 360, overflowY: 'auto' }}>
-        <table aria-label="資格季度採購" style={{ width: '100%', borderCollapse: 'collapse', minWidth: 520 }}>
-          <thead>
-            <tr style={{ borderBottom: '1px solid var(--border)' }}>
-              {['季度', '期間', '官網', '線下補登', '合計'].map(label => (
-                <th key={label} style={{ padding: '8px 6px', textAlign: ['官網', '線下補登', '合計'].includes(label) ? 'right' : 'left', fontSize: 10, color: 'var(--mid)', fontWeight: 400, position: 'sticky', top: 0, background: '#fff' }}>{label}</th>
-              ))}
-            </tr>
-          </thead>
-          <tbody>
-            {sales.quarters.map(quarter => {
-              const key = professionalQuarterKey(quarter);
-              const editing = editingKey === key;
-              return (
-                <React.Fragment key={key}>
-                  <tr style={{ borderBottom: editing ? 'none' : '1px solid var(--border)' }}>
-                    <td style={{ padding: '9px 6px', fontSize: 11, whiteSpace: 'nowrap' }}>{quarterTitle(quarter)}{quarter.is_partial ? ' *' : ''}</td>
-                    <td style={{ padding: '9px 6px', fontSize: 10, color: 'var(--mid)', whiteSpace: 'nowrap' }}>{formatQuarterPeriod(quarter)}</td>
-                    <td style={{ padding: '9px 6px', fontSize: 11, textAlign: 'right', whiteSpace: 'nowrap' }}>{formatMoney(quarter.online_sales_amount)}<span style={{ color: 'var(--mid)', fontSize: 10 }}>（{quarter.order_count} 筆）</span></td>
-                    <td style={{ padding: '9px 6px', fontSize: 11, textAlign: 'right', whiteSpace: 'nowrap' }}>
-                      {quarter.offline_sales_amount > 0 ? formatMoney(quarter.offline_sales_amount) : <span style={{ color: 'var(--mid)' }}>—</span>}
-                      {onSaveAdjustment && !editing && (
-                        <button type="button" aria-label={`${quarterTitle(quarter)}補登線下採購`} onClick={() => openAdjustment(quarter)} style={{ ...smallButton, marginLeft: 8, padding: '2px 8px', fontSize: 10 }}>
-                          {quarter.offline_sales_amount > 0 || quarter.offline_note ? '編輯' : '補登'}
-                        </button>
-                      )}
-                    </td>
-                    <td style={{ padding: '9px 6px', fontSize: 11, textAlign: 'right', whiteSpace: 'nowrap', fontWeight: 500 }}>{formatMoney(quarter.sales_amount)}</td>
-                  </tr>
-                  {quarter.offline_note && !editing && (
-                    <tr style={{ borderBottom: '1px solid var(--border)' }}>
-                      <td colSpan={5} style={{ padding: '0 6px 9px', fontSize: 10, color: 'var(--mid)' }}>補登備註：{quarter.offline_note}</td>
-                    </tr>
-                  )}
-                  {editing && (
-                    <tr style={{ borderBottom: '1px solid var(--border)' }}>
-                      <td colSpan={5} style={{ padding: '4px 6px 12px' }}>
-                        <form onSubmit={event => saveAdjustment(event, quarter)} style={{ display: 'grid', gridTemplateColumns: '140px minmax(0,1fr) auto auto', gap: 8, alignItems: 'center' }}>
-                          <input aria-label="線下採購金額" inputMode="numeric" value={amountDraft} onChange={event => setAmountDraft(event.target.value.replace(/[^\d]/g, ''))} placeholder="季度總額 NT$" style={fieldStyle} autoFocus />
-                          <input aria-label="補登備註" value={noteDraft} onChange={event => setNoteDraft(event.target.value)} placeholder="備註（例：官網上線前線下採購）" maxLength={200} style={fieldStyle} />
-                          <button type="submit" disabled={saving} style={primaryButton}>{saving ? '儲存中…' : '儲存'}</button>
-                          <button type="button" disabled={saving} onClick={() => setEditingKey('')} style={smallButton}>取消</button>
-                        </form>
-                        <div style={{ fontSize: 10, color: 'var(--mid)', marginTop: 6 }}>金額清空並儲存即可刪除這筆補登。</div>
+      {(!purchase || (onSaveAdjustment && sales.quarters.length > 0)) && <Ledger>
+        {purchase && <summary style={{ fontSize:12, cursor:'pointer', margin:'12px 0 8px' }}>管理線下補登</summary>}
+        <div style={{ overflowX: 'auto', maxHeight: 360, overflowY: 'auto' }}>
+          <table aria-label={purchase ? '自然季線下補登' : '資格季度採購'} style={{ width: '100%', borderCollapse: 'collapse', minWidth: purchase ? 280 : 520 }}>
+            <thead>
+              <tr style={{ borderBottom: '1px solid var(--border)' }}>
+                {ledgerColumns.map(label => (
+                  <th key={label} style={{ padding: '8px 6px', textAlign: ['官網', '線下補登', '合計'].includes(label) ? 'right' : 'left', fontSize: 10, color: 'var(--mid)', fontWeight: 400, position: 'sticky', top: 0, background: '#fff' }}>{label}</th>
+                ))}
+              </tr>
+            </thead>
+            <tbody>
+              {sales.quarters.map(quarter => {
+                const key = professionalQuarterKey(quarter);
+                const editing = editingKey === key;
+                return (
+                  <React.Fragment key={key}>
+                    <tr style={{ borderBottom: editing ? 'none' : '1px solid var(--border)' }}>
+                      <td style={{ padding: '9px 6px', fontSize: 11, whiteSpace: 'nowrap' }}>{quarterTitle(quarter)}{quarter.is_partial ? ' *' : ''}</td>
+                      <td style={{ padding: '9px 6px', fontSize: 10, color: 'var(--mid)', whiteSpace: purchase ? 'normal' : 'nowrap' }}>{formatQuarterPeriod(quarter)}</td>
+                      {!purchase && <td style={{ padding: '9px 6px', fontSize: 11, textAlign: 'right', whiteSpace: 'nowrap' }}>{formatMoney(quarter.online_sales_amount)}<span style={{ color: 'var(--mid)', fontSize: 10 }}>（{quarter.order_count} 筆）</span></td>}
+                      <td style={{ padding: '9px 6px', fontSize: 11, textAlign: 'right', whiteSpace: 'nowrap' }}>
+                        {quarter.offline_sales_amount > 0 ? formatMoney(quarter.offline_sales_amount) : <span style={{ color: 'var(--mid)' }}>—</span>}
+                        {onSaveAdjustment && !editing && (
+                          <button type="button" aria-label={`${quarterTitle(quarter)}補登線下採購`} onClick={() => openAdjustment(quarter)} style={{ ...smallButton, marginLeft: 8, padding: '2px 8px', fontSize: 10 }}>
+                            {quarter.offline_sales_amount > 0 || quarter.offline_note ? '編輯' : '補登'}
+                          </button>
+                        )}
                       </td>
+                      {!purchase && <td style={{ padding: '9px 6px', fontSize: 11, textAlign: 'right', whiteSpace: 'nowrap', fontWeight: 500 }}>{formatMoney(quarter.sales_amount)}</td>}
                     </tr>
-                  )}
-                </React.Fragment>
-              );
-            })}
-          </tbody>
-        </table>
-      </div>
+                    {quarter.offline_note && !editing && (
+                      <tr style={{ borderBottom: '1px solid var(--border)' }}>
+                        <td colSpan={ledgerColumns.length} style={{ padding: '0 6px 9px', fontSize: 10, color: 'var(--mid)' }}>補登備註：{quarter.offline_note}</td>
+                      </tr>
+                    )}
+                    {editing && (
+                      <tr style={{ borderBottom: '1px solid var(--border)' }}>
+                        <td colSpan={ledgerColumns.length} style={{ padding: '4px 6px 12px' }}>
+                          <form onSubmit={event => saveAdjustment(event, quarter)} style={{ display: 'grid', gridTemplateColumns: '140px minmax(0,1fr) auto auto', gap: 8, alignItems: 'center' }}>
+                            <input aria-label="線下採購金額" inputMode="numeric" value={amountDraft} onChange={event => setAmountDraft(event.target.value.replace(/[^\d]/g, ''))} placeholder="季度總額 NT$" style={fieldStyle} autoFocus />
+                            <input aria-label="補登備註" value={noteDraft} onChange={event => setNoteDraft(event.target.value)} placeholder="備註（例：官網上線前線下採購）" maxLength={200} style={fieldStyle} />
+                            <button type="submit" disabled={saving} style={primaryButton}>{saving ? '儲存中…' : '儲存'}</button>
+                            <button type="button" disabled={saving} onClick={() => setEditingKey('')} style={smallButton}>取消</button>
+                          </form>
+                          <div style={{ fontSize: 10, color: 'var(--mid)', marginTop: 6 }}>金額清空並儲存即可刪除這筆補登。</div>
+                        </td>
+                      </tr>
+                    )}
+                  </React.Fragment>
+                );
+              })}
+            </tbody>
+          </table>
+        </div>
+        {purchase && <p style={{ margin:'6px 0 0', fontSize:10, color:'var(--mid)' }}>補登金額依資格紀錄與自然季保存。</p>}
+      </Ledger>}
       <div style={{ marginTop: 14, fontSize: 10, color: 'var(--mid)', lineHeight: 1.7 }}>
         資格歷程：{sales.memberships.map(item => `${PROFESSIONAL_ROLE_LABELS[item.role] || item.role} ${formatTaiwanDate(item.started_on)} 起${item.ended_on ? `，${formatTaiwanDate(item.ended_on)} 結束` : ''}`).join('；')}
       </div>
-      <div style={{ marginTop: 4, fontSize: 10, color: 'var(--mid)', lineHeight: 1.7 }}>
+      {!purchase && <div style={{ marginTop: 4, fontSize: 10, color: 'var(--mid)', lineHeight: 1.7 }}>
         線下補登依自然季保存；資格於季中生效或結束時，該季只統計有效資格期間。
-      </div>
+      </div>}
     </div>
   );
 }

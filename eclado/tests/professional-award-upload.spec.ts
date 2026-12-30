@@ -82,3 +82,84 @@ for (const fallback of [false, true]) {
     expect(uploadPath).toContain(String(payload.p_storage_path));
   });
 }
+
+test('專業資格以採計日期呈現跨年獎狀及核准人數', async ({ page }, testInfo) => {
+  await page.clock.setFixedTime(new Date('2027-04-01T01:00:00Z'));
+  await page.route('https://**/*', route => route.abort());
+  await mockEcladoApis(page, {
+    authUser: {
+      id: memberId, email:'award@example.test', user_metadata:{ name:'測試師資' },
+      app_metadata:{ provider:'email' }, aud:'authenticated', role:'authenticated', created_at:'2026-05-01',
+    },
+    profiles: [{ id:memberId, name:'測試師資', email:'award@example.test', role:'instructor' }],
+  });
+  const dates = ['2027-01-21', '2027-02-17', '2027-03-27'];
+  await page.route('**/rest/v1/rpc/get_my_professional_renewal', route => route.fulfill({
+    json: {
+      current_year:2027,
+      period:{ period_start:'2026-10-01', period_end_exclusive:'2027-10-01', application_open_on:'2027-07-01' },
+      current_assessment:{
+        student_provisional_count:3, student_approved_count:0,
+        quarters:[
+          {quarter_start:'2026-10-01',period_start:'2026-10-05',period_end_exclusive:'2027-01-01',sales_amount:5208,threshold_amount:28696},
+          {quarter_start:'2027-01-01',period_start:'2027-01-01',period_end_exclusive:'2027-04-01',sales_amount:67890,threshold_amount:30000},
+        ],
+      },
+      current_evidence:dates.map((date,index) => ({
+        id:`award-${index}`, student_name:`測試學員 ${index + 1}`, completed_on:date, status:'pending',
+      })),
+    },
+  }));
+  await page.goto('/account');
+  await page.getByRole('tab', { name:'專業資格', exact:true }).click();
+  const panel = page.getByRole('region', { name:'專業資格續約' });
+  await expect(panel.getByText('採計期間　2026/10/01－2027/09/30')).toBeVisible();
+  await expect(panel.getByText('0 位已核准', {exact:true})).toBeVisible();
+  await expect(panel.getByText('待審核', {exact:true})).toHaveCount(3);
+  for (const date of dates) await expect(panel.getByText(date.replaceAll('-', '/'), {exact:true})).toBeVisible();
+  await panel.getByText('各段採購進度', {exact:true}).click();
+  await expect(panel.getByText('2026/10/05－2026/12/31', {exact:true})).toBeVisible();
+  await expect(panel.getByText('2027/01/01－2027/03/31', {exact:true})).toBeVisible();
+  expect(await panel.evaluate(element => element.scrollWidth <= element.clientWidth + 1)).toBe(true);
+  await panel.screenshot({path:testInfo.outputPath('member-renewal-period.png')});
+});
+
+test('會員採購與續約進度共用日期段，歷史補登保留原季度', async ({ page }, testInfo) => {
+  await page.route('https://**/*', route=>route.abort());
+  const segment = {
+    segment_number:4, segment_start:'2026-09-27',quarter_start:'2026-09-27',
+    period_start:'2026-09-27',period_end_exclusive:'2026-12-29',
+    sales_amount:5200,online_sales_amount:5200,offline_sales_amount:0,threshold_amount:30000,
+    order_count:2,effective_days:93,
+  };
+  const period = {period_start:'2025-12-27',period_end_exclusive:'2026-12-29',manual_review:true};
+  await mockEcladoApis(page, {
+    authUser: {
+      id:memberId,email:'dates@example.test',user_metadata:{ name:'日期測試師資' },
+      app_metadata:{provider:'email'},aud:'authenticated',role:'authenticated',created_at:'2026-05-01',
+    },
+    profiles:[{id:memberId,name:'日期測試師資',role:'instructor'}],
+    professionalSales:[{ member_id:memberId,memberships:[],quarters:[{
+      membership_id:'historic',quarter_number:1,quarter_start:'2025-10-01',calendar_year:2025,calendar_quarter:4,
+      period_start:'2025-12-15',period_end_exclusive:'2025-12-27',sales_amount:100000,offline_sales_amount:100000,
+    }],renewal_purchase:{ ...period,role:'instructor',segments:[segment] } }],
+  });
+  await page.route('**/rest/v1/rpc/get_my_professional_renewal', route=>route.fulfill({
+    json:{ current_year:2026,period,current_assessment:{annual_sales_amount:5200,annual_threshold:120000,quarters:[segment]},current_evidence:[] },
+  }));
+  await page.goto('/account');
+  await page.getByRole('tab', { name:'專業資格', exact:true }).click();
+  const purchase = page.getByRole('region',{name:'續約採購統計'});
+  await expect(purchase.getByText(/2026\/09\/27－2026\/12\/28/)).toBeVisible();
+  await expect(purchase.getByText('NT$ 5,200',{exact:true})).toBeVisible();
+  await purchase.getByText('歷史採購與線下補登',{exact:true}).click();
+  await expect(purchase.getByText(/2025 Q4/)).toBeVisible();
+  await expect(purchase.getByText(/線下補登 NT\$ 100,000/)).toBeVisible();
+
+  const renewal = page.getByRole('region',{name:'專業資格續約'});
+  await renewal.getByText('各段採購進度',{exact:true}).click();
+  await expect(renewal.getByText('2026/09/27－2026/12/28',{exact:true})).toBeVisible();
+  await expect(renewal.getByText('門檻 NT$ 30,000',{exact:true})).toBeVisible();
+  expect(await purchase.evaluate(element=>element.scrollWidth<=element.clientWidth+1)).toBe(true);
+  await purchase.screenshot({path:testInfo.outputPath('purchase-date-segment.png')});
+});

@@ -119,10 +119,11 @@ export async function reviewProfessionalAwardEvidence(evidenceId, status, reason
   });
 }
 
-export async function openProfessionalEvidenceEntryWindow(memberId, year, openedUntil, reason) {
-  return supabase.rpc('open_professional_evidence_entry_window', {
-    p_member_id: memberId,
-    p_assessment_year: year,
+export async function openProfessionalEvidenceEntryWindow(row, openedUntil, reason) {
+  const periodBased = Boolean(row.period_start);
+  return supabase.rpc(periodBased ? 'open_professional_period_evidence_window' : 'open_professional_evidence_entry_window', {
+    p_member_id: row.user_id,
+    ...(periodBased ? { p_renewal_year: row.renewal_year } : { p_assessment_year: row.assessment_year }),
     p_opened_until: openedUntil,
     p_reason: reason,
   });

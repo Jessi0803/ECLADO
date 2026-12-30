@@ -1,3 +1,4 @@
+const { formatRenewalPeriod } = require('./_professional-renewal-period.js');
 const { buildBrandedEmailHtml } = require('./_email-template.js');
 
 const { resolveSupabaseUrl } = require('./_supabase-env.js');
@@ -19,31 +20,26 @@ async function request(path, options = {}) {
   if (!response.ok) throw new Error(body?.message || body?.error || text || `HTTP ${response.status}`);
   return body;
 }
-function taipeiDateParts(now = new Date()) {
-  const parts = new Intl.DateTimeFormat('en-CA', { timeZone:'Asia/Taipei', year:'numeric', month:'2-digit', day:'2-digit' }).formatToParts(now);
-  const value = name => Number(parts.find(part => part.type === name)?.value);
-  return { year:value('year'), month:value('month'), day:value('day') };
-}
-function quarterStartToPrepare(parts) {
-  if (parts.month <= 3) return `${parts.year - 1}-10-01`;
-  if (parts.month <= 6) return `${parts.year}-01-01`;
-  if (parts.month <= 9) return `${parts.year}-04-01`;
-  return `${parts.year}-07-01`;
-}
 function money(value) { return `NT$ ${Math.round(Number(value) || 0).toLocaleString('zh-TW')}`; }
 function noticeText(profile, notice) {
   const snapshot = notice.snapshot || {}; const quarter = snapshot.notice_quarter || {};
-  const title = `${snapshot.assessment_year} 年第 ${quarter.calendar_quarter || ''} 季季度結算通知`;
+  const quarterPeriod = formatRenewalPeriod(quarter);
+  const renewalPeriod = formatRenewalPeriod(snapshot);
+  const title = quarterPeriod ? `${quarterPeriod} 採購結算通知` : `${snapshot.assessment_year} 年第 ${quarter.calendar_quarter || ''} 季季度結算通知`;
+  const segmentLabel = renewalPeriod ? '本段' : '本季';
+  const cumulative = renewalPeriod ? '續約期' : '本年度';
   return {
     subject:`ECLADO ${title}`,
     text:[`${profile.name || '您好'}，`, '', title,
-      `本季營業額：${money(quarter.sales_amount)}`,
-      `本年度累計營業額：${money(snapshot.annual_sales_amount)}`,
-      `本年度暫估門檻：${money(snapshot.annual_threshold)}`,
-      `距年度門檻尚差：${money(snapshot.annual_remaining_amount)}`,
-      `本季是否為零進貨：${quarter.has_zero_sales ? '是' : '否'}`,
+      ...(renewalPeriod ? [`續約採計期間：${renewalPeriod}`] : []),
+      `${renewalPeriod ? '本段採購額' : '本季營業額'}：${money(quarter.sales_amount)}`,
+      ...(renewalPeriod && quarter.threshold_amount != null ? [`本段門檻：${money(quarter.threshold_amount)}`] : []),
+      `${cumulative}累計營業額：${money(snapshot.annual_sales_amount)}`,
+      `${cumulative}暫估門檻：${money(snapshot.annual_threshold)}`,
+      `距${renewalPeriod ? '續約期' : '年度'}門檻尚差：${money(snapshot.annual_remaining_amount)}`,
+      `${segmentLabel}是否為零進貨：${quarter.has_zero_sales ? '是' : '否'}`,
       `品牌專班學員暫估：${Number(snapshot.student_provisional_count) || 0} 位`, '',
-      '以上為目前資料暫估，年度續約仍以年度結算與管理員審核結果為準。', '', 'ECLADO Taiwan'].join('\n'),
+      renewalPeriod ? '以上為目前資料暫估，續約仍以期間結算與管理員審核結果為準。' : '以上為目前資料暫估，年度續約仍以年度結算與管理員審核結果為準。', '', 'ECLADO Taiwan'].join('\n'),
   };
 }
 async function send(profile, message, deliveryKey) {
@@ -60,10 +56,8 @@ async function send(profile, message, deliveryKey) {
 module.exports = async function handler(req, res) {
   if (!['GET', 'POST'].includes(req.method)) return res.status(405).json({ error:'Method not allowed' });
   if (!requireCron(req, res)) return;
-  const today = taipeiDateParts(); const quarterStart = quarterStartToPrepare(today);
   try {
-    let prepared = null;
-    prepared = await request('rpc/prepare_professional_quarterly_notices', { method:'POST', body:JSON.stringify({ p_quarter_start:quarterStart }) });
+    const prepared = await request('rpc/prepare_due_professional_renewal_notices', { method:'POST', body:'{}' });
     const notices = await request('rpc/claim_professional_quarterly_notices', { method:'POST', body:JSON.stringify({ p_limit:100 }) });
     let sent = 0; let failed = 0;
     for (const notice of notices) {
@@ -77,11 +71,11 @@ module.exports = async function handler(req, res) {
         failed += 1;
       }
     }
-    return res.status(200).json({ ok:true, quarterStart, prepared, sent, failed });
+    return res.status(200).json({ ok:true, prepared, sent, failed });
   } catch (error) {
     console.error('[professional-quarterly-notices]', error);
     return res.status(500).json({ ok:false, error:error.message || String(error) });
   }
 };
 
-module.exports._private = { quarterStartToPrepare, taipeiDateParts, noticeText };
+module.exports._private = { noticeText };

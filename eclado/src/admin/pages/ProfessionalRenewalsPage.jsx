@@ -4,6 +4,9 @@ import DistributorRenewalProgress from '../components/DistributorRenewalProgress
 import {
   EVIDENCE_STATUS_LABELS,
   formatRenewalMoney,
+  getDefaultRenewalYear,
+  renewalPeriodLabel,
+  renewalQuarterLabel,
   getTaipeiYear,
   RENEWAL_STATUS_LABELS,
 } from '../../domain/professionalRenewals.js';
@@ -30,15 +33,16 @@ export default function ProfessionalRenewalsPage({ canWrite = false }) {
   const [lateWindowForm, setLateWindowForm] = useState(null);
   const [lateWindowError, setLateWindowError] = useState('');
   const currentYear = getTaipeiYear();
-  const [renewalYear, setRenewalYear] = useState(currentYear + 1);
+  const [renewalYear, setRenewalYear] = useState(getDefaultRenewalYear);
   const [filter, setFilter] = useState('all');
   const [roster, setRoster] = useState(null);
   const loadVersion = useRef(0);
   const migrationReady = roster?.migrationReady === true;
+  const rosterPeriod = renewalPeriodLabel(roster);
   const visibleRows = rows.filter(row => filter === 'all'
     || (filter === 'submitted' && row.application_id)
     || (filter === 'not_applied' && ['not_applied','overdue'].includes(row.status))
-    || (filter === 'unprocessed' && ['submitted','pending_review','not_applied','overdue'].includes(row.status))
+    || (filter === 'unprocessed' && ['submitted','pending_review','not_applied','overdue','manual_review'].includes(row.status))
     || (filter === 'processed' && ['approved','rejected','not_applied_downgraded','qualification_changed'].includes(row.status)));
 
   async function load() {
@@ -66,7 +70,7 @@ export default function ProfessionalRenewalsPage({ canWrite = false }) {
 
   async function finalize(row) {
     if (busy || !migrationReady || !row.can_finalize) return;
-    if (!window.confirm(`確定結算 ${row.member_name || row.member_email} 的 ${row.assessment_year} 年度採購資料？只處理此會員，不會變更其他會員資格。結算後採購快照不會因重複執行而重算。`)) return;
+    if (!window.confirm(`確定結算 ${row.member_name || row.member_email} 的 ${renewalPeriodLabel(row) || `${row.assessment_year} 年度`} 採購資料？只處理此會員，不會變更其他會員資格。結算後採購快照不會因重複執行而重算。`)) return;
     setBusy(`finalize-${row.id}`); setMessage('');
     try {
       const { data, error: actionError } = await finalizeProfessionalRenewalApplication(row.application_id);
@@ -78,7 +82,7 @@ export default function ProfessionalRenewalsPage({ canWrite = false }) {
 
   async function downgrade(row) {
     if (busy || !migrationReady || !row.can_downgrade) return;
-    const reason = window.prompt(`請輸入 ${row.member_name || row.member_email} 未申請 ${row.renewal_year} 年度續約的降級原因`, '逾期未提交年度續約申請');
+    const reason = window.prompt(`請輸入 ${row.member_name || row.member_email} 未申請 ${renewalPeriodLabel(row) || `${row.renewal_year} 年度`} 續約的降級原因`, '逾期未提交年度續約申請');
     if (!reason?.trim()) return;
     if (reason.trim().length > 500) return setMessage('降級原因不可超過 500 字。');
     if (!window.confirm(`確定將 ${row.member_name || row.member_email} 降回美容師？從本次處理起不再享有師資／經銷商優惠，且會保留年度處理紀錄。`)) return;
@@ -146,7 +150,7 @@ export default function ProfessionalRenewalsPage({ canWrite = false }) {
     setLateWindowError('');
     setBusy(`window-${row.id}`);
     try {
-      const { error: actionError } = await openProfessionalEvidenceEntryWindow(row.user_id, row.assessment_year, deadline, reason);
+      const { error: actionError } = await openProfessionalEvidenceEntryWindow(row, deadline, reason);
       if (actionError) return setLateWindowError(`開放失敗：${actionError.message}`);
       setLateWindowForm(null);
       setMessage('已開放學員獎狀補件期間。');
@@ -179,11 +183,15 @@ export default function ProfessionalRenewalsPage({ canWrite = false }) {
       <div style={{ display:'flex', justifyContent:'space-between', alignItems:'center', flexWrap:'wrap', gap:16, marginBottom:24 }}>
         <div style={{ flex:'1 1 480px' }}>
           <h1 style={{ fontFamily:'var(--font-d)', fontSize:28, fontWeight:400, marginBottom:4 }}>專業資格續約</h1>
-          <p style={{ fontSize:13, color:'var(--mid)', lineHeight:1.7 }}>{renewalYear > currentYear ? `${renewalYear - 1} 年度尚未結束，不可提前結算或因未申請降級。` : '年度結算及未申請降級均由管理員逐人處理；未處理前保留原資格與優惠。'}<br/>逐人結算及未申請降級限當年度續約；歷史紀錄保留供查閱。</p>
+          <p style={{ fontSize:13, color:'var(--mid)', lineHeight:1.7 }}>{rosterPeriod
+            ? '採計期結束後由管理員逐人結算或處理未申請者。處理前保留原資格與優惠。'
+            : <>{renewalYear > currentYear ? `${renewalYear - 1} 年度尚未結束，不可提前結算或因未申請降級。` : '年度結算及未申請降級均由管理員逐人處理；未處理前保留原資格與優惠。'}<br/>逐人結算及未申請降級限當年度續約；歷史紀錄保留供查閱。</>}</p>
         </div>
         <label style={{ display:'grid', gap:6, fontSize:12 }}>續約年度
           <select aria-label="續約年度" value={renewalYear} disabled={Boolean(busy)} onChange={event => setRenewalYear(Number(event.target.value))} style={{ border:'1px solid var(--border)', background:'#fff', padding:'10px 14px' }}>
-            {Array.from({ length:currentYear - 2019 }, (_, index) => currentYear + 1 - index).map(year => <option key={year} value={year}>{year} 年度續約（採計 {year - 1} 年）</option>)}
+            {Array.from({ length:currentYear - 2019 }, (_, index) => currentYear + 1 - index).map(year => <option key={year} value={year}>{year >= 2027
+              ? renewalPeriodLabel({ period_start:`${year - 1}-10-01`, period_end_exclusive:`${year}-10-01` })
+              : `${year} 年度續約（採計 ${year - 1} 年）`}</option>)}
           </select>
         </label>
       </div>
@@ -191,7 +199,7 @@ export default function ProfessionalRenewalsPage({ canWrite = false }) {
         <div style={{ display:'grid', gridTemplateColumns:'repeat(auto-fit,minmax(155px,1fr))', gap:12, marginBottom:16 }}>
           {[
             ['當前師資＋經銷商', (roster.current_instructors || 0) + (roster.current_distributors || 0), `師資 ${roster.current_instructors || 0} 位／經銷商 ${roster.current_distributors || 0} 位`],
-            [`${renewalYear} 年度續約名單`, roster.eligible_count, '降級與審核後仍保留在名單'],
+            [rosterPeriod ? '本期續約名單' : `${renewalYear} 年度續約名單`, roster.eligible_count, rosterPeriod || '降級與審核後仍保留在名單'],
             ['已提交申請', roster.submitted_count, '包含待結算、待審核及已審核'],
             ['未提交申請', roster.not_submitted_count, '包含已完成未申請降級者'],
             ['尚待處理', roster.unprocessed_count, '未提交、待結算及待審核'],
@@ -212,43 +220,47 @@ export default function ProfessionalRenewalsPage({ canWrite = false }) {
       <div style={{ display:'grid', gap:16 }}>
         {visibleRows.map(row => {
           const assessment = row.assessment || {};
+          const periodLabel = renewalPeriodLabel(row);
           const isDistributorRenewal = row.role === 'distributor';
           return (
             <article key={row.id} style={{ border:'1px solid var(--border)', background:'#fff', padding:20 }}>
               <div style={{ display:'flex', justifyContent:'space-between', gap:16, flexWrap:'wrap', marginBottom:14 }}>
-                <div><strong>{row.member_name || row.member_email || row.user_id}</strong><div style={{ fontSize:12, color:'var(--mid)', marginTop:4 }}>{getMemberTier({ role: row.role }).label} · {row.renewal_year} 年度續約</div>
+                <div><strong>{row.member_name || row.member_email || row.user_id}</strong><div style={{ fontSize:12, color:'var(--mid)', marginTop:4 }}>{getMemberTier({ role: row.role }).label} · {periodLabel || `${row.renewal_year} 年度續約`}</div>
+                  {periodLabel && row.submitted_at && <div style={{ fontSize:12, color:'var(--mid)', marginTop:4 }}>送件時間　{new Date(row.submitted_at).toLocaleString('zh-TW', { timeZone:'Asia/Taipei' })}</div>}
                   {row.member_role && row.member_role !== row.role && <div style={{ fontSize:12, color:'var(--mid)', marginTop:4 }}>目前身分：{getMemberTier({ role:row.member_role }).label}</div>}
                 </div>
                 <strong>{RENEWAL_STATUS_LABELS[row.status] || row.status}</strong>
               </div>
               {row.assessment && <div style={{ display:'grid', gridTemplateColumns:'repeat(auto-fit,minmax(150px,1fr))', gap:10, fontSize:13, marginBottom:14 }}>
-                <div>{isDistributorRenewal ? '年度續約採計額' : '年度營業額'}<br/><strong>{formatRenewalMoney(assessment.annual_sales_amount)}</strong></div>
-                <div>年度門檻<br/><strong>{formatRenewalMoney(assessment.annual_threshold)}</strong></div>
+                <div>{periodLabel ? '本期續約採計額' : isDistributorRenewal ? '年度續約採計額' : '年度營業額'}<br/><strong>{formatRenewalMoney(assessment.annual_sales_amount)}</strong></div>
+                <div>{periodLabel ? '本期門檻' : '年度門檻'}<br/><strong>{formatRenewalMoney(assessment.annual_threshold)}</strong></div>
                 <div>續約條件（採購）<br/><strong style={{ color:assessment.a_qualified ? '#166534' : '#b91c1c' }}>{assessment.a_qualified ? '符合' : '未符合'}</strong>
                   <div style={{ marginTop:4, fontSize:12, color:'var(--mid)' }}>
                     {assessment.quarterly_route_qualified && assessment.annual_route_qualified
-                      ? '季度與年度累計皆達標'
+                      ? `季度與${periodLabel ? '本期' : '年度'}累計皆達標`
                       : assessment.quarterly_route_qualified
                         ? '各有效季度達標'
                         : assessment.annual_route_qualified
-                          ? '年度累計達標且各季非零'
-                          : '季度與年度累計路徑皆未達標'}
+                          ? `${periodLabel ? '本期' : '年度'}累計達標且各季非零`
+                          : `季度與${periodLabel ? '本期' : '年度'}累計路徑皆未達標`}
                   </div>
                 </div>
                 <div>已核准學員<br/><strong>{row.b_approved_count ?? assessment.student_approved_count ?? 0} / 8</strong></div>
               </div>}
               {row.decision_reason && <p style={{ fontSize:12, marginBottom:12, color:'var(--mid)' }}>處理原因：{row.decision_reason}{row.reviewed_at ? ` · ${new Date(row.reviewed_at).toLocaleString('zh-TW', { timeZone:'Asia/Taipei' })}` : ''}</p>}
               {row.status === 'qualification_changed' && <p style={{ fontSize:12, color:'var(--mid)', marginBottom:12 }}>資格已另行調整，請先確認會員資格紀錄，不提供未申請降級操作。</p>}
+              {row.status === 'manual_review' && <p style={{ fontSize:12, color:'var(--mid)', marginBottom:12 }}>保留目前師資身分與優惠，等待管理員判定。{row.paused_purchase_notice_segment_start && '此採計段的自動採購通知已暫停。'}</p>}
               {row.assessment && <details style={{ borderTop:'1px solid var(--border)', paddingTop:12, marginBottom:14 }}>
                 <summary style={{ fontSize:13, fontWeight:600, cursor:'pointer' }}>{isDistributorRenewal ? '各有效季度續約採計' : '各有效季度採購進度'}</summary>
-                <p style={{ fontSize:12, color:'#777', lineHeight:1.7, marginTop:10, marginBottom:10 }}>{isDistributorRenewal && '續約採計商品淨額及線下補登金額。'}每季 NT$30,000、年度 NT$120,000，皆依有效資格天數比例計算。各有效季度達標，或年度累計達標且各有效季度皆有進貨，即符合續約條件。</p>
+                <p style={{ fontSize:12, color:'#777', lineHeight:1.7, marginTop:10, marginBottom:10 }}>{isDistributorRenewal && '續約採計商品淨額及線下補登金額。'}每季 NT$30,000、{periodLabel ? '每期' : '年度'} NT$120,000，皆依有效資格天數比例計算。各有效季度達標，或{periodLabel ? '本期' : '年度'}累計達標且各有效季度皆有進貨，即符合續約條件。</p>
                 {(assessment.quarters || []).length === 0 ? <p style={{ fontSize:12, color:'var(--mid)' }}>目前尚無有效季度資料。</p> : (
                   <div style={{ display:'grid', gap:8 }}>
                     {assessment.quarters.map(quarter => (
                       <div key={quarter.quarter_start} style={{ display:'flex', alignItems:'baseline', flexWrap:'wrap', gap:'6px 16px', fontSize:12 }}>
-                        <strong>{quarter.quarter_start?.slice(0, 4)} 年 Q{quarter.calendar_quarter}</strong>
+                        <strong>{renewalQuarterLabel(quarter)}</strong>
                         <span>{isDistributorRenewal ? '續約採計' : '採購'} {formatRenewalMoney(quarter.sales_amount)}</span>
                         <span>門檻 {formatRenewalMoney(quarter.threshold_amount)}</span>
+                        {Number(quarter.unallocated_offline_amount) > 0 && <span>跨期線下補登待確認 {formatRenewalMoney(quarter.unallocated_offline_amount)}</span>}
                         <span style={{ color:quarter.has_zero_sales ? 'var(--red)' : quarter.meets_quarter_threshold ? '#166534' : 'var(--mid)' }}>{quarter.has_zero_sales ? '零進貨' : quarter.meets_quarter_threshold ? '季度達標' : '季度未達標'}</span>
                       </div>
                     ))}
@@ -268,20 +280,22 @@ export default function ProfessionalRenewalsPage({ canWrite = false }) {
               {(row.recent_notices || []).length > 0 && <details style={{ marginTop:14 }}>
                 <summary style={{ cursor:'pointer', fontSize:13 }}>季度通知紀錄</summary>
                 {(row.recent_notices || []).map(notice => <div key={notice.id} style={{ display:'flex', justifyContent:'space-between', gap:10, padding:'8px 0', borderTop:'1px solid var(--border)', fontSize:12 }}>
-                  <span>{notice.quarter_start} · 版本 {notice.version} · {notice.status}</span>
-                  {canWrite && <button type="button" disabled={busy === `notice-${notice.id}`} onClick={() => correctNotice(row, notice)}>建立更正版</button>}
+                  <span>{renewalQuarterLabel(notice.snapshot?.notice_quarter || notice)} · 版本 {notice.version} · {notice.status}</span>
+                  {canWrite && !row.assessment?.quarters?.some(segment =>
+                    segment.segment_start === row.paused_purchase_notice_segment_start
+                    && notice.quarter_start >= segment.segment_start && notice.quarter_start < segment.segment_end_exclusive) && <button type="button" disabled={busy === `notice-${notice.id}`} onClick={() => correctNotice(row, notice)}>建立更正版</button>}
                 </div>)}
               </details>}
               {canWrite && <div style={{ display:'flex', gap:8, marginTop:16, flexWrap:'wrap' }}>
                 {row.status === 'submitted' && <button type="button" disabled={Boolean(busy) || !migrationReady || !row.can_finalize} onClick={() => finalize(row)}>{busy === `finalize-${row.id}` ? '結算中…' : '結算此會員'}</button>}
                 {row.status === 'overdue' && <button type="button" disabled={Boolean(busy) || !migrationReady || !row.can_downgrade} onClick={() => downgrade(row)}>{busy === `downgrade-${row.id}` ? '處理中…' : '未申請降回美容師'}</button>}
                 {row.status === 'pending_review' && <><button type="button" disabled={Boolean(busy) || !migrationReady} onClick={() => reviewApplication(row, 'approved')}>核准續約</button><button type="button" disabled={Boolean(busy) || !migrationReady} onClick={() => reviewApplication(row, 'rejected')}>拒絕續約</button></>}
-                {row.application_id && ['submitted','pending_review'].includes(row.status) && <button type="button" disabled={Boolean(busy) || !migrationReady} onClick={() => { setLateWindowError(''); setLateWindowForm({ id:row.id, date:'', time:'23:59', reason:'' }); }}>開放學員獎狀補件</button>}
+                {(row.status === 'manual_review' || (row.application_id && ['submitted','pending_review'].includes(row.status))) && <button type="button" disabled={Boolean(busy) || !migrationReady} onClick={() => { setLateWindowError(''); setLateWindowForm({ id:row.id, date:'', time:'23:59', reason:'' }); }}>開放學員獎狀補件</button>}
               </div>}
               {canWrite && lateWindowForm?.id === row.id && (
                 <form onSubmit={event => openLateWindow(event, row)} style={{ marginTop:16, padding:16, border:'1px solid var(--border)', background:'var(--bg)' }}>
                   <strong>開放學員獎狀補件</strong>
-                  <p style={{ fontSize:12, color:'var(--mid)', margin:'8px 0 12px' }}>僅開放此會員 {row.assessment_year} 年度的學員獎狀補件，不延長續約申請期限。</p>
+                  <p style={{ fontSize:12, color:'var(--mid)', margin:'8px 0 12px' }}>開放此會員 {periodLabel || `${row.assessment_year} 年度`}的學員獎狀補件，續約申請期限照原設定。</p>
                   <fieldset disabled={busy === `window-${row.id}`} style={{ border:0, padding:0, margin:0, minWidth:0 }}>
                     <div style={{ display:'flex', gap:12, flexWrap:'wrap' }}>
                       <label style={{ display:'grid', gap:6 }}>截止日期（台灣時間）
@@ -309,7 +323,7 @@ export default function ProfessionalRenewalsPage({ canWrite = false }) {
       <details style={{ marginTop:24, border:'1px solid var(--border)', background:'#fff', padding:16 }}>
         <summary style={{ cursor:'pointer', fontWeight:600 }}>全部季度通知紀錄（{notices.length}）</summary>
         {notices.map(notice => <div key={notice.id} style={{ display:'grid', gridTemplateColumns:'1fr auto auto', gap:12, padding:'10px 0', borderTop:'1px solid var(--border)', fontSize:12 }}>
-          <span>{notice.member_name || notice.member_email || notice.user_id} · {notice.quarter_start} · 版本 {notice.version}</span>
+          <span>{notice.member_name || notice.member_email || notice.user_id} · {renewalQuarterLabel(notice.snapshot?.notice_quarter || notice)} · 版本 {notice.version}</span>
           <span>{notice.status}{notice.channel ? ` · ${notice.channel}` : ''}</span>
           {canWrite && <button type="button" disabled={busy === `notice-${notice.id}`} onClick={() => correctStandaloneNotice(notice)}>建立更正版</button>}
         </div>)}

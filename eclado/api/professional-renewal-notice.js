@@ -1,3 +1,4 @@
+const { formatRenewalPeriod } = require('./_professional-renewal-period.js');
 const { requireNotificationAuthorization } = require('./_notification-auth.js');
 const { buildBrandedEmailHtml } = require('./_email-template.js');
 
@@ -43,17 +44,19 @@ module.exports = async function handler(req, res) {
   const base = resolveSupabaseUrl();
   const headers = { apikey:serviceKey, Authorization:`Bearer ${serviceKey}`, 'Content-Type':'application/json' };
   try {
-    const applications = await readJson(await fetch(`${base}/rest/v1/professional_renewal_applications?id=eq.${encodeURIComponent(applicationId)}&select=id,user_id,renewal_year,status,decision_reason&limit=1`, { headers }));
+    const applications = await readJson(await fetch(`${base}/rest/v1/professional_renewal_applications?id=eq.${encodeURIComponent(applicationId)}&select=id,user_id,renewal_year,status,decision_reason,assessment_snapshot&limit=1`, { headers }));
     const application = applications?.[0];
     if (!application) return res.status(404).json({ error:'Application not found' });
     if (!['approved', 'rejected'].includes(application.status)) return res.status(409).json({ error:'Application has not been reviewed' });
     const profiles = await readJson(await fetch(`${base}/rest/v1/profiles?id=eq.${encodeURIComponent(application.user_id)}&select=name,email,line_user_id&limit=1`, { headers }));
     const profile = profiles?.[0] || {};
     const approved = application.status === 'approved';
-    const subject = approved ? `ECLADO ${application.renewal_year} 年專業資格續約已核准` : `ECLADO ${application.renewal_year} 年專業資格續約結果`;
+    const period = formatRenewalPeriod(application.assessment_snapshot);
+    const label = period || `${application.renewal_year} 年度`;
+    const subject = `ECLADO ${label} 專業資格續約${approved ? '已核准' : '結果'}`;
     const text = [
       `${profile.name || '您好'}，`, '',
-      approved ? `您的 ${application.renewal_year} 年度專業資格續約已核准。` : `您的 ${application.renewal_year} 年度專業資格續約未通過。`,
+      `您的 ${label} 專業資格續約${approved ? '已核准' : '未通過'}。`,
       application.decision_reason ? `審核說明：${application.decision_reason}` : null,
       '', '如有疑問，請透過 ECLADO 官方 LINE 聯繫客服。', '', 'ECLADO Taiwan',
     ].filter(value => value !== null).join('\n');

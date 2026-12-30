@@ -28,7 +28,7 @@ test('手動 migration 與完整 schema 一致，舊批次入口失效且保留�
   expect(sql).toContain('Member qualification has changed; refresh and verify membership history');
   const cron = fs.readFileSync('api/professional-quarterly-notices.js', 'utf8');
   expect(cron).not.toContain('finalize_professional_renewal_year');
-  expect(cron).toContain('prepare_professional_quarterly_notices');
+  expect(cron).toContain('prepare_due_professional_renewal_notices');
 });
 
 test('唯讀預覽：台灣跨年、資格邊界、歷史申請與人數分開計算', () => {
@@ -259,4 +259,54 @@ test('審核成功但通知斷線，仍更新狀態且不允許重複審核',asy
   await expect(page.getByRole('status').filter({hasText:'審核完成，但通知失敗'})).toBeVisible();
   await expect(page.getByRole('button',{name:'核准續約'})).toHaveCount(0);
   await expect(page.getByLabel('續約年度',{exact:true})).toBeEnabled();
+});
+
+test('後台以採計日期呈現個別週期並逐筆核准跨年獎狀', async ({ page }, testInfo) => {
+  await setup(page);
+  const period = { period_start:'2026-10-01',period_end_exclusive:'2027-10-01' };
+  const awards = ['2027-01-21','2027-02-17','2027-03-27'].map((date,index) => ({
+    id:`cycle-award-${index}`, student_name:`跨年學員 ${index + 1}`, completed_on:date, status:'pending', storage_path:'test/cycle.jpg',
+  }));
+  const roster = () => ({ ...period, current_instructors:2, current_distributors:0, eligible_count:2, submitted_count:1, not_submitted_count:0, unprocessed_count:2,
+    rows:[
+      {...fixtures()[0],...period,submitted_at:'2026-12-17T08:30:00Z',can_finalize:false,evidence:awards,
+        b_approved_count:awards.filter(award=>award.status==='approved').length,
+        assessment:{ ...fixtures()[0].assessment,quarters:[
+          { quarter_start:'2026-10-01',period_start:'2026-10-05',period_end_exclusive:'2027-01-01',sales_amount:5208,threshold_amount:28696 },
+          { quarter_start:'2027-01-01',period_start:'2027-01-01',period_end_exclusive:'2027-01-06',sales_amount:67890,threshold_amount:1667 },
+        ] }},
+      {...fixtures()[0],id:'hold',user_id:'exception',application_id:null,member_name:'測試人工保留師資',manual_review:true,
+        period_start:'2025-12-27',period_end_exclusive:'2026-12-29',status:'manual_review',can_finalize:false,evidence:[]},
+    ],
+  });
+  await page.route('**/rest/v1/rpc/get_admin_professional_renewal_roster', route => route.fulfill({json:roster()}));
+  await page.route('**/rest/v1/rpc/review_professional_award_evidence', route => {
+    const payload = route.request().postDataJSON();
+    expect(payload.p_status).toBe('approved');
+    awards.find(award=>award.id===payload.p_evidence_id)!.status = 'approved';
+    return route.fulfill({json:{changed:true}});
+  });
+  await page.getByLabel('續約年度',{exact:true}).selectOption('2026');
+  await page.getByLabel('續約年度',{exact:true}).selectOption('2027');
+  const teacher = page.locator('article').filter({hasText:'測試師資甲'});
+  const held = page.locator('article').filter({hasText:'測試人工保留師資'});
+  await expect(teacher.getByText('2026/10/01－2027/09/30', {exact:false})).toBeVisible();
+  await expect(teacher.getByText('送件時間', {exact:false})).toContainText('2026/12/17');
+  await expect(teacher.getByText('0 / 8', {exact:true})).toBeVisible();
+  await expect(teacher.getByText('待審核', {exact:true})).toHaveCount(3);
+  await expect(held.getByText('2025/12/27－2026/12/28', {exact:false})).toBeVisible();
+  await expect(held.getByText('到期，待人工判定', {exact:true})).toBeVisible();
+  await expect(held.getByRole('button',{name:'未申請降回美容師'})).toHaveCount(0);
+  await teacher.getByText('各有效季度採購進度', {exact:true}).click();
+  await expect(teacher.getByText('2026/10/05－2026/12/31', {exact:true})).toBeVisible();
+  await expect(teacher.getByText('2027/01/01－2027/01/05', {exact:true})).toBeVisible();
+  expect(await teacher.evaluate(element => element.scrollWidth <= element.clientWidth + 1)).toBe(true);
+  await teacher.screenshot({path:testInfo.outputPath('admin-renewal-period.png')});
+  for (const award of awards) {
+    const entry = teacher.getByText(`${award.student_name} · ${award.completed_on}`, {exact:true}).locator('..');
+    page.once('dialog',dialog=>dialog.accept());
+    await entry.getByRole('button',{name:'採計',exact:true}).click();
+    await expect(entry.getByText('可列入計算',{exact:true})).toBeVisible();
+  }
+  await expect(teacher.getByText('3 / 8', {exact:true})).toBeVisible();
 });
