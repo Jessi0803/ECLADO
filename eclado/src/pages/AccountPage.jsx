@@ -745,7 +745,7 @@ export default function AccountPage({ user, setPage, onSignOut, onUserUpdated, l
                       </div>
                     </div>
                     {order.order_source === 'online' && ['pending','failed','link_expired','settling','payment_review','payment_unverified','expired','cancelled'].includes(paymentState) && (
-                      <StorefrontPaymentReview access={{ orderNo:order.id }} setPage={setPage} />
+                      <StorefrontPaymentReview className="storefront-payment-review--account" access={{ orderNo:order.id }} setPage={setPage} />
                     )}
                     {paymentErrors[order.id] && (
                       <div role="alert" style={{ marginTop:12, border:'1px solid #fecaca', background:'#fef2f2', color:'#991b1b', padding:'10px 12px', fontSize:12, lineHeight:1.6 }}>

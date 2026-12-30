@@ -8,7 +8,7 @@ const reports = [
   ['unpaid','尚未付款／未扣款'], ['charged','已付款／已扣款'], ['unsure','不確定是否扣款'],
 ];
 
-export default function StorefrontPaymentReview({ access, reported = '', setPage }) {
+export default function StorefrontPaymentReview({ access, reported = '', setPage, className = '' }) {
   const [open, setOpen] = useState(false);
   const [review, setReview] = useState(null);
   const [busy, setBusy] = useState(false);
@@ -73,7 +73,7 @@ export default function StorefrontPaymentReview({ access, reported = '', setPage
   }
 
   return (
-    <div className="storefront-payment-review">
+    <div className={`storefront-payment-review ${className}`.trim()} data-expanded={open}>
       {!open && <button className="storefront-payment-review-action" type="button" onClick={() => {
         setOpen(true);
         void read();
