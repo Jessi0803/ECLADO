@@ -7,6 +7,7 @@ const { join } = require('node:path');
 const read = name => readFileSync(join(__dirname, '../..', name), 'utf8');
 const base = read('supabase-professional-renewals.sql');
 const migration = read('supabase-professional-renewal-periods.sql');
+const exceptionMigration = read('supabase-professional-renewal-exceptions.sql');
 const teacher = randomUUID();
 const hold = randomUUID();
 const distributor = randomUUID();
@@ -130,6 +131,7 @@ test('period cutover preserves submitted applications, matches cross-year awards
       await db.query("select set_config('app.professional_renewal_hold_member_id', $1, false)", [hold]);
       await db.exec(migration);
       await db.exec(migration);
+      await db.exec(exceptionMigration);
       await db.exec(`create or replace function public.professional_renewal_today() returns date language sql stable
         set search_path = '' as $$ select current_setting('fixture.today')::date $$;`);
       await today('2026-12-30');
@@ -266,6 +268,89 @@ test('period cutover preserves submitted applications, matches cross-year awards
       assert.equal(await get('select ended_on as value from public.professional_memberships where id=$1', [holdMembership]), null);
       assert.equal(await get('select distributor_plan as value from public.professional_memberships where user_id=$1 and ended_on is null', [distributor]), 'mixed');
       assert.equal(await get('select started_on::text as value from public.professional_memberships where user_id=$1 and ended_on is null', [distributor]), '2027-10-01');
+    } finally {
+      await db.close();
+    }
+  });
+
+test('an authorized exception starts a custom cycle without releasing the paused notice',
+  { skip:!process.env.PGLITE_MODULE, timeout:60000 }, async () => {
+    const { PGlite } = require(process.env.PGLITE_MODULE);
+    const db = new PGlite();
+    const get = async (sql, values = []) => (await db.query(sql, values)).rows[0].value;
+    const actor = id => db.query("select set_config('fixture.actor', $1, false)", [id]);
+    const today = date => db.query("select set_config('fixture.today', $1, false)", [date]);
+    const approve = (member = hold, reason = '經主管評估同意例外續約', start = '2027-01-03', end = '2027-12-28') => get(
+      'select public.approve_professional_renewal_exception($1,2027,$2,$3,$4) as value', [member, reason, start, end]);
+    const roster = async year => (await get('select public.get_admin_professional_renewal_roster($1) as value', [year])).rows;
+    try {
+      await seed(db);
+      await db.query("select set_config('app.professional_renewal_hold_member_id', $1, false)", [hold]);
+      await db.exec(migration);
+      await db.exec(exceptionMigration);
+      await db.exec(exceptionMigration);
+      await db.exec(`create or replace function public.professional_renewal_today() returns date language sql stable
+        set search_path = '' as $$ select current_setting('fixture.today')::date $$;`);
+      await today('2026-12-28');
+      await actor(admin);
+      await db.exec('set role authenticated');
+      assert.equal((await roster(2027)).find(row => row.user_id === hold).can_approve_exception, false);
+      await assert.rejects(approve(), /已到期/);
+      await today('2026-12-30');
+      await actor(teacher);
+      await assert.rejects(approve(), { code:'42501' });
+      await actor(admin);
+      assert.equal((await roster(2027)).find(row => row.user_id === hold).can_approve_exception, true);
+      await assert.rejects(approve(teacher), /找不到待人工/);
+      await assert.rejects(approve(hold, ' '), /核准理由/);
+      await assert.rejects(approve(hold, '日期錯誤', '2026-12-28'), /本期結束之後/);
+      await assert.rejects(approve(hold, '日期錯誤', '2027-01-03', '2027-01-02'), /有效的下一輪起迄日/);
+      assert.deepEqual(await approve(), { changed:true, status:'exception_approved' });
+      assert.equal((await approve()).changed, false);
+      await assert.rejects(approve(hold, '不同理由'), /此期已核准/);
+      const historical = (await roster(2027)).find(row => row.user_id === hold);
+      assert.equal(historical.status, 'exception_approved');
+      assert.equal(historical.can_approve_exception, false);
+      assert.equal(historical.submitted_at, null);
+      assert.equal(historical.decision_reason, '經主管評估同意例外續約');
+      assert.equal(historical.assessment.a_qualified, false);
+      assert.equal(historical.assessment.quarters[3].threshold_amount, 30000);
+      assert.equal(historical.paused_purchase_notice_segment_start, '2026-09-27');
+      assert.deepEqual(historical.next_period, {
+        renewal_year:2028, period_start:'2027-01-03', period_end_exclusive:'2027-12-29',
+      });
+      assert.equal((await roster(2028)).find(row => row.user_id === hold).period_start, '2027-01-03');
+
+      await actor(hold);
+      const myRenewal = () => get('select public.get_my_professional_renewal() as value');
+      const currentSales = () => get('select public.get_my_professional_sales() as value');
+      assert.equal((await myRenewal()).period.manual_review, false);
+      assert.equal((await myRenewal()).period.period_start, '2027-01-03');
+      assert.equal((await currentSales()).renewal_purchase.period_start, '2027-01-03');
+      assert.equal((await myRenewal()).application_window_open, false);
+      await today('2027-09-29');
+      assert.equal((await myRenewal()).application_window_open, true);
+      await today('2027-12-29');
+      assert.equal((await myRenewal()).period.period_start, '2027-12-29');
+      assert.equal((await myRenewal()).period.period_end_exclusive, '2028-12-29');
+
+      await actor(admin);
+      await today('2027-01-01');
+      assert.equal((await get('select public.prepare_due_professional_renewal_notices() as value')).inserted_count, 2);
+      await today('2027-04-03');
+      assert.equal((await get('select public.prepare_due_professional_renewal_notices() as value')).inserted_count, 3);
+      await assert.rejects(get("select public.create_professional_quarterly_notice_correction($1,'2026-09-27','請重送') as value", [hold]), /自動採購通知已暫停/);
+      await db.exec('reset role');
+      assert.equal(await get('select role as value from public.profiles where id=$1', [hold]), 'instructor');
+      assert.equal(await get('select ended_on as value from public.professional_memberships where id=$1', [holdMembership]), null);
+      assert.equal(await get('select count(*)::int as value from public.professional_renewal_applications where user_id=$1', [hold]), 0);
+      assert.equal(await get('select exception_approved_by as value from public.professional_renewal_period_overrides where user_id=$1 and renewal_year=2027', [hold]), admin);
+      assert.equal(await get('select quarter_start::text as value from public.professional_quarterly_notices where user_id=$1', [hold]), '2027-01-03');
+      await db.query(`insert into public.professional_quarterly_notices(user_id, quarter_start, status, snapshot)
+        values ($1,'2026-09-27','pending','{}'), ($1,'2026-10-01','failed','{}')`, [hold]);
+      await db.query("select set_config('fixture.jwt_role', 'service_role', false)");
+      await db.exec('set role service_role');
+      assert.deepEqual(await get('select jsonb_agg(quarter_start) as value from public.claim_professional_quarterly_notices(100) where user_id=$1', [hold]), ['2027-01-03']);
     } finally {
       await db.close();
     }

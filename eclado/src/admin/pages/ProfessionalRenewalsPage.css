@@ -1,0 +1,110 @@
+.renewal-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.renewal-actions button {
+  min-height: 32px;
+  padding: 6px 11px;
+  border: 1px solid var(--border);
+  background: var(--white);
+  color: var(--dark);
+  font-size: 11px;
+  line-height: 1.2;
+}
+
+.renewal-actions button[type="submit"] {
+  border-color: var(--dark);
+  background: var(--dark);
+  color: var(--white);
+}
+
+.renewal-actions button:not(:disabled):hover { border-color: var(--dark); }
+.renewal-actions button[type="submit"]:not(:disabled):hover {
+  background: var(--white);
+  color: var(--dark);
+}
+.renewal-actions button:disabled { opacity: .45; cursor: not-allowed; }
+
+.renewal-evidence-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 10px;
+  padding: 9px 0;
+  border-top: 1px solid var(--border);
+  font-size: 12px;
+}
+
+.renewal-evidence-student {
+  flex: 1 1 150px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.renewal-evidence-actions {
+  justify-content: flex-end;
+  margin-inline-start: auto;
+  min-width: 0;
+}
+
+.renewal-evidence-actions button { white-space: nowrap; }
+
+.renewal-form {
+  margin-top: 16px;
+  padding: 16px;
+  border: 1px solid var(--border);
+  background: var(--off);
+}
+
+.renewal-form h3 {
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 1.5;
+}
+
+.renewal-form-help {
+  margin: 6px 0 14px;
+  color: var(--mid);
+  font-size: 12px;
+  line-height: 1.7;
+}
+
+.renewal-form fieldset {
+  display: grid;
+  gap: 12px;
+  min-width: 0;
+  border: 0;
+}
+
+.renewal-form-dates {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 136px), 1fr));
+  gap: 12px;
+  max-width: 340px;
+}
+
+.renewal-form label {
+  display: grid;
+  gap: 6px;
+  min-width: 0;
+  color: var(--mid);
+  font-size: 11px;
+  line-height: 1.5;
+  letter-spacing: .04em;
+}
+
+.renewal-form :is(input, textarea) {
+  width: 100%;
+  min-width: 0;
+  padding: 8px 10px;
+  border: 1px solid var(--border);
+  background: var(--white);
+  color: var(--dark);
+  font-size: 12px;
+  line-height: 1.5;
+}
+
+.renewal-form textarea { resize: vertical; }

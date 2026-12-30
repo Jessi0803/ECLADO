@@ -10,6 +10,7 @@ export const RENEWAL_STATUS_LABELS = Object.freeze({
   not_applied_downgraded: '未申請，已降回美容師',
   qualification_changed: '資格已另行變更',
   manual_review: '到期，待人工判定',
+  exception_approved: '例外續約已核准',
 });
 
 export function getTaipeiYear(now = new Date()) {

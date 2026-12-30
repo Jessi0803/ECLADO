@@ -11,6 +11,7 @@ import {
   RENEWAL_STATUS_LABELS,
 } from '../../domain/professionalRenewals.js';
 import {
+  approveProfessionalRenewalException,
   createRenewalEvidenceSignedUrl,
   createProfessionalQuarterlyNoticeCorrection,
   fetchAdminProfessionalRenewalRoster,
@@ -22,6 +23,7 @@ import {
   reviewProfessionalRenewal,
 } from '../../services/professionalRenewals.js';
 import { supabase } from '../../services/supabase.js';
+import './ProfessionalRenewalsPage.css';
 
 export default function ProfessionalRenewalsPage({ canWrite = false }) {
   const [rows, setRows] = useState([]);
@@ -32,6 +34,8 @@ export default function ProfessionalRenewalsPage({ canWrite = false }) {
   const [busy, setBusy] = useState('');
   const [lateWindowForm, setLateWindowForm] = useState(null);
   const [lateWindowError, setLateWindowError] = useState('');
+  const [exceptionForm, setExceptionForm] = useState(null);
+  const [exceptionError, setExceptionError] = useState('');
   const currentYear = getTaipeiYear();
   const [renewalYear, setRenewalYear] = useState(getDefaultRenewalYear);
   const [filter, setFilter] = useState('all');
@@ -39,11 +43,12 @@ export default function ProfessionalRenewalsPage({ canWrite = false }) {
   const loadVersion = useRef(0);
   const migrationReady = roster?.migrationReady === true;
   const rosterPeriod = renewalPeriodLabel(roster);
+  const customRenewalYears = rows.map(row => row.next_period?.renewal_year).filter(year => year > currentYear + 1);
   const visibleRows = rows.filter(row => filter === 'all'
     || (filter === 'submitted' && row.application_id)
     || (filter === 'not_applied' && ['not_applied','overdue'].includes(row.status))
     || (filter === 'unprocessed' && ['submitted','pending_review','not_applied','overdue','manual_review'].includes(row.status))
-    || (filter === 'processed' && ['approved','rejected','not_applied_downgraded','qualification_changed'].includes(row.status)));
+    || (filter === 'processed' && ['approved','exception_approved','rejected','not_applied_downgraded','qualification_changed'].includes(row.status)));
 
   async function load() {
     const version = ++loadVersion.current;
@@ -63,7 +68,7 @@ export default function ProfessionalRenewalsPage({ canWrite = false }) {
     setNotices(Array.isArray(noticesResult.data) ? noticesResult.data : []);
   }
   useEffect(() => {
-    setRows([]); setRoster(null); setMessage(''); setLateWindowForm(null); setFilter('all');
+    setRows([]); setRoster(null); setMessage(''); setLateWindowForm(null); setExceptionForm(null); setFilter('all');
     load();
     return () => { loadVersion.current += 1; };
   }, [renewalYear]);
@@ -132,6 +137,27 @@ export default function ProfessionalRenewalsPage({ canWrite = false }) {
     finally { setBusy(''); }
   }
 
+  async function approveException(event, row) {
+    event.preventDefault();
+    if (busy || !canWrite || !migrationReady || !row.can_approve_exception) return;
+    const { startDate, endDate } = exceptionForm;
+    const reason = exceptionForm.reason.trim();
+    if (!reason) return setExceptionError('請填寫例外核准理由。');
+    if (!startDate || !endDate || startDate < row.period_end_exclusive || endDate < startDate) {
+      return setExceptionError('下一輪須在本期結束後開始，截止日須等於或晚於起始日。');
+    }
+    setExceptionError('');
+    setBusy(`exception-${row.id}`);
+    try {
+      const { data, error: approvalError } = await approveProfessionalRenewalException(row, { reason, startDate, endDate });
+      if (approvalError) return setExceptionError(`核准失敗：${approvalError.message}`);
+      setExceptionForm(null);
+      setMessage(data.changed ? '已例外核准續約，並儲存下一輪採計期間。' : '此期已核准，已重新載入紀錄。');
+      await load();
+    } catch (approvalError) { setExceptionError(`核准失敗：${approvalError.message}`); }
+    finally { setBusy(''); }
+  }
+
   async function openImage(path) {
     const { data, error: signedError } = await createRenewalEvidenceSignedUrl(path);
     if (signedError || !data?.signedUrl) return setMessage(`圖片開啟失敗：${signedError?.message || '無法取得網址'}`);
@@ -189,6 +215,8 @@ export default function ProfessionalRenewalsPage({ canWrite = false }) {
         </div>
         <label style={{ display:'grid', gap:6, fontSize:12 }}>續約年度
           <select aria-label="續約年度" value={renewalYear} disabled={Boolean(busy)} onChange={event => setRenewalYear(Number(event.target.value))} style={{ border:'1px solid var(--border)', background:'#fff', padding:'10px 14px' }}>
+            {[...new Set([...customRenewalYears, ...(renewalYear > currentYear + 1 ? [renewalYear] : [])])].sort((a, b) => b - a)
+              .map(year => <option key={year} value={year}>{year} 年個別續約週期</option>)}
             {Array.from({ length:currentYear - 2019 }, (_, index) => currentYear + 1 - index).map(year => <option key={year} value={year}>{year >= 2027
               ? renewalPeriodLabel({ period_start:`${year - 1}-10-01`, period_end_exclusive:`${year}-10-01` })
               : `${year} 年度續約（採計 ${year - 1} 年）`}</option>)}
@@ -250,6 +278,7 @@ export default function ProfessionalRenewalsPage({ canWrite = false }) {
               {row.decision_reason && <p style={{ fontSize:12, marginBottom:12, color:'var(--mid)' }}>處理原因：{row.decision_reason}{row.reviewed_at ? ` · ${new Date(row.reviewed_at).toLocaleString('zh-TW', { timeZone:'Asia/Taipei' })}` : ''}</p>}
               {row.status === 'qualification_changed' && <p style={{ fontSize:12, color:'var(--mid)', marginBottom:12 }}>資格已另行調整，請先確認會員資格紀錄，不提供未申請降級操作。</p>}
               {row.status === 'manual_review' && <p style={{ fontSize:12, color:'var(--mid)', marginBottom:12 }}>保留目前師資身分與優惠，等待管理員判定。{row.paused_purchase_notice_segment_start && '此採計段的自動採購通知已暫停。'}</p>}
+              {row.next_period && <p style={{ fontSize:12, color:'var(--mid)', marginBottom:12 }}>下一輪採計期間　{renewalPeriodLabel(row.next_period)}{row.paused_purchase_notice_segment_start && '。第四段自動採購通知維持暫停。'}</p>}
               {row.assessment && <details style={{ borderTop:'1px solid var(--border)', paddingTop:12, marginBottom:14 }}>
                 <summary style={{ fontSize:13, fontWeight:600, cursor:'pointer' }}>{isDistributorRenewal ? '各有效季度續約採計' : '各有效季度採購進度'}</summary>
                 <p style={{ fontSize:12, color:'#777', lineHeight:1.7, marginTop:10, marginBottom:10 }}>{isDistributorRenewal && '續約採計商品淨額及線下補登金額。'}每季 NT$30,000、{periodLabel ? '每期' : '年度'} NT$120,000，皆依有效資格天數比例計算。各有效季度達標，或{periodLabel ? '本期' : '年度'}累計達標且各有效季度皆有進貨，即符合續約條件。</p>
@@ -270,11 +299,16 @@ export default function ProfessionalRenewalsPage({ canWrite = false }) {
               {isDistributorRenewal && row.member_role === 'distributor' && renewalYear >= currentYear
                 && <DistributorRenewalProgress memberId={row.user_id} roster={roster} />}
               {(row.evidence || []).map(item => (
-                <div key={item.id} style={{ display:'flex', gap:10, alignItems:'center', flexWrap:'wrap', padding:'9px 0', borderTop:'1px solid var(--border)', fontSize:12 }}>
-                  <span style={{ flex:1 }}>{item.student_name} · {item.completed_on}</span>
+                <div key={item.id} className="renewal-evidence-row">
+                  <span className="renewal-evidence-student">{item.student_name} · {item.completed_on}</span>
                   <span>{EVIDENCE_STATUS_LABELS[item.status] || item.status}</span>
-                  <button type="button" onClick={() => openImage(item.storage_path)}>查看圖片</button>
-                  {canWrite && item.status === 'pending' && <><button type="button" disabled={Boolean(busy) || !migrationReady} onClick={() => reviewEvidence(item, 'approved')}>採計</button><button type="button" disabled={Boolean(busy) || !migrationReady} onClick={() => reviewEvidence(item, 'rejected')}>不採計</button></>}
+                  <div className="renewal-actions renewal-evidence-actions">
+                    <button type="button" onClick={() => openImage(item.storage_path)}>查看圖片</button>
+                    {canWrite && item.status === 'pending' && <>
+                      <button type="button" disabled={Boolean(busy) || !migrationReady} onClick={() => reviewEvidence(item, 'approved')}>採計</button>
+                      <button type="button" disabled={Boolean(busy) || !migrationReady} onClick={() => reviewEvidence(item, 'rejected')}>不採計</button>
+                    </>}
+                  </div>
                 </div>
               ))}
               {(row.recent_notices || []).length > 0 && <details style={{ marginTop:14 }}>
@@ -286,30 +320,55 @@ export default function ProfessionalRenewalsPage({ canWrite = false }) {
                     && notice.quarter_start >= segment.segment_start && notice.quarter_start < segment.segment_end_exclusive) && <button type="button" disabled={busy === `notice-${notice.id}`} onClick={() => correctNotice(row, notice)}>建立更正版</button>}
                 </div>)}
               </details>}
-              {canWrite && <div style={{ display:'flex', gap:8, marginTop:16, flexWrap:'wrap' }}>
+              {canWrite && <div className="renewal-actions" style={{ marginTop:16 }}>
                 {row.status === 'submitted' && <button type="button" disabled={Boolean(busy) || !migrationReady || !row.can_finalize} onClick={() => finalize(row)}>{busy === `finalize-${row.id}` ? '結算中…' : '結算此會員'}</button>}
                 {row.status === 'overdue' && <button type="button" disabled={Boolean(busy) || !migrationReady || !row.can_downgrade} onClick={() => downgrade(row)}>{busy === `downgrade-${row.id}` ? '處理中…' : '未申請降回美容師'}</button>}
                 {row.status === 'pending_review' && <><button type="button" disabled={Boolean(busy) || !migrationReady} onClick={() => reviewApplication(row, 'approved')}>核准續約</button><button type="button" disabled={Boolean(busy) || !migrationReady} onClick={() => reviewApplication(row, 'rejected')}>拒絕續約</button></>}
-                {(row.status === 'manual_review' || (row.application_id && ['submitted','pending_review'].includes(row.status))) && <button type="button" disabled={Boolean(busy) || !migrationReady} onClick={() => { setLateWindowError(''); setLateWindowForm({ id:row.id, date:'', time:'23:59', reason:'' }); }}>開放學員獎狀補件</button>}
+                {row.can_approve_exception && <button type="button" disabled={Boolean(busy) || !migrationReady} onClick={() => { setLateWindowForm(null); setExceptionError(''); setExceptionForm({ id:row.id, reason:'', startDate:'', endDate:'' }); }}>例外核准續約</button>}
+                {(row.status === 'manual_review' || (row.application_id && ['submitted','pending_review'].includes(row.status))) && <button type="button" disabled={Boolean(busy) || !migrationReady} onClick={() => { setExceptionForm(null); setLateWindowError(''); setLateWindowForm({ id:row.id, date:'', time:'23:59', reason:'' }); }}>開放學員獎狀補件</button>}
               </div>}
-              {canWrite && lateWindowForm?.id === row.id && (
-                <form onSubmit={event => openLateWindow(event, row)} style={{ marginTop:16, padding:16, border:'1px solid var(--border)', background:'var(--bg)' }}>
-                  <strong>開放學員獎狀補件</strong>
-                  <p style={{ fontSize:12, color:'var(--mid)', margin:'8px 0 12px' }}>開放此會員 {periodLabel || `${row.assessment_year} 年度`}的學員獎狀補件，續約申請期限照原設定。</p>
-                  <fieldset disabled={busy === `window-${row.id}`} style={{ border:0, padding:0, margin:0, minWidth:0 }}>
-                    <div style={{ display:'flex', gap:12, flexWrap:'wrap' }}>
-                      <label style={{ display:'grid', gap:6 }}>截止日期（台灣時間）
-                        <input type="date" required value={lateWindowForm.date} onChange={event => setLateWindowForm(previous => ({ ...previous, date:event.target.value }))} style={{ padding:10, border:'1px solid var(--border)', background:'#fff' }} />
+              {canWrite && exceptionForm?.id === row.id && (
+                <form onSubmit={event => approveException(event, row)} className="renewal-form">
+                  <h3>例外核准續約</h3>
+                  <p className="renewal-form-help">未達門檻仍可核准。請填寫理由及下一輪採計起迄日，起始日與截止日皆計入。</p>
+                  <fieldset disabled={busy === `exception-${row.id}`}>
+                    <label>例外核准理由
+                      <textarea required maxLength={500} rows={3} value={exceptionForm.reason} onChange={event => setExceptionForm(previous => ({ ...previous, reason:event.target.value }))} />
+                    </label>
+                    <div className="renewal-form-dates">
+                      <label>下一輪起始日
+                        <input type="date" required min={row.period_end_exclusive} value={exceptionForm.startDate} onChange={event => setExceptionForm(previous => ({ ...previous, startDate:event.target.value }))} />
                       </label>
-                      <label style={{ display:'grid', gap:6 }}>截止時間
-                        <input type="time" required step="60" value={lateWindowForm.time} onChange={event => setLateWindowForm(previous => ({ ...previous, time:event.target.value }))} style={{ padding:10, border:'1px solid var(--border)', background:'#fff' }} />
+                      <label>下一輪截止日
+                        <input type="date" required min={exceptionForm.startDate || row.period_end_exclusive} value={exceptionForm.endDate} onChange={event => setExceptionForm(previous => ({ ...previous, endDate:event.target.value }))} />
                       </label>
                     </div>
-                    <label style={{ display:'grid', gap:6, marginTop:12 }}>開放原因
-                      <textarea required rows={3} value={lateWindowForm.reason} onChange={event => setLateWindowForm(previous => ({ ...previous, reason:event.target.value }))} placeholder="請說明本次開放補件的原因" style={{ width:'100%', boxSizing:'border-box', padding:10, border:'1px solid var(--border)', resize:'vertical' }} />
+                    {exceptionError && <p className="admin-message admin-message--error" role="alert" style={{ color:'#b91c1c', marginTop:10 }}>{exceptionError}</p>}
+                    <div className="renewal-actions">
+                      <button type="submit">{busy === `exception-${row.id}` ? '儲存中…' : '確認例外核准'}</button>
+                      <button type="button" onClick={() => setExceptionForm(null)}>取消</button>
+                    </div>
+                  </fieldset>
+                </form>
+              )}
+              {canWrite && lateWindowForm?.id === row.id && (
+                <form onSubmit={event => openLateWindow(event, row)} className="renewal-form">
+                  <h3>開放學員獎狀補件</h3>
+                  <p className="renewal-form-help">開放此會員 {periodLabel || `${row.assessment_year} 年度`}的學員獎狀補件，續約申請期限照原設定。</p>
+                  <fieldset disabled={busy === `window-${row.id}`}>
+                    <div className="renewal-form-dates">
+                      <label>截止日期（台灣時間）
+                        <input type="date" required value={lateWindowForm.date} onChange={event => setLateWindowForm(previous => ({ ...previous, date:event.target.value }))} />
+                      </label>
+                      <label>截止時間
+                        <input type="time" required step="60" value={lateWindowForm.time} onChange={event => setLateWindowForm(previous => ({ ...previous, time:event.target.value }))} />
+                      </label>
+                    </div>
+                    <label>開放原因
+                      <textarea required rows={3} value={lateWindowForm.reason} onChange={event => setLateWindowForm(previous => ({ ...previous, reason:event.target.value }))} placeholder="請說明本次開放補件的原因" />
                     </label>
                     {lateWindowError && <p className="admin-message admin-message--error" role="alert" style={{ color:'#b91c1c', marginTop:10 }}>{lateWindowError}</p>}
-                    <div style={{ display:'flex', gap:8, marginTop:12 }}>
+                    <div className="renewal-actions">
                       <button type="submit">{busy === `window-${row.id}` ? '儲存中…' : '確認開放'}</button>
                       <button type="button" onClick={() => { setLateWindowForm(null); setLateWindowError(''); }}>取消</button>
                     </div>

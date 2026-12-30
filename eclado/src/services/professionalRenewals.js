@@ -111,6 +111,16 @@ export async function reviewProfessionalRenewal(applicationId, decision, reason)
   });
 }
 
+export async function approveProfessionalRenewalException(row, { reason, startDate, endDate }) {
+  return supabase.rpc('approve_professional_renewal_exception', {
+    p_member_id: row.user_id,
+    p_renewal_year: row.renewal_year,
+    p_reason: reason,
+    p_next_started_on: startDate,
+    p_next_ended_on: endDate,
+  });
+}
+
 export async function reviewProfessionalAwardEvidence(evidenceId, status, reason = '') {
   return supabase.rpc('review_professional_award_evidence', {
     p_evidence_id: evidenceId,
