@@ -53,7 +53,9 @@ function mountEcpayLogisticsTest(app, { rpc, authenticate, callbackBase, key, iv
     });
     try {
       if (!key || !iv) return res.status(503).json({ error: '尚未設定綠界測試資料。' });
-      const order = await update(action === 'create' ? 'reserve' : action);
+      const order = action === 'create'
+        ? await rpc('cvs_reserve_ecpay_shipment_with_sender_test', { p_actor: actor, p_order_id: orderId, p_box: box })
+        : await update(action);
       if (action === 'view') return res.json(order);
       const subtype = order.carrier === 'family' ? carriers.family : carriers.seven;
       if (action === 'print') {
@@ -71,7 +73,7 @@ function mountEcpayLogisticsTest(app, { rpc, authenticate, callbackBase, key, iv
             hour: '2-digit', minute: '2-digit', second: '2-digit', hourCycle: 'h23',
           }).format(new Date()).replaceAll('-', '/'),
           LogisticsType: 'CVS', LogisticsSubType: subtype, GoodsAmount: '100', GoodsName: '環境測試商品',
-          IsCollection: 'N', SenderName: '測試寄件', SenderCellPhone: '0900000000',
+          IsCollection: 'N', SenderName: order.senderName, SenderCellPhone: order.senderPhone,
           ReceiverName: '測試收件', ReceiverCellPhone: '0900000000',
           ReceiverStoreID: order.store, ServerReplyURL: callbackBase + '/ecpay-status',
         })

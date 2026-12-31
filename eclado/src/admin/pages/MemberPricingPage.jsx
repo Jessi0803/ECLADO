@@ -4,8 +4,10 @@ import { fetchMemberPricingSettings, saveMemberPricingSettings } from '../../ser
 import StorefrontDisplaySettings from '../components/StorefrontDisplaySettings.jsx';
 import StudentPricingSettingsSection from '../components/StudentPricingSettingsSection.jsx';
 import CartReminderSettings from '../components/CartReminderSettings.jsx';
+import CvsSenderSettings from '../components/CvsSenderSettings.jsx';
+import { ECPAY_CVS_TEST_ENABLED } from '../../config/runtime.js';
 
-export default function MemberPricingPage({ onSaved, canManageMemberPricing = true, canManageInstructorStudents = false, canManageNotifications = false }) {
+export default function MemberPricingPage({ onSaved, canManageMemberPricing = true, canManageCvsSender = false, canManageInstructorStudents = false, canManageNotifications = false }) {
   const [snapshot, setSnapshot] = useState(null);
   const [draft, setDraft] = useState({});
   const [busy, setBusy] = useState(false);
@@ -50,7 +52,8 @@ export default function MemberPricingPage({ onSaved, canManageMemberPricing = tr
   }
   return <div>
     <h1 style={{ fontFamily:'var(--font-d)', fontSize:28, fontWeight:400, marginBottom:4 }}>系統設定</h1>
-    <p style={{ fontSize:13, color:'var(--mid)', marginBottom:28 }}>管理通知內容、前台商品顯示、會員定價與學生價格設定。</p>
+    <p style={{ fontSize:13, color:'var(--mid)', marginBottom:28 }}>管理通知內容、前台商品顯示、會員定價與學生價格設定{ECPAY_CVS_TEST_ENABLED && canManageCvsSender ? '，以及超商寄件資料' : ''}。</p>
+    {ECPAY_CVS_TEST_ENABLED && canManageCvsSender && <CvsSenderSettings />}
     {canManageNotifications && <CartReminderSettings />}
     {canManageMemberPricing && <StorefrontDisplaySettings />}
     {canManageMemberPricing && <form onSubmit={save} style={{ maxWidth:720, padding:24, background:'var(--white)', border:'1px solid var(--border)' }}>

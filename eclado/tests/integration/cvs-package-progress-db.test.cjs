@@ -22,7 +22,7 @@ test('per-box progress gates pickup completion and leaves returned parcels for s
   }
 
   let logisticsNo = 9420000;
-  async function checkout(carrier, boxCount, verifyPayment = true) {
+  async function checkout(carrier, boxCount, verifyPayment = true, useSenderSettings = false) {
     await actor(student);
     const selection = token();
     const callback = token();
@@ -52,12 +52,14 @@ test('per-box progress gates pickup completion and leaves returned parcels for s
     }
     const boxes = [];
     for (let box = 1; box <= boxCount; box += 1) {
-      const { tradeNo } = await scalar("select public.cvs_ecpay_shipment($1,$2,'reserve',$3,null) value", [admin, id, box]);
+      const { tradeNo, senderName, senderPhone } = await scalar(useSenderSettings
+        ? 'select public.cvs_reserve_ecpay_shipment_with_sender_test($1,$2,$3) value'
+        : "select public.cvs_ecpay_shipment($1,$2,'reserve',$3,null) value", [admin, id, box]);
       const logisticsId = String(++logisticsNo);
       await scalar("select public.cvs_ecpay_shipment($1,$2,'record',$3,$4) value", [admin, id, box, {
         tradeNo, logisticsId, paymentNo: `TEST${box}`, validationNo: '',
       }]);
-      boxes.push({ tradeNo, logisticsId });
+      boxes.push({ tradeNo, logisticsId, senderName, senderPhone });
     }
     return { id, carrier, boxes, reward: Number(reward.amount) };
   }
@@ -262,7 +264,33 @@ test('per-box progress gates pickup completion and leaves returned parcels for s
     [[1,'email','simulated','line_rejected'],[2,'line','sent',null]]);
   assert.equal(await claim(), null);
 
+  for (let run = 0; run < 2; run++) await db.exec(read('supabase-cvs-sender-settings-uat.sql'));
+  const senderSettings = () => scalar('select public.cvs_sender_settings_test() value');
+  const saveSender = (name, phone, version) => scalar('select public.cvs_sender_settings_test($1,$2,$3) value', [name, phone, version]);
+  const defaults = await senderSettings();
+  assert.equal(defaults.name, '昭澄');
+  await assert.rejects(saveSender('昭澄國際貿易有限公司', '0900000001', defaults.version), { code: '22023' });
+  await assert.rejects(saveSender('昭澄', '0800000001', defaults.version), { code: '22023' });
+  const edited = await saveSender('昭澄', '0900000001', defaults.version);
+  assert.equal(edited.phone, '0900000001');
+  await assert.rejects(saveSender('昭澄', '0900000002', defaults.version), { code: '40001' });
+  const carriers = [await checkout('7eleven', 1, true, true), await checkout('family', 1, true, true)];
+  for (const shipment of carriers) {
+    assert.equal(shipment.boxes[0].senderName, edited.name);
+    assert.equal(shipment.boxes[0].senderPhone, edited.phone);
+    const printed = await scalar("select public.cvs_ecpay_shipment($1,$2,'print',1,null) value", [admin, shipment.id]);
+    assert.equal(printed.senderPhone, undefined);
+  }
+  await saveSender('昭澄物流', '0900000002', edited.version);
+  const existing = await scalar('select public.cvs_reserve_ecpay_shipment_with_sender_test($1,$2,1) value', [admin, carriers[0].id]);
+  assert.equal(existing.fresh, false);
+  assert.equal(existing.logisticsId, carriers[0].boxes[0].logisticsId);
+  const snapshot = await one('select sender_name,sender_phone from public.cvs_ecpay_label_test where order_id=$1', [carriers[0].id]);
+  assert.deepEqual(snapshot, { sender_name: edited.name, sender_phone: edited.phone });
+  assert.equal(await scalar("select has_function_privilege('authenticated','public.cvs_reserve_ecpay_shipment_with_sender_test(uuid,text,integer)','execute') value"), false);
+
   await actor(student);
+  await assert.rejects(senderSettings(), { code: '42501' });
   await assert.rejects(progress(order), { code: '42501' });
   await assert.rejects(returnsPending(returned), { code: '42501' });
   await assert.rejects(dispatch(returned), { code: '42501' });

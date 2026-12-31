@@ -39,6 +39,20 @@ export async function readCvsReconcileHealth() {
   return data;
 }
 
+export async function readCvsSenderSettings() {
+  const { data, error } = await supabase.rpc('cvs_sender_settings_test');
+  if (error) throw error;
+  return data;
+}
+
+export async function saveCvsSenderSettings({ name, phone, version }) {
+  const { data, error } = await supabase.rpc('cvs_sender_settings_test', {
+    p_name: name, p_phone: phone, p_version: version,
+  });
+  if (error) throw error;
+  return data;
+}
+
 export function submitEcpayTestForm(target, { action, fields }) {
   const allowed = ['map', 'PrintFAMIC2COrderInfo', 'PrintUniMartC2COrderInfo']
     .some(path => action === 'https://logistics-stage.ecpay.com.tw/Express/' + path);
