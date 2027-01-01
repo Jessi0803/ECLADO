@@ -165,10 +165,27 @@
 .beautician-rate-values strong { color: var(--dark); font-size: 12px; font-weight: 500; }
 .beautician-rate-values li > span { font-size: 10px; }
 
-.beautician-group-dialog { max-width: 560px; }
-.beautician-group-dialog header { flex-wrap: nowrap; align-items: flex-start; }
+.order-return-dialog.beautician-group-dialog {
+  --beautician-dialog-padding: 24px;
+  max-width: 560px;
+  overflow: hidden;
+  padding: 0;
+}
+.beautician-group-dialog[open] { display: flex; flex-direction: column; }
+.beautician-group-dialog header {
+  flex: none;
+  flex-wrap: nowrap;
+  align-items: flex-start;
+  padding: var(--beautician-dialog-padding) var(--beautician-dialog-padding) 0;
+}
+.beautician-group-dialog header > button { flex: none; }
 .beautician-group-dialog h2 { margin: 0; font-weight: 500; }
 .beautician-group-dialog h2 > span { white-space: nowrap; }
+.beautician-group-body {
+  overflow: auto;
+  overscroll-behavior: contain;
+  padding: 0 var(--beautician-dialog-padding) var(--beautician-dialog-padding);
+}
 .beautician-group-table { width: 100%; margin-top: 10px; border-collapse: collapse; text-align: left; }
 .beautician-group-table th,
 .beautician-group-table td { padding: 8px; border-bottom: 1px solid var(--border); }
@@ -208,8 +225,8 @@
 }
 
 @media (max-width: 520px) {
-  .beautician-orders-panel,
-  .beautician-group-dialog { padding: 16px; }
+  .beautician-orders-panel { padding: 16px; }
+  .order-return-dialog.beautician-group-dialog { --beautician-dialog-padding: 16px; }
   .beautician-order-groups button { gap: 6px; font-size: 12px; }
   .beautician-group-table :is(th, td) { padding-inline: 4px; }
 }

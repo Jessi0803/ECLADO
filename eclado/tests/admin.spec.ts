@@ -267,13 +267,18 @@ test('儀表板美容師分布可切換期間、查看名單與開啟會員資�
       details.push(filters);
       const totals: Record<number, number> = { [-1]: 10, [-2]: 60, 1: 27, 2: 3 };
       const dates: Record<number, string> = { [-2]: '2026-11-20', 1: '2026-12-04', 2: '2026-12-19' };
+      const member = {
+        id: 'user-line-1', name: 'LINE 會員', startedOn: '2026-06-20',
+        orderCount: Math.max(0, filters.p_bucket), lastOrderOn: dates[filters.p_bucket] ?? null,
+      };
       return route.fulfill({ json: {
         total: filters.p_period === 'all' && filters.p_bucket === 1 ? 20 : totals[filters.p_bucket],
         pageSize: 25,
-        members: [{
-          id: 'user-line-1', name: 'LINE 會員', startedOn: '2026-06-20',
-          orderCount: Math.max(0, filters.p_bucket), lastOrderOn: dates[filters.p_bucket] ?? null,
-        }],
+        members: filters.p_bucket === -2
+          ? [member, ...Array.from({ length: 24 }, (_, index) => ({
+            ...member, id: `member-${index + 2}`, name: `測試會員 ${index + 2}`,
+          }))]
+          : [member],
       } });
     }
     return route.fulfill({ json: {
@@ -288,6 +293,7 @@ test('儀表板美容師分布可切換期間、查看名單與開啟會員資�
       })),
     } });
   });
+  await page.goto('/');
   await page.goto('/admin');
   const cumulative = page.getByRole('button', { name: '累計', exact: true });
   const recent = page.getByRole('button', { name: '近 30 天', exact: true });
@@ -326,8 +332,10 @@ test('儀表板美容師分布可切換期間、查看名單與開啟會員資�
   await expect(dialog.getByRole('row', { name: 'LINE 會員 2026-06-20 1' })).toBeVisible();
   expect(details[1]).toEqual({ p_period: '30days', p_bucket: 1, p_page: 2 });
   await dialog.screenshot({ path: testInfo.outputPath('beautician-members.png') });
-  await dialog.getByRole('button', { name: '關閉' }).click();
+  await page.goBack();
   await expect(dialog).toHaveCount(0);
+  await expect(page).toHaveURL(/\/admin$/);
+  await expect(recent).toHaveAttribute('aria-pressed', 'true');
   await expect(bucket).toBeFocused();
 
   await zeroGroups.getByRole('button', { name: '取得資格後從未下單 10 位' }).click();
@@ -341,14 +349,26 @@ test('儀表板美容師分布可切換期間、查看名單與開啟會員資�
   await expect(previous.getByRole('columnheader', { name: '最後購買日' })).toBeVisible();
   await expect(previous.getByRole('row', { name: 'LINE 會員 2026-06-20 0 2026-11-20' })).toBeVisible();
   expect(details.at(-1)).toEqual({ p_period: '30days', p_bucket: -2, p_page: 1 });
+  const heading = previous.getByRole('heading');
+  const closeButton = previous.getByRole('button', { name: '關閉' });
+  const headerPositions = () => Promise.all([heading.boundingBox(), closeButton.boundingBox()]);
   await previous.screenshot({ path: testInfo.outputPath('beautician-previous-members.png') });
-  await previous.getByRole('button', { name: '關閉' }).click();
+  const beforeScroll = await headerPositions();
+  await previous.locator('.beautician-group-body').evaluate(body => { body.scrollTop = body.scrollHeight; });
+  await expect(previous.getByRole('row', { name: /^測試會員 25 / })).toBeInViewport();
+  await expect(heading).toBeInViewport({ ratio: 1 });
+  await expect(closeButton).toBeInViewport({ ratio: 1 });
+  expect(await headerPositions()).toEqual(beforeScroll);
+  await previous.screenshot({ path: testInfo.outputPath('beautician-previous-members-scrolled.png') });
+  await closeButton.click();
+  await expect(previous).toHaveCount(0);
 
   await page.getByRole('button', { name: '2～5 筆 3 位 · 3%' }).click();
   const repeat = page.getByRole('dialog', { name: '近 30 天 2～5 筆會員名單' });
   await expect(repeat.getByRole('columnheader', { name: '最後購買日' })).toBeVisible();
   await expect(repeat.getByRole('row', { name: 'LINE 會員 2026-06-20 2 2026-12-19' })).toBeVisible();
-  await repeat.getByRole('button', { name: '關閉' }).click();
+  await page.keyboard.press('Escape');
+  await expect(repeat).toHaveCount(0);
 
   await cumulative.click();
   await page.getByRole('button', { name: '1 筆 20 位 · 20%' }).click();
@@ -362,7 +382,13 @@ test('儀表板美容師分布可切換期間、查看名單與開啟會員資�
   await bucket.click();
   await dialog.getByRole('button', { name: 'LINE 會員' }).click();
   await expect(page.getByRole('heading', { name: '會員管理', exact: true })).toBeVisible();
-  await expect(page.getByText('line-member@example.com')).not.toHaveCount(0);
+  const memberDetails = page.getByRole('dialog', { name: '會員詳情' });
+  await expect(memberDetails.getByText('line-member@example.com')).toBeVisible();
+  await page.goBack();
+  await expect(memberDetails).toHaveCount(0);
+  await expect(page).toHaveURL(/\/admin$/);
+  await page.goBack();
+  await expect(page).toHaveURL(/\/$/);
 });
 
 test('儀表板缺少會員讀取權限時不讀美容師統計', async ({ page }) => {

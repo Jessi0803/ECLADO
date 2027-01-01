@@ -1,5 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { fetchAdminBeauticianOrders } from '../../services/adminDashboard.js';
+import usePanelHistory from '../hooks/usePanelHistory.js';
 import './BeauticianOrdersPanel.css';
 
 const periods = { all: '累計', '30days': '近 30 天' };
@@ -87,6 +88,7 @@ function MonthlyOrderRate({ months, asOf }) {
 
 function BeauticianGroupDialog({ bucket, period, refreshToken, onDismiss, onOpenMember }) {
   const dialog = useRef(null);
+  const dismissal = useRef(null);
   const [page, setPage] = useState(1);
   const request = useBeauticianOrders({ refreshToken, period, bucket, page });
   const { data, lastData } = request;
@@ -96,43 +98,63 @@ function BeauticianGroupDialog({ bucket, period, refreshToken, onDismiss, onOpen
   const showLastOrder = bucket === 2 || bucket === 6 || (period === 'all' && bucket === 1)
     || zeroOrderGroup?.key === 'previouslyOrdered';
 
+  const closePanel = usePanelHistory(true, () => {
+    dialog.current.close();
+    onDismiss();
+    const memberId = dismissal.current?.memberId;
+    if (memberId != null) onOpenMember(memberId);
+  });
+
+  function dismiss(memberId = null) {
+    if (dismissal.current) return;
+    dismissal.current = { memberId };
+    closePanel();
+  }
+
   useEffect(() => { dialog.current.showModal(); }, []);
   useEffect(() => {
     if (data && page > lastPage) setPage(lastPage);
   }, [data, lastPage, page]);
 
   return (
-    <dialog ref={dialog} className="order-return-dialog order-status-dialog beautician-group-dialog" aria-labelledby="beautician-group-title" onClose={onDismiss}>
+    <dialog
+      ref={dialog}
+      className="order-return-dialog order-status-dialog beautician-group-dialog"
+      aria-labelledby="beautician-group-title"
+      onCancel={event => { event.preventDefault(); dismiss(); }}
+    >
       <header>
         <h2 id="beautician-group-title">{title}<span>會員名單</span></h2>
-        <button type="button" className="admin-secondary-btn" onClick={() => dialog.current.close()}>關閉</button>
+        <button type="button" className="admin-secondary-btn" onClick={() => dismiss()}>關閉</button>
       </header>
-      <LoadMessage {...request} message="無法載入美容師名單。" />
-      {lastData && <p className="beautician-orders-note">共 {lastData.total} 位</p>}
-      {data?.total === 0 && <p className="admin-message">這一組目前沒有會員。</p>}
-      {data?.members.length > 0 && (
-        <table className={`beautician-group-table${showLastOrder ? ' beautician-group-table--with-last-order' : ''}`}>
-          <thead><tr>
-            <th scope="col">會員</th><th scope="col">資格起算日</th><th scope="col">有效訂單數</th>
-            {showLastOrder && <th scope="col">最後購買日</th>}
-          </tr></thead>
-          <tbody>{data.members.map(member => (
-            <tr key={member.id}>
-              <td><button type="button" className="beautician-member-link" onClick={() => onOpenMember(member.id)}>{member.name}</button></td>
-              <td>{member.startedOn}</td>
-              <td className="beautician-order-count">{member.orderCount}</td>
-              {showLastOrder && <td>{member.lastOrderOn ? <time dateTime={member.lastOrderOn}>{member.lastOrderOn}</time> : '—'}</td>}
-            </tr>
-          ))}</tbody>
-        </table>
-      )}
-      {lastPage > 1 && (
-        <nav className="beautician-group-pages" aria-label="名單分頁">
-          <button type="button" className="admin-secondary-btn" disabled={page <= 1} onClick={() => setPage(page - 1)}>上一頁</button>
-          <span>第 {page} / {lastPage} 頁</span>
-          <button type="button" className="admin-secondary-btn" disabled={page >= lastPage} onClick={() => setPage(page + 1)}>下一頁</button>
-        </nav>
-      )}
+      <div className="beautician-group-body">
+        <LoadMessage {...request} message="無法載入美容師名單。" />
+        {lastData && <p className="beautician-orders-note">共 {lastData.total} 位</p>}
+        {data?.total === 0 && <p className="admin-message">這一組目前沒有會員。</p>}
+        {data?.members.length > 0 && (
+          <table className={`beautician-group-table${showLastOrder ? ' beautician-group-table--with-last-order' : ''}`}>
+            <thead><tr>
+              <th scope="col">會員</th><th scope="col">資格起算日</th><th scope="col">有效訂單數</th>
+              {showLastOrder && <th scope="col">最後購買日</th>}
+            </tr></thead>
+            <tbody>{data.members.map(member => (
+              <tr key={member.id}>
+                <td><button type="button" className="beautician-member-link" onClick={() => dismiss(member.id)}>{member.name}</button></td>
+                <td>{member.startedOn}</td>
+                <td className="beautician-order-count">{member.orderCount}</td>
+                {showLastOrder && <td>{member.lastOrderOn ? <time dateTime={member.lastOrderOn}>{member.lastOrderOn}</time> : '—'}</td>}
+              </tr>
+            ))}</tbody>
+          </table>
+        )}
+        {lastPage > 1 && (
+          <nav className="beautician-group-pages" aria-label="名單分頁">
+            <button type="button" className="admin-secondary-btn" disabled={page <= 1} onClick={() => setPage(page - 1)}>上一頁</button>
+            <span>第 {page} / {lastPage} 頁</span>
+            <button type="button" className="admin-secondary-btn" disabled={page >= lastPage} onClick={() => setPage(page + 1)}>下一頁</button>
+          </nav>
+        )}
+      </div>
     </dialog>
   );
 }
