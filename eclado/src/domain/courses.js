@@ -57,7 +57,7 @@ export function courseRegistrationPaymentLabel(item, paidMethodLabel) {
   if (item.full_discount) return '全額折抵';
   if (item.kind === 'instructor_self') return item.payer_role === 'distributor' ? '經銷商免費報名' : '師資免費報名';
   if (item.benefit_free) return '師資權益免費報名';
-  if (item.payment_status === 'paid' && paidMethodLabel) return `${paidMethodLabel}${COURSE_PAYMENT_LABELS.paid}`;
+  if (item.payment_status === 'paid' && paidMethodLabel) return paidMethodLabel;
   return COURSE_PAYMENT_LABELS[item.payment_status];
 }
 

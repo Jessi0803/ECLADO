@@ -143,7 +143,7 @@ test('後台付款狀態顯示入帳方式，並保留全額折抵與免費權�
  await expect(paymentStatus('尚待付款')).toHaveText('待付款');
  for(const label of ['虛擬帳號匯款','信用卡','Apple Pay','Google Pay']){
   const badge=paymentStatus(`${label}學員`).locator('.procurement-status');
-  await expect(badge).toHaveText(`${label}已付款`);
+  await expect(badge).toHaveText(label);
   await expect(badge).toHaveClass(/status-received/);
   expect(await badge.evaluate(element=>element.getBoundingClientRect().right<=element.parentElement!.getBoundingClientRect().right)).toBe(true);
  }
