@@ -53,10 +53,11 @@ export const COURSE_PAYMENT_LABELS = {
   free: '免費報名', pending: '待付款', paid: '已付款', expired: '付款已逾期', failed: '未建立付款單', review: '收款待人工確認', hold: '付款暫停，請聯繫客服', cancelled: '付款已取消',
 };
 
-export function courseRegistrationPaymentLabel(item) {
+export function courseRegistrationPaymentLabel(item, paidMethodLabel) {
   if (item.full_discount) return '全額折抵';
   if (item.kind === 'instructor_self') return item.payer_role === 'distributor' ? '經銷商免費報名' : '師資免費報名';
   if (item.benefit_free) return '師資權益免費報名';
+  if (item.payment_status === 'paid' && paidMethodLabel) return `${paidMethodLabel}${COURSE_PAYMENT_LABELS.paid}`;
   return COURSE_PAYMENT_LABELS[item.payment_status];
 }
 

@@ -22,3 +22,5 @@ Preview 付款測試須使用隔離的付款服務、測試 Supabase 和永豐�
 課程管理列表的人數統計須先套用 `supabase-course-admin-enrollment-counts.sql`，再發布後台。此 SQL 接在 `supabase-course-notifications.sql` 與 `supabase-course-enrollment-retention.sql` 之後。
 
 經銷商課程報名與專屬邀請須先套用 `supabase-course-distributor-registration.sql`，再發布前端。此 SQL 接在 `supabase-course-participant-full-name.sql`、`supabase-course-invitation-records.sql` 及 `supabase-course-coupon-enrollment.sql` 之後。經銷商本人可免費報名，也可手填多人名單並付款。學生綁定及免費權益限師資使用。課程結束後，已付款且報名有效的代報名額依實付金額向付款的師資或經銷商發放購物金。
+
+報名名單的付款方式須先套用 `supabase-course-admin-roster-paid-method.sql`，再發布後台。此 SQL 接在 `supabase-course-guest-payment-drafts.sql` 及 `supabase-course-distributor-registration.sql` 之後。

@@ -114,11 +114,18 @@ test('會員全額折抵直接成立報名，不呼叫銀行付款',async({page}
  await image(page,testInfo,'member-full-complete');
 });
 
-test('後台篩選全額折抵與師資免費，維持相同名單樣式',async({page},testInfo)=>{
+test('後台付款狀態顯示入帳方式，並保留全額折抵與免費權益',async({page},testInfo)=>{
  await mockEcladoApis(page,{signInUser:user,adminAccess:true,backofficeAccess:{role:'admin',permissions:['courses.manage','orders.read']}});
  const rows=[{id:'coupon',name:'折抵學生',kind:'invited_self',status:'active',payer_name:'折抵學生',order_id:orderId,order_total_twd:0,payment_status:'free',full_discount:true,original_twd:1200,discount_twd:1200,coupon:quote(0).coupon,net_amount_twd:0},
   {id:'teacher',name:'師資本人',kind:'instructor_self',status:'active',payer_name:'師資本人',order_id:'teacher-order',order_total_twd:0,payment_status:'free'},
-  {id:'benefit',name:'師資學生',kind:'delegated',benefit_free:true,status:'active',payer_name:'師資本人',order_id:'teacher-order',order_total_twd:0,payment_status:'free'}];
+  {id:'benefit',name:'師資學生',kind:'delegated',benefit_free:true,status:'active',payer_name:'師資本人',order_id:'teacher-order',order_total_twd:0,payment_status:'free'},
+  {id:'distributor',name:'經銷商本人',kind:'instructor_self',payer_role:'distributor',status:'active',payer_name:'經銷商本人',order_id:'distributor-order',order_total_twd:0,payment_status:'free'},
+  {id:'legacy',name:'舊付款紀錄',kind:'pro_self',status:'active',payer_name:'舊付款紀錄',order_id:'legacy-order',order_total_twd:1200,payment_status:'paid'},
+  {id:'pending',name:'尚待付款',kind:'pro_self',status:'pending',payer_name:'尚待付款',order_id:'pending-order',order_total_twd:1200,payment_status:'pending'},
+  ...[['atm','虛擬帳號匯款'],['card','信用卡'],['apple','Apple Pay'],['google','Google Pay']].map(([method,label])=>({
+    id:method,name:`${label}學員`,kind:'pro_self',status:'active',payer_name:`${label}學員`,
+    order_id:`${method}-order`,order_total_twd:1200,payment_status:'paid',paid_payment_method:method,
+  }))];
  await page.route('**/rest/v1/rpc/get_admin_courses',r=>r.fulfill({json:[{...course,version:1}]}));
  await page.route('**/rest/v1/rpc/get_admin_course_roster',r=>r.fulfill({json:{registrations:rows,cases:[]}}));
  await page.route('**/rest/v1/rpc/get_admin_course_income',r=>r.fulfill({json:{paid_orders:0,paid_twd:0,review_twd:0,refund_twd:0,net_twd:0}}));
@@ -126,7 +133,20 @@ test('後台篩選全額折抵與師資免費，維持相同名單樣式',async(
  if((page.viewportSize()?.width||0)<=900)await page.getByRole('button',{name:'開啟選單'}).click();
  await page.locator('.app-sidebar button:not(.sidebar-star)').filter({hasText:/^課程管理$/}).click();
  await page.getByRole('button',{name:'查看 護膚實作課程 報名名單'}).click();
- await expect(page.getByRole('row',{name:/折抵學生/})).toContainText('全額折抵');
+ const paymentStatus=(name:string)=>page.getByRole('row')
+  .filter({has:page.locator('[data-label="參加者"] strong').filter({hasText:name})})
+  .locator('[data-label="付款狀態"]');
+ await expect(paymentStatus('折抵學生')).toHaveText('全額折抵');
+ await expect(paymentStatus('師資本人')).toHaveText('師資免費報名');
+ await expect(paymentStatus('經銷商本人')).toHaveText('經銷商免費報名');
+ await expect(paymentStatus('舊付款紀錄')).toHaveText('已付款');
+ await expect(paymentStatus('尚待付款')).toHaveText('待付款');
+ for(const label of ['虛擬帳號匯款','信用卡','Apple Pay','Google Pay']){
+  const badge=paymentStatus(`${label}學員`).locator('.procurement-status');
+  await expect(badge).toHaveText(`${label}已付款`);
+  await expect(badge).toHaveClass(/status-received/);
+  expect(await badge.evaluate(element=>element.getBoundingClientRect().right<=element.parentElement!.getBoundingClientRect().right)).toBe(true);
+ }
  await expect(page.getByRole('row',{name:/折抵學生/})).toContainText('此名額實付 NT$ 0');
  await image(page,testInfo,'admin-roster');
  await page.getByLabel('付款狀態篩選').selectOption('coupon_full');await expect(page.getByRole('row',{name:/師資本人/})).toHaveCount(0);

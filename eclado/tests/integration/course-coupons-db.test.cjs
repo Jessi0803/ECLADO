@@ -45,6 +45,7 @@ test('distributor: free self, paid guests, coupon allocation and instructor-only
       const roster = await f.scalar('select get_admin_course_roster($1) value', [course.id]);
       assert.equal(roster.registrations.find(registration => registration.id === own.id).payment_status, 'free');
       assert.ok(roster.registrations.every(registration => registration.payer_role === 'distributor'));
+      assert.ok(roster.registrations.every(registration => registration.paid_payment_method === null));
 
       const payment = await f.rpc('claim_course_payment', {
         p_order_id: order.id, p_payer_id: distributor, p_create: true, p_method: 'card',
@@ -54,6 +55,20 @@ test('distributor: free self, paid guests, coupon allocation and instructor-only
         p_provider_order_no: payment.provider_order_no, p_amount_cents: 220000, p_transaction_no: 'distributor-payment',
       });
       assert.ok(paid.registrations.every(registration => registration.status === 'active'));
+      await f.db.exec('reset role');
+      const duplicateProvider = `CRS${randomUUID().replaceAll('-', '')}`;
+      await f.query(`insert into course_payment_attempts(order_id,attempt_no,provider_order_no,state,payment_method,link_expires_at)
+        values($1,2,$2,'pending','google',now()+interval '1 hour')`, [order.id, duplicateProvider]);
+      await f.rpc('confirm_course_payment', {
+        p_provider_order_no: duplicateProvider, p_amount_cents: 220000, p_transaction_no: 'duplicate-payment',
+      });
+      await f.as(f.admin);
+      const paidRoster = await f.scalar('select get_admin_course_roster($1) value', [course.id]);
+      assert.equal(paidRoster.registrations.find(registration => registration.id === own.id).paid_payment_method, null);
+      assert.deepEqual(paidRoster.registrations.filter(registration => registration.kind === 'delegated')
+        .map(registration => registration.paid_payment_method), ['card', 'card']);
+      await f.as(distributor);
+      await assert.rejects(f.scalar('select get_admin_course_roster($1) value', [course.id]), { code: '42501' });
       await f.db.exec('reset role');
       assert.equal(await f.scalar('select count(*)::int value from course_notice_recipients where course_id=$1', [course.id]), 3);
       const credits = await f.query('select payer_id, credit_amount, reason_code from pending_course_shopping_credit where order_id=$1', [order.id]);
@@ -178,6 +193,7 @@ test('course coupon: full discount differs from instructor benefits; determinist
   await f.as(p);assert.equal((await f.scalar('select get_my_course_orders($1) value',[c2.id])).zoom_url,'https://zoom.us/j/coupon-test');
   await f.as(f.admin);const roster=await f.scalar('select get_admin_course_roster($1) value',[c2.id]);
   assert.equal(roster.registrations[0].full_discount,true);assert.equal(roster.registrations[0].coupon.code,full.code);
+  assert.equal(roster.registrations[0].paid_payment_method,null);
   assert.equal(await f.scalar('select queue_manual_course_notification($1,$2,$3,$4) value',[c2.id,randomUUID(),[free.registrations[0].id],'全額折抵同樣取得上課通知']),1);
  }finally{await f.db.close();}
 });
@@ -255,8 +271,52 @@ test('course coupon migrations preserve existing non-coupon price, notices and s
   assert.equal((await f.query('select credit_amount from pending_course_shopping_credit where order_id=$1',[o.id]))[0].credit_amount,1200);
   assert.equal((await f.query('select count(*) n from course_notice_recipients where course_id=$1',[c.id]))[0].n,1);
   assert.equal((await f.query('select count(*) n from course_coupon_redemptions'))[0].n,0);
+  await f.as(f.admin);
+  const [row]=(await f.scalar('select get_admin_course_roster($1) value',[c.id])).registrations;
+  assert.equal(row.payment_status,'paid');assert.equal(row.paid_payment_method,null);
  }finally{await f.db.close();}
 });
+
+test('course roster uses the confirmed guest transaction when another attempt also shows a receipt',
+  { skip: !process.env.PGLITE_MODULE }, async () => {
+    const f = await fixture();
+    try {
+      const course = await f.course();
+      const email = 'guest-roster@example.test';
+      const session = 'a'.repeat(64);
+      const { draft } = await f.rpc('prepare_course_guest_payment', {
+        p_code: course.code, p_name: '受邀學員', p_email: email, p_session_hash: session,
+      });
+      const attempt = await f.rpc('create_course_guest_payment_attempt', {
+        p_id: draft.id, p_session_hash: session, p_method: 'atm',
+      });
+      await f.rpc('store_course_guest_payment_link', {
+        p_provider: attempt.provider_order_no, p_url: 'https://bank.example.test/pay',
+        p_transaction: 'guest-payment', p_atm: '12345678901234',
+      });
+      await f.rpc('confirm_course_guest_payment', {
+        p_provider: attempt.provider_order_no, p_amount_cents: 120000, p_transaction: 'guest-payment',
+      });
+      await f.db.exec('reset role');
+      const secondProvider = `CRS${randomUUID().replaceAll('-', '')}`;
+      await f.query(`insert into course_guest_payment_attempts(draft_id,attempt_no,provider_order_no,state,payment_method,
+        provider_transaction_no,link_expires_at) values($1,2,$2,'paid','apple','other-receipt',now()+interval '1 hour')`,
+      [draft.id, secondProvider]);
+      const job = await f.rpc('claim_course_guest_fulfillment', { p_id: draft.id });
+      const member = await f.member(email);
+      await f.rpc('complete_course_guest_fulfillment', { p_id: draft.id, p_lease: job.lease, p_member_id: member });
+
+      await f.as(f.admin);
+      const [row] = (await f.scalar('select get_admin_course_roster($1) value', [course.id])).registrations;
+      assert.equal(row.payment_status, 'paid');
+      assert.equal(row.paid_payment_method, 'atm');
+      for (const key of ['atm_account', 'payment_url', 'provider_order_no', 'provider_transaction_no']) {
+        assert.equal(Object.hasOwn(row, key), false);
+      }
+    } finally {
+      await f.db.close();
+    }
+  });
 
 test('course coupon: member payment validates net amount and redeems once, zero order cannot claim bank payment',{skip:!process.env.PGLITE_MODULE},async()=>{
  const f=await fixture();try{
